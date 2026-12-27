@@ -184,12 +184,13 @@ object UnblockChallenge {
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
         }
         dialog.show()
+        // بعد show() عشان العرض ميتلغيش.
+        dialog.window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
     }
 
     /** كود من 45 لـ 60 حرف: كابيتال وسمول وأرقام ورموز، ومضمون إن كل نوع فيهم موجود. */

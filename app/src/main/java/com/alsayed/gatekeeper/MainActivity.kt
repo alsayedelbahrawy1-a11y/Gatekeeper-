@@ -2,7 +2,6 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -32,7 +31,7 @@ class MainActivity : Activity() {
 
     companion object {
         /** بصمة النسخة: بتتكتب في اللوج وبتظهر في شاشة التطبيق. */
-        const val BUILD_TAG = "gatekeeper-1.2-enforce-exhausted"
+        const val BUILD_TAG = "gatekeeper-1.3-unlock-window"
     }
 
     private val selectedPackages = mutableSetOf<String>()
@@ -110,6 +109,9 @@ class MainActivity : Activity() {
             "البطارية لسه متحسّنة (Optimized) — سامسونج بيقفل التطبيق في الخلفية والمؤقت بيقف، فالتطبيق مش هيطردك في وقته."
         }
         batteryNote.setTextColor(if (unrestricted) colorAccent else colorWarn)
+
+        // نوافذ الفتح بتتغيّر مع الوقت، فبنعيد رسم القائمة كل مرة نرجع للتطبيق.
+        if (::appsContainer.isInitialized) renderApps(query)
     }
 
     // ---------------- الواجهة ----------------
@@ -122,6 +124,7 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
+        root.layoutDirection = View.LAYOUT_DIRECTION_RTL
         root.setPadding(dp(20), dp(24), dp(20), dp(32))
         scroll.addView(root)
 
@@ -133,14 +136,15 @@ class MainActivity : Activity() {
         root.addView(header)
 
         val sub = TextView(this)
-        sub.text = "حدّد لكل تطبيق دقايق في اليوم. لما الوقت يخلص، التطبيق يتقفل لحد نص الليل، والـGatekeeper هو اللي يقدر يديك دقايق زيادة."
+        sub.text = "التطبيقات اللي تعلّم عليها مقفولة من الأول: كل مرة تفتحها تطلعلك شاشة الحارس، " +
+            "ولو وافق على سببك بيديك دقايق تكمّل بيها، وأول ما الدقايق تخلص بيتقفل تاني."
         sub.setTextColor(colorMuted)
         sub.textSize = 14f
         sub.setPadding(0, dp(6), 0, dp(6))
         root.addView(sub)
 
         val version = TextView(this)
-        version.text = "نسخة 1.2"
+        version.text = "نسخة 1.3"
         version.setTextColor(colorMuted)
         version.textSize = 11f
         version.setPadding(0, 0, 0, dp(12))
@@ -277,7 +281,7 @@ class MainActivity : Activity() {
         root.addView(searchInput)
 
         val hint = TextView(this)
-        hint.text = "الرقم جنب كل تطبيق = الدقايق المسموحة في اليوم."
+        hint.text = "كل تطبيق متعلم عليه مقفول من الأول. لو فيه نافذة فتح شغالة بتظهر جنبه بالدقايق الباقية."
         hint.setTextColor(colorMuted)
         hint.textSize = 12f
         hint.setPadding(0, dp(8), 0, dp(4))
@@ -328,32 +332,38 @@ class MainActivity : Activity() {
                 if (checked) selectedPackages.add(pkg) else selectedPackages.remove(pkg)
                 Prefs.setBlockedPackages(this, selectedPackages)
                 appsTitle.text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
+                // بنأجّل الرسم لما القايمة تخلص من اللمسة نفسها.
+                cb.post { renderApps(query) }
             }
             row.addView(
                 cb,
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
 
-            val minutes = EditText(this)
-            minutes.inputType = InputType.TYPE_CLASS_NUMBER
-            minutes.setText(Prefs.limitMinutes(this, pkg).toString())
-            minutes.setTextColor(colorText)
-            minutes.textSize = 14f
-            minutes.gravity = Gravity.CENTER
-            minutes.backgroundTintList = ColorStateList.valueOf(colorAccent)
-            minutes.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) {
-                    saveLimit(pkg, minutes)
+            val state = TextView(this)
+            state.textSize = 12f
+            state.gravity = Gravity.CENTER_VERTICAL
+            val unlocked = Prefs.unlockRemainingMillis(this, pkg)
+            when {
+                unlocked > 0L -> {
+                    state.text = "مفتوح " + minutesLeft(unlocked) + " د"
+                    state.setTextColor(colorAccent)
+                }
+                selectedPackages.contains(pkg) -> {
+                    state.text = "مقفول"
+                    state.setTextColor(colorMuted)
+                }
+                else -> {
+                    state.text = ""
                 }
             }
-            row.addView(
-                minutes,
-                LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT)
-            )
+            row.addView(state)
 
             appsContainer.addView(row)
         }
     }
+
+    private fun minutesLeft(millis: Long): Int = ((millis + 59_000L) / 60_000L).toInt().coerceAtLeast(1)
 
     /** البحث بالاسم أو بالباكدج أو بالاسم العربي (يوتيوب ← youtube). */
     private fun matches(app: Pair<String, String>, q: String): Boolean {
@@ -365,15 +375,6 @@ class MainActivity : Activity() {
             if (arabic.contains(q) || q.contains(arabic)) return true
         }
         return false
-    }
-
-    private fun saveLimit(pkg: String, input: EditText) {
-        val parsed = input.text.toString().trim().toIntOrNull() ?: 30
-        val clamped = parsed.coerceIn(1, 600)
-        Prefs.setLimitMinutes(this, pkg, clamped)
-        input.setText(clamped.toString())
-        // لو رفع الحد وبقى في وقت متبقي، التطبيق يرجع يفتح من غير ما نستنى نص الليل.
-        if (Prefs.remainingSeconds(this, pkg) > 0) Prefs.clearExhausted(this, pkg)
     }
 
     // ---------------- بيانات النظام ----------------
@@ -450,6 +451,10 @@ class MainActivity : Activity() {
 
     private fun openBatterySettings() {
         val targets = listOf(
+            Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + packageName)
+            ),
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName)),
             Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         )

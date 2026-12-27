@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -15,8 +16,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * شاشة الحجب: بتظهر لما وقت التطبيق يخلص.
- * المستخدم بيكتب سببه ويبعت للمراجعة للـGatekeeper، أو يقفل ويرجع.
+ * شاشة الحجب: بتظهر كل مرة تفتح تطبيق مقيد.
+ * المستخدم بيكتب سببه ويبعته للمراجعة للـGatekeeper:
+ *  - PASS: بيديه نافذة فتح بالدقايق، وبعدها زرار «افتح التطبيق».
+ *  - HOLD: بيرجّعه للشاشة الرئيسية.
+ * أول ما النافذة تخلص، الخدمة بتطرده بره التطبيق وأول فتح بعده بيرجع هنا تاني.
  */
 class BlockActivity : Activity() {
 
@@ -24,8 +28,8 @@ class BlockActivity : Activity() {
         const val EXTRA_PACKAGE = "extra_package"
         const val EXTRA_LABEL = "extra_label"
 
-        /** الدقايق الزيادة الافتراضية لو الـGatekeeper وافق من غير رقم. */
-        const val DEFAULT_EXTRA_MINUTES = 5
+        /** الدقايق الافتراضية لو الـGatekeeper وافق من غير رقم. */
+        const val DEFAULT_UNLOCK_MINUTES = 5
 
         @Volatile
         var visible: Boolean = false
@@ -33,10 +37,12 @@ class BlockActivity : Activity() {
 
     private var pkg: String = ""
     private var label: String = ""
+    private var busy: Boolean = false
 
     private lateinit var reasonInput: EditText
     private lateinit var answerView: TextView
     private lateinit var sendButton: Button
+    private lateinit var openButton: Button
     private lateinit var closeButton: Button
 
     private val colorBg = Color.parseColor("#0B0F14")
@@ -44,12 +50,23 @@ class BlockActivity : Activity() {
     private val colorText = Color.parseColor("#E5E7EB")
     private val colorMuted = Color.parseColor("#94A3B8")
     private val colorAccent = Color.parseColor("#34D399")
+    private val colorWarn = Color.parseColor("#FCA5A5")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        visible = true
         readExtras(intent)
         setContentView(buildUi())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        visible = true
+    }
+
+    override fun onPause() {
+        // لو الشاشة اتخبت (رجعت للتطبيق أو للرئيسية) الخدمة لازم ترجع تحمي.
+        visible = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -63,7 +80,8 @@ class BlockActivity : Activity() {
 
     private fun readExtras(source: Intent) {
         pkg = source.getStringExtra(EXTRA_PACKAGE) ?: ""
-        label = source.getStringExtra(EXTRA_LABEL) ?: pkg
+        val passed = source.getStringExtra(EXTRA_LABEL) ?: ""
+        label = passed.ifBlank { pkg }
     }
 
     override fun onDestroy() {
@@ -82,11 +100,12 @@ class BlockActivity : Activity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER_HORIZONTAL
-        root.setPadding(dp(22), dp(48), dp(22), dp(32))
+        root.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        root.setPadding(dp(22), dp(44), dp(22), dp(32))
         scroll.addView(root)
 
         val badge = TextView(this)
-        badge.text = "وقت " + label + " خلص النهاردة"
+        badge.text = "🛡️ " + label + " مقفول"
         badge.setTextColor(colorText)
         badge.textSize = 24f
         badge.setTypeface(null, Typeface.BOLD)
@@ -94,23 +113,26 @@ class BlockActivity : Activity() {
         root.addView(badge)
 
         val used = Prefs.usageMinutesToday(this, pkg)
-        val allowance = Prefs.allowanceMinutes(this, pkg)
         val stats = TextView(this)
-        stats.text = "استخدمت " + used + " من " + allowance + " دقيقة النهاردة" +
-            " — الحجب شغال لحد نص الليل"
+        stats.text = if (used > 0) {
+            "الحارس بيفتح التطبيق بس لما يوافق على سببك. النهاردة خدت " + used + " دقيقة."
+        } else {
+            "الحارس بيفتح التطبيق بس لما يوافق على سببك."
+        }
         stats.setTextColor(colorMuted)
         stats.textSize = 14f
         stats.gravity = Gravity.CENTER
-        stats.setPadding(0, dp(8), 0, dp(24))
+        stats.setPadding(0, dp(8), 0, dp(22))
         root.addView(stats)
 
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
+        card.layoutDirection = View.LAYOUT_DIRECTION_RTL
         card.setBackgroundColor(colorCard)
         card.setPadding(dp(16), dp(16), dp(16), dp(16))
 
         val question = TextView(this)
-        question.text = "عايز تكمّل؟ اكتب السبب للـGatekeeper. لو وافق هيديك دقايق زيادة " +
+        question.text = "عايز تفتحه ليه؟ اكتب السبب بوضوح للـGatekeeper. لو وافق هيديك دقايق " +
             "تكمّل بيها، ولو قال استنى هيرجّعك للشاشة الرئيسية."
         question.setTextColor(colorText)
         question.textSize = 15f
@@ -121,7 +143,8 @@ class BlockActivity : Activity() {
         reasonInput.setHintTextColor(colorMuted)
         reasonInput.setTextColor(colorText)
         reasonInput.textSize = 15f
-        reasonInput.minLines = 2
+        reasonInput.minLines = 3
+        reasonInput.gravity = Gravity.TOP or Gravity.START
         reasonInput.backgroundTintList = ColorStateList.valueOf(colorAccent)
         val reasonParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -141,6 +164,19 @@ class BlockActivity : Activity() {
         )
         sendParams.topMargin = dp(14)
         card.addView(sendButton, sendParams)
+
+        openButton = Button(this)
+        openButton.text = "افتح " + label
+        openButton.setTextColor(Color.parseColor("#0B0F14"))
+        openButton.backgroundTintList = ColorStateList.valueOf(colorAccent)
+        openButton.visibility = View.GONE
+        openButton.setOnClickListener { openTargetApp() }
+        val openParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        openParams.topMargin = dp(14)
+        card.addView(openButton, openParams)
 
         closeButton = Button(this)
         closeButton.text = "خلاص هقفل"
@@ -178,6 +214,7 @@ class BlockActivity : Activity() {
     }
 
     private fun sendForReview() {
+        if (busy) return
         val reason = reasonInput.text.toString().trim()
         if (reason.isEmpty()) {
             answerView.setTextColor(colorMuted)
@@ -185,36 +222,66 @@ class BlockActivity : Activity() {
             return
         }
 
+        busy = true
         sendButton.isEnabled = false
         closeButton.isEnabled = false
         answerView.setTextColor(colorMuted)
         answerView.text = "الـGatekeeper بيفكر..."
 
         val used = Prefs.usageMinutesToday(this, pkg)
-        val allowance = Prefs.allowanceMinutes(this, pkg)
         val key = Prefs.apiKey(this)
 
         Thread {
-            val verdict = GeminiClient.review(key, label, used, allowance, reason)
+            val verdict = GeminiClient.review(key, label, used, reason)
             runOnUiThread {
-                answerView.setTextColor(if (verdict.pass) colorAccent else colorText)
+                busy = false
                 sendButton.isEnabled = true
                 closeButton.isEnabled = true
+
                 if (verdict.pass) {
-                    // PASS = دقايق زيادة على مسموح النهاردة، مش سماح بيوقف الحجب.
-                    val granted = if (verdict.minutes > 0) verdict.minutes else DEFAULT_EXTRA_MINUTES
-                    Prefs.addBonusSeconds(this, pkg, granted * 60)
-                    Prefs.clearExhausted(this, pkg)
-                    GatekeeperService.instance?.onExtraMinutesGranted(pkg)
-                    answerView.text = verdict.message + "\n\n+" + granted + " دقايق — تكمّل."
-                    answerView.postDelayed({ finish() }, 2200L)
+                    val granted = if (verdict.minutes > 0) verdict.minutes else DEFAULT_UNLOCK_MINUTES
+                    Prefs.setExpiry(this, pkg, granted)
+                    GatekeeperService.instance?.onUnlockGranted(pkg)
+
+                    answerView.setTextColor(colorAccent)
+                    answerView.text = verdict.message + "\n\nمفتوح " + granted + " دقيقة — اضغط «افتح " + label + "»."
+                    reasonInput.visibility = View.GONE
+                    sendButton.visibility = View.GONE
+                    openButton.visibility = View.VISIBLE
                 } else {
-                    // HOLD = مفيش تكميل، بنرجّعه للشاشة الرئيسية.
+                    answerView.setTextColor(colorWarn)
                     answerView.text = verdict.message + "\n\nهيرجّعك للشاشة الرئيسية..."
                     answerView.postDelayed({ closeAndGoHome() }, 2500L)
                 }
             }
         }.start()
+    }
+
+    private fun openTargetApp() {
+        if (pkg.isEmpty()) {
+            closeAndGoHome()
+            return
+        }
+        // لازم نعلّم إن الشاشة اتقفلت قبل ما نفتح التطبيق، عشان الخدمة متحجبهوش تاني.
+        visible = false
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launch)
+            } else {
+                answerView.setTextColor(colorWarn)
+                answerView.text = "مش قادر أفتح التطبيق ده — افتحه من الشاشة الرئيسية."
+                visible = true
+                return
+            }
+        } catch (e: Exception) {
+            answerView.setTextColor(colorWarn)
+            answerView.text = "مش قادر أفتح التطبيق ده — افتحه من الشاشة الرئيسية."
+            visible = true
+            return
+        }
+        finish()
     }
 
     private fun closeAndGoHome() {
@@ -227,5 +294,10 @@ class BlockActivity : Activity() {
             // لو مفيش launcher، نقفل الشاشة وبس.
         }
         finish()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        closeAndGoHome()
     }
 }

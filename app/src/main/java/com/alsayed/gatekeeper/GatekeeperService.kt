@@ -13,11 +13,14 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 
 /**
- * خدمة إمكانية الوصول: بتعرف التطبيق اللي مفتوح قدام المستخدم، بتحسب وقته،
- * ولو التطبيق مقيد ووقته خلص بتفتح شاشة الحجب فورًا — مش بس لما المؤقت يضرب.
+ * خدمة إمكانية الوصول — نموذج 1.3: التطبيق المقيد مقفول من الأول.
  *
- * الحجب بقى بيفضل شغال: مبنمسحش الاستهلاك لما الوقت يخلص، بنعلّم التطبيق إنه
- * «خلص النهاردة» لحد نص الليل، فأي محاولة لفتحه بترجع لشاشة الحجب.
+ * أي فتح لتطبيق مقيد بيروح على طول لشاشة الحجب، ومفيش «وقت مسموح يومي» يتصرف.
+ * الـGatekeeper بس هو اللي بيديك نافذة فتح بالدقايق لما يوافق على سببك، والخدمة
+ * بتراقب النافذة دي: أول ما تخلص، بتطردك بره التطبيق، وأول فتح بعده بيرجع للحجب.
+ *
+ * بنقرا التطبيق اللي قدام المستخدم من النوافذ نفسها كل ثانية (مش من أحداث النافذة بس)
+ * عشان يوتيوب في الفيديو ملء الشاشة ما يهربش من الحساب.
  */
 class GatekeeperService : AccessibilityService() {
 
@@ -25,7 +28,7 @@ class GatekeeperService : AccessibilityService() {
         @Volatile
         var running: Boolean = false
 
-        /** نفس الخدمة الشغالة، عشان BlockActivity تعرّفها إن الـGatekeeper إدا دقايق زيادة. */
+        /** نفس الخدمة الشغالة، عشان BlockActivity تعرّفها إن الـGatekeeper فتح نافذة. */
         @Volatile
         var instance: GatekeeperService? = null
 
@@ -45,7 +48,7 @@ class GatekeeperService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    /** مؤقت احتياطي لكل تطبيق، عشان إعادة الجدولة متعملش أكتر من مؤقت واحد. */
+    /** مؤقت احتياطي لكل تطبيق، عشان نهاية نافذة الفتح متعتمدش على العدّاد بس. */
     private val backstopTasks = HashMap<String, Runnable>()
 
     private val ticker = object : Runnable {
@@ -63,9 +66,9 @@ class GatekeeperService : AccessibilityService() {
         handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 1000L)
 
-        // التطبيقات اللي وقتها لسه ما خلصش: بنحط المؤقت الاحتياطي على المتبقي.
+        // أي نافذة فتح لسه شغالة: بنحط مؤقت على نهايتها.
         for (pkg in Prefs.blockedPackages(this)) {
-            if (!Prefs.isExhaustedToday(this, pkg)) scheduleBackstop(pkg)
+            if (Prefs.isUnlocked(this, pkg)) scheduleBackstop(pkg)
         }
     }
 
@@ -87,7 +90,10 @@ class GatekeeperService : AccessibilityService() {
         }
     }
 
-    /** التطبيق اللي قدام المستخدم بقى pkg: نحسب وقته، ولو خلص نحجبه فورًا. */
+    /**
+     * التطبيق اللي قدام المستخدم بقى pkg.
+     * لو مقيد ومفيش نافذة فتح شغالة: شاشة الحجب على طول.
+     */
     private fun onForegroundPkg(pkg: String) {
         if (pkg != activeAppPkg) {
             flushActive()
@@ -95,10 +101,13 @@ class GatekeeperService : AccessibilityService() {
         }
 
         if (!Prefs.isRestricted(this, pkg)) return
-        if (!Prefs.isBlockedNow(this, pkg)) return
+        if (Prefs.isUnlocked(this, pkg)) {
+            // نافذة فتح شغالة: بنسيب المستخدم يكمل وبنحط مؤقت على نهايتها.
+            scheduleBackstop(pkg)
+            return
+        }
 
-        // خلص النهاردة: مفيش استخدام ولا تفاعل، بنقفل على طول.
-        Prefs.markExhausted(this, pkg)
+        // مقفول: مفيش وقت بيتحسب، وشاشة الحجب بتظهر على طول.
         activeAppPkg = ""
         enforceBlock(pkg)
     }
@@ -218,8 +227,8 @@ class GatekeeperService : AccessibilityService() {
     // ---------------- الحجب ----------------
 
     /**
-     * بتفتح شاشة الحجب على طول. بتتنادى من كل حدث نافذة على تطبيق مقيد خلص وقته،
-     * ومن المؤقت الاحتياطي لما الوقت يخلص وانت جوّه التطبيق.
+     * بتفتح شاشة الحجب على طول. بتتنادى من كل حدث نافذة على تطبيق مقيد مفيهوش
+     * نافذة فتح، ومن العدّاد لو التطبيق ظهر من غير حدث.
      */
     fun enforceBlock(targetPkg: String) {
         if (targetPkg.isEmpty()) return
@@ -250,7 +259,7 @@ class GatekeeperService : AccessibilityService() {
 
         if (!started) {
             performGlobalAction(GLOBAL_ACTION_HOME)
-            Toast.makeText(applicationContext, "⏰ وقتك خلص النهاردة!", Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, "🛡️ التطبيق ده مقفول — افتح حارس التطبيقات", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -260,22 +269,38 @@ class GatekeeperService : AccessibilityService() {
             val top = currentForegroundPkg()
             if (top == targetPkg) {
                 performGlobalAction(GLOBAL_ACTION_HOME)
-                Toast.makeText(applicationContext, "⏰ وقتك خلص النهاردة!", Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, "🛡️ التطبيق ده مقفول — افتح حارس التطبيقات", Toast.LENGTH_LONG).show()
             }
         }, BLOCK_FALLBACK_MS)
     }
 
-    // ---------------- المؤقت الاحتياطي ----------------
+    /** بتطرد المستخدم بره التطبيق لما نافذة الفتح تخلص. */
+    private fun kickOut(targetPkg: String) {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        Toast.makeText(
+            applicationContext,
+            "⏰ وقت " + appLabel(targetPkg) + " خلص — ارجع للحارس لو محتاج تكمّل",
+            Toast.LENGTH_LONG
+        ).show()
+
+        handler.postDelayed({
+            if (isAppVisible(targetPkg)) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        }, 350L)
+    }
+
+    // ---------------- مؤقت نهاية نافذة الفتح ----------------
 
     /**
-     * مؤقت بيتضرب مع نهاية المسموح، عشان لو التطبيق كان مفتوح وانت مش بتلمس الشاشة
-     * (فيديو مثلًا) الحجب يظهر في وقته حتى لو العدّاد اتأخر.
+     * مؤقت بيتضرب مع نهاية النافذة، عشان لو التطبيق كان مفتوح وانت مش بتلمس الشاشة
+     * (فيديو مثلًا) الطرد يحصل في وقته حتى لو العدّاد اتأخر.
      */
     fun scheduleBackstop(targetPkg: String) {
         if (targetPkg.isEmpty()) return
         handler.post {
             backstopTasks.remove(targetPkg)?.let { handler.removeCallbacks(it) }
-            val remaining = Prefs.remainingMillis(this, targetPkg)
+            val remaining = Prefs.unlockRemainingMillis(this, targetPkg)
             if (remaining <= 0L) {
                 onBackstop(targetPkg)
                 return@post
@@ -289,25 +314,26 @@ class GatekeeperService : AccessibilityService() {
     private fun onBackstop(targetPkg: String) {
         backstopTasks.remove(targetPkg)
 
-        val remaining = Prefs.remainingMillis(this, targetPkg)
+        val remaining = Prefs.unlockRemainingMillis(this, targetPkg)
         if (remaining > 0L) {
-            // الوقت اتمدد (دقايق زيادة من الـGatekeeper) — نعيد الجدولة للمتبقي.
+            // النافذة اتمدّدت — نعيد الجدولة للمتبقي.
             val task = Runnable { onBackstop(targetPkg) }
             backstopTasks[targetPkg] = task
             handler.postDelayed(task, remaining + 300L)
             return
         }
 
-        Prefs.markExhausted(this, targetPkg)
+        Prefs.clearExpiry(this, targetPkg)
         if (!isAppVisible(targetPkg)) return
-        enforceBlock(targetPkg)
+        if (activeAppPkg == targetPkg) activeAppPkg = ""
+        kickOut(targetPkg)
     }
 
     /**
-     * بتتنادى من BlockActivity لما الـGatekeeper يقول PASS: التطبيق بقى له دقايق
-     * زيادة، فبنشيل علامة الحجب وبنعيد المؤقت الاحتياطي على المتبقي الجديد.
+     * بتتنادى من BlockActivity لما الـGatekeeper يوافق: التطبيق بقى له نافذة فتح،
+     * فبنشيل كولداون الحجب وبنحط المؤقت على نهاية النافذة.
      */
-    fun onExtraMinutesGranted(targetPkg: String) {
+    fun onUnlockGranted(targetPkg: String) {
         if (targetPkg.isEmpty()) return
         handler.post {
             lastBlockPkg = ""
@@ -316,7 +342,7 @@ class GatekeeperService : AccessibilityService() {
         }
     }
 
-    // ---------------- حساب الوقت ----------------
+    // ---------------- العدّاد ----------------
 
     /** يحسب الوقت اللي فات على التطبيق اللي كان مفتوح قبل التبديل. */
     private fun flushActive() {
@@ -327,6 +353,7 @@ class GatekeeperService : AccessibilityService() {
         if (activeAppPkg.isEmpty()) return
         if (BlockActivity.visible) return
         if (!Prefs.isRestricted(this, activeAppPkg)) return
+        if (!Prefs.isUnlocked(this, activeAppPkg)) return
         Prefs.addUsageSeconds(this, activeAppPkg, delta.toInt())
     }
 
@@ -336,7 +363,7 @@ class GatekeeperService : AccessibilityService() {
         lastTickAt = now
         if (delta <= 0L) return
 
-        // الشاشة اللي قدام المستخدم هي شاشة الحجب: مش بنحسب وقت على التطبيق اللي وراها.
+        // الشاشة اللي قدام المستخدم هي شاشة الحجب: مش بنحسب وقت ولا بنحجب تاني.
         if (BlockActivity.visible) return
 
         val power = getSystemService(POWER_SERVICE) as? PowerManager
@@ -345,22 +372,33 @@ class GatekeeperService : AccessibilityService() {
         // كل ثانية بنتأكد مين قدام المستخدم من النوافذ، مش بس من آخر حدث
         // (يوتيوب في فيديو ملء الشاشة مش بيبعت أحداث حالة نافذة باستمرار).
         val foreground = foregroundFromWindows()
-        if (foreground != null && foreground != activeAppPkg && !isIgnorablePkg(foreground)) {
+        val switched = foreground != null &&
+            foreground != activeAppPkg &&
+            !isIgnorablePkg(foreground)
+        if (switched) {
             flushActive()
-            activeAppPkg = foreground
+            activeAppPkg = foreground ?: activeAppPkg
         }
 
         val pkg = activeAppPkg
         if (pkg.isEmpty()) return
         if (!Prefs.isRestricted(this, pkg)) return
 
-        Prefs.addUsageSeconds(this, pkg, delta.toInt())
+        if (Prefs.isUnlocked(this, pkg)) {
+            // جوّه نافذة فتح: بنعدّي الوقت (للعرض بس).
+            Prefs.addUsageSeconds(this, pkg, delta.toInt())
+            return
+        }
 
-        // الاحتياطي الأساسي: لو الوقت خلص وانت جوّه التطبيق، نقفل في نفس الثانية.
-        if (!Prefs.isBlockedNow(this, pkg)) return
-        Prefs.markExhausted(this, pkg)
+        // التطبيق مفتوح ومفيش نافذة شغالة: إما فتح جديد (نحجب)
+        // أو النافذة لسه خلصت دلوقتي (نطرد بره).
+        Prefs.clearExpiry(this, pkg)
         activeAppPkg = ""
-        enforceBlock(pkg)
+        if (switched) {
+            enforceBlock(pkg)
+        } else {
+            kickOut(pkg)
+        }
     }
 
     private fun appLabel(pkg: String): String = try {

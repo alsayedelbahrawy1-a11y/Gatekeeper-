@@ -10,6 +10,7 @@ import java.net.URL
 /**
  * الـGatekeeper بيتكلم مع Gemini بالمفتاح اللي المستخدم بيدخله في التطبيق.
  * مفيش أي مفتاح مكتوب في الكود: المفتاح بيتحفظ على الجهاز بس.
+ * من نسخة 1.3 السؤال بقى «أفتحه دلوقتي؟ ولحد امتى؟» مش «أديله دقايق زيادة على حد يومي».
  * لو مفيش مفتاح أو الاتصال فشل، بيرجع لقواعد محلية وبيقول للمستخدم إنها قواعد مش AI.
  */
 object GeminiClient {
@@ -29,7 +30,6 @@ object GeminiClient {
         apiKey: String,
         appLabel: String,
         usedMinutes: Int,
-        limitMinutes: Int,
         reason: String
     ): Verdict {
         if (apiKey.isBlank()) {
@@ -38,7 +38,7 @@ object GeminiClient {
         var lastError = "مفيش رد من الموديل"
         for (model in MODELS) {
             try {
-                val answer = call(model, apiKey, buildPrompt(appLabel, usedMinutes, limitMinutes, reason))
+                val answer = call(model, apiKey, buildPrompt(appLabel, usedMinutes, reason))
                 return parse(answer)
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
@@ -50,18 +50,16 @@ object GeminiClient {
     private fun buildPrompt(
         appLabel: String,
         usedMinutes: Int,
-        limitMinutes: Int,
         reason: String
     ): String = buildString {
         append("You are Gatekeeper, a strict but fair focus coach inside an Android app. ")
-        append("The user set a daily limit of ")
-        append(limitMinutes)
-        append(" minutes for the app \"")
+        append("The user blocked the app \"")
         append(appLabel)
-        append("\" and has just used them up (")
+        append("\": every time they open it, it locks and they have to ask you for a short unlock window. ")
+        append("They already got ")
         append(usedMinutes)
-        append(" minutes today).\n")
-        append("They are asking to keep using it. Their reason: \"")
+        append(" minutes of approved time today.\n")
+        append("They are asking to unlock it now. Their reason: \"")
         append(reason)
         append("\"\n\n")
         append("Decide PASS if the reason describes something necessary right now ")

@@ -230,9 +230,10 @@ class BlockActivity : Activity() {
 
         val used = Prefs.usageMinutesToday(this, pkg)
         val key = Prefs.apiKey(this)
+        val appContext = applicationContext
 
         Thread {
-            val verdict = GeminiClient.review(key, label, used, reason)
+            val verdict = GeminiClient.review(appContext, key, label, used, reason)
             runOnUiThread {
                 busy = false
                 sendButton.isEnabled = true

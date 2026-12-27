@@ -18,6 +18,9 @@ object Prefs {
     private const val FILE = "gatekeeper_prefs"
 
     private const val KEY_API = "gemini_api_key"
+
+    /** آخر موديل Gemini اتأكد إنه شغال، عشان منرجعش لاسم قديم اتقفل. */
+    private const val KEY_MODEL = "gemini_model"
     private const val KEY_BLOCKED = "blocked_packages"
 
     private const val KEY_EXPIRY_PREFIX = "expiry_"
@@ -34,6 +37,14 @@ object Prefs {
 
     fun setApiKey(c: Context, key: String) {
         sp(c).edit().putString(KEY_API, key.trim()).apply()
+    }
+
+    // ---------- الموديل الشغال ----------
+
+    fun modelCache(c: Context): String = sp(c).getString(KEY_MODEL, "") ?: ""
+
+    fun setModelCache(c: Context, model: String) {
+        sp(c).edit().putString(KEY_MODEL, model.trim().removePrefix("models/")).apply()
     }
 
     // ---------- التطبيقات المقيدة ----------

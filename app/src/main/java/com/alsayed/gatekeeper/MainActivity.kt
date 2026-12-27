@@ -31,7 +31,7 @@ class MainActivity : Activity() {
 
     companion object {
         /** بصمة النسخة: بتتكتب في اللوج وبتظهر في شاشة التطبيق. */
-        const val BUILD_TAG = "gatekeeper-1.3-unlock-window"
+        const val BUILD_TAG = "gatekeeper-1.4-model-resolution"
     }
 
     private val selectedPackages = mutableSetOf<String>()
@@ -144,7 +144,7 @@ class MainActivity : Activity() {
         root.addView(sub)
 
         val version = TextView(this)
-        version.text = "نسخة 1.3"
+        version.text = "نسخة 1.4"
         version.setTextColor(colorMuted)
         version.textSize = 11f
         version.setPadding(0, 0, 0, dp(12))

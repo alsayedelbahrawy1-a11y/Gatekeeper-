@@ -37,6 +37,16 @@ object Prefs {
     private const val KEY_STREAK_LAST = "streak_last_day"
     private const val KEY_STREAK_COUNT = "streak_count"
 
+    /** بادئة مفاتيح سجل اليوم الواحد في آخر ٧ أيام: day_yyyy-MM-dd_<الحقل>. */
+    private const val DAY_PREFIX = "day_"
+    private const val DAY_FOCUS = "focus"
+    private const val DAY_BLOCKS = "blocks"
+    private const val DAY_PASSES = "passes"
+    private const val DAY_PASS_MINUTES = "pass_minutes"
+
+    /** عدد أيام السجل اللي بنقراها ونحتفظ بيها. */
+    private const val HISTORY_DAYS = 7
+
     /** أقصى نافذة فتح ممكنة، حتى لو الموديل رجّع رقم أكبر. */
     private const val MAX_UNLOCK_MINUTES = 60
 
@@ -50,6 +60,10 @@ object Prefs {
         val stamp = System.currentTimeMillis() + offsetDays * 86_400_000L
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(stamp))
     }
+
+    /** مفتاح رقم واحد من أرقام يوم معيّن في السجل. */
+    private fun dayStatKey(date: String, field: String): String =
+        DAY_PREFIX + date + "_" + field
 
     // ---------- الإعداد الأول ----------
 
@@ -199,16 +213,27 @@ object Prefs {
 
     fun dailyGoalMinutes(c: Context): Int = sp(c).getInt(KEY_DAILY_GOAL, 120)
 
+    /** بيحفظ الهدف اليومي بالدقايق. القيمة اللي بتتبعت هي اللي بتتخزن زي ما هي. */
+    fun setDailyGoalMinutes(c: Context, minutes: Int) {
+        if (minutes <= 0) return
+        sp(c).edit().putInt(KEY_DAILY_GOAL, minutes).apply()
+    }
+
     private fun rollDay(c: Context) {
         val s = sp(c)
         if (s.getString(KEY_STAT_DAY, "") != dayKey()) {
-            s.edit()
+            val editor = s.edit()
                 .putString(KEY_STAT_DAY, dayKey())
                 .putInt(KEY_STAT_FOCUS, 0)
                 .putInt(KEY_STAT_BLOCKS, 0)
                 .putInt(KEY_STAT_PASSES, 0)
                 .putInt(KEY_STAT_PASS_MINUTES, 0)
-                .apply()
+            // اليوم اللي خرج بره الـ٧ أيام مبقاش له لازمة، فبيتشال وقت التبديل.
+            val stale = dayKey(-HISTORY_DAYS - 1)
+            for (field in listOf(DAY_FOCUS, DAY_BLOCKS, DAY_PASSES, DAY_PASS_MINUTES)) {
+                editor.remove(dayStatKey(stale, field))
+            }
+            editor.apply()
         }
     }
 
@@ -231,25 +256,63 @@ object Prefs {
         if (minutes <= 0) return
         rollDay(c)
         val s = sp(c)
-        s.edit().putInt(KEY_STAT_FOCUS, s.getInt(KEY_STAT_FOCUS, 0) + minutes).apply()
+        val total = s.getInt(KEY_STAT_FOCUS, 0) + minutes
+        s.edit()
+            .putInt(KEY_STAT_FOCUS, total)
+            .putInt(dayStatKey(dayKey(), DAY_FOCUS), total)
+            .apply()
         touchStreak(c)
     }
 
     fun noteBlock(c: Context) {
         rollDay(c)
         val s = sp(c)
-        s.edit().putInt(KEY_STAT_BLOCKS, s.getInt(KEY_STAT_BLOCKS, 0) + 1).apply()
+        val total = s.getInt(KEY_STAT_BLOCKS, 0) + 1
+        s.edit()
+            .putInt(KEY_STAT_BLOCKS, total)
+            .putInt(dayStatKey(dayKey(), DAY_BLOCKS), total)
+            .apply()
         touchStreak(c)
     }
 
     fun notePass(c: Context, minutes: Int) {
         rollDay(c)
         val s = sp(c)
+        val passes = s.getInt(KEY_STAT_PASSES, 0) + 1
+        val passMinutes = s.getInt(KEY_STAT_PASS_MINUTES, 0) + minutes
         s.edit()
-            .putInt(KEY_STAT_PASSES, s.getInt(KEY_STAT_PASSES, 0) + 1)
-            .putInt(KEY_STAT_PASS_MINUTES, s.getInt(KEY_STAT_PASS_MINUTES, 0) + minutes)
+            .putInt(KEY_STAT_PASSES, passes)
+            .putInt(KEY_STAT_PASS_MINUTES, passMinutes)
+            .putInt(dayStatKey(dayKey(), DAY_PASSES), passes)
+            .putInt(dayStatKey(dayKey(), DAY_PASS_MINUTES), passMinutes)
             .apply()
         touchStreak(c)
+    }
+
+    /**
+     * آخر ٧ أيام بالترتيب: الأقدم الأول (dayKey(-6)) والنهاردة آخر واحد (dayKey()).
+     * كل يوم معاه وقته المحمي، عدد محاولات الحجب، عدد التصاريح، والدقايق اللي اتفتحت بيها.
+     * النهاردة بيتقرا من العدادات الحالية لو كانت أكبر، عشان الترقية في نص اليوم متضيّعش أرقامه.
+     */
+    fun last7Days(c: Context): List<DayStats> {
+        rollDay(c)
+        val s = sp(c)
+        val out = ArrayList<DayStats>(HISTORY_DAYS)
+        for (offset in -(HISTORY_DAYS - 1)..0) {
+            val date = dayKey(offset)
+            var focus = s.getInt(dayStatKey(date, DAY_FOCUS), 0)
+            var blocks = s.getInt(dayStatKey(date, DAY_BLOCKS), 0)
+            var passes = s.getInt(dayStatKey(date, DAY_PASSES), 0)
+            var passMinutes = s.getInt(dayStatKey(date, DAY_PASS_MINUTES), 0)
+            if (offset == 0) {
+                focus = maxOf(focus, s.getInt(KEY_STAT_FOCUS, 0))
+                blocks = maxOf(blocks, s.getInt(KEY_STAT_BLOCKS, 0))
+                passes = maxOf(passes, s.getInt(KEY_STAT_PASSES, 0))
+                passMinutes = maxOf(passMinutes, s.getInt(KEY_STAT_PASS_MINUTES, 0))
+            }
+            out.add(DayStats(date, focus, blocks, passes, passMinutes))
+        }
+        return out
     }
 
     /** عدد الأيام المتتالية اللي فيها حاجة اتعملت (جلسة أو حجب). */
@@ -275,3 +338,15 @@ object Prefs {
             .apply()
     }
 }
+
+/**
+ * أرقام يوم واحد في سجل آخر ٧ أيام.
+ * date بصيغة yyyy-MM-dd بالتوقيت المحلي للجهاز.
+ */
+data class DayStats(
+    val date: String,
+    val focusMinutes: Int,
+    val blocks: Int,
+    val passes: Int,
+    val passMinutes: Int
+)

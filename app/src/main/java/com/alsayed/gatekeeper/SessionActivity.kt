@@ -243,6 +243,7 @@ class SessionActivity : Activity() {
         })
 
         setContentView(root)
+        Ui.applyStatusBarInset(root)
     }
 
     private fun renderActive() {
@@ -405,6 +406,7 @@ class SessionActivity : Activity() {
         root.addView(controls)
 
         setContentView(root)
+        Ui.applyStatusBarInset(root)
 
         val active = Prefs.isSessionActive(this)
         val initialLeft = if (active) Prefs.sessionLeftMs(this) else Prefs.pausedLeftMs(this)

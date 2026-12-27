@@ -334,6 +334,7 @@ class BlockActivity : Activity() {
         })
 
         setContentView(root)
+        Ui.applyStatusBarInset(root)
         handler.post(sessionTick)
     }
 
@@ -444,6 +445,7 @@ class BlockActivity : Activity() {
         outer.addView(composer)
 
         setContentView(outer)
+        Ui.applyStatusBarInset(outer)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -563,6 +565,7 @@ class BlockActivity : Activity() {
         outer.addView(buildDisabledComposer("Pass granted \u00B7 pull to open"))
 
         setContentView(outer)
+        Ui.applyStatusBarInset(outer)
     }
 
     private fun buildHoldScreen(holdLeftMs: Long) {
@@ -673,6 +676,7 @@ class BlockActivity : Activity() {
         outer.addView(buildDisabledComposer("Hold active \u00B7 try again in ${Ui.formatClockShort(holdLeftMs)}", trackHold = true))
 
         setContentView(outer)
+        Ui.applyStatusBarInset(outer)
         handler.postDelayed(holdTick, 1000L)
     }
 

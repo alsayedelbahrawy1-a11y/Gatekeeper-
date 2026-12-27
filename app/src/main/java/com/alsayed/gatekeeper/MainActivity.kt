@@ -231,6 +231,7 @@ class MainActivity : Activity() {
         )
 
         setContentView(root)
+        Ui.applyStatusBarInset(root)
     }
 
     private fun updateTabStyles() {

@@ -25,6 +25,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -72,6 +73,30 @@ object Ui {
             w.isNavigationBarContrastEnforced = false
         }
         w.setBackgroundDrawable(ColorDrawable(BG))
+    }
+
+    /**
+     * بيدي جذر الشاشة padding من فوق بمقدار شريط الحالة (وزيادة لو الجهاز فيه نوتش).
+     * من أندرويد 15 والتطبيقات اللي بتستهدف 35 بتترسم edge-to-edge غصب عنها،
+     * فمن غير الـinset ده أول سطر في الهيدر بيقعد تحت الساعة وأيقونات الحالة.
+     * الـpadding الأصلي بتاع الجذر بيتحفظ وبيتضاف عليه، مش بيتلغي.
+     */
+    @Suppress("DEPRECATION")
+    fun applyStatusBarInset(view: View) {
+        val baseTop = view.paddingTop
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            val top = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+            } else {
+                insets.systemWindowInsetTop
+            }
+            val target = baseTop + top
+            if (v.paddingTop != target) {
+                v.setPadding(v.paddingLeft, target, v.paddingRight, v.paddingBottom)
+            }
+            insets
+        }
+        view.requestApplyInsets()
     }
 
     fun roundRect(

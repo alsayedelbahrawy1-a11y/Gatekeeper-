@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='11' versionName='2.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='12' versionName='2.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "--- icon resources"
@@ -52,11 +52,18 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
+            fi
+          done
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset; do
+            if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
+              echo "ok: $m"
+            else
+              echo "FAIL: $m missing from the dex"; exit 1
             fi
           done
           echo "--- signature"
@@ -73,13 +80,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: Awareness 2.0.0
+          tag_name: v2.1.0
+          name: Awareness 2.1.0
           body: |
-            نسخة 2.0 — الاسم بقى Awareness، والتصميم الجديد كامل، ومعاه تحدي الشيل:
-            - **الاسم:** التطبيق بقى **Awareness** في اللانشر وفي كل شاشاته (الهيدر، الإعداد الأول، شاشة الحجب). الباكدج زي ما هو `com.alsayed.gatekeeper` ونفس مفتاح التوقيع، فبتتنزّل فوق 1.9 من غير ما تمسح التطبيق.
-            - **الشاشات الجديدة:** مخرجات AI Studio الأخيرة بالحرف على كل الشاشات — الإعداد الأول، النهاردة، الجلسة، التطبيقات والإعدادات، وشاشة الحجب. لغة شكل واحدة: خلفية داكنة، سيريف للعناوين والأرقام، كريمي للأزرار الأساسية، ساج للحالة المسموحة، أحمر للخطأ.
-            - **أيقونة تكيفية جديدة:** خلفية متدرجة وفورجراوند جديد، والـmipmap-anydpi-v26 بيربط الاتنين (ic_launcher وic_launcher_round).
-            - **تحدي الشيل:** شيل أي تطبيق من القايمة المقيدة بقى محتاج كود عشوائي من 45 لـ 60 حرف (كابيتال وسمول وأرقام ورموز) بيتولّد بـSecureRandom في كل محاولة ومش بيتحفظ في أي مكان. الكود بيتعرض على الشاشة بس ومش بيتحدد ومش بيتنسخ، وخانة الكتابة بترفض اللصق، فلازم يتكتب بالإيد. المطابقة بالحرف هي اللي بتشيل الحجب — أي حاجة تانية والتطبيق بيفضل مقيد. إضافة تطبيق للقايمة زي ما هي، فورية.
-            - **اللي متغيّرش:** الحجب من أول فتحة، نافذة الفتح بتاعة الحارس، SYSTEM_ALERT_WINDOW، الهوم ثم 300ms، مسح النوافذ كل ثانية، والخمس موديلات بنفس مستويات التفكير. Prefs وGeminiClient والخدمة والمانيفست والـGradle ومفتاح التوقيع زي ما هما بالحرف.
+            نسخة 2.1 — الهيدر بقى تحت شريط الحالة، وأرقام آخر ٧ أيام بقت بتتسجل:
+            - **شريط الحالة:** كل الشاشات (النهاردة، التطبيقات، التركيز، الإعدادات، الإعداد الأول، شاشة الحجب، وشاشة الجلسة) بقت بتضيف inset شريط الحالة فوق الجذر، فالسطر الأول مش بيتغطى بالساعة وأيقونات الحالة. المسافات والألوان وباقي التصميم زي ما هما بالحرف.
+            - **سجل آخر ٧ أيام:** لكل يوم بالتوقيت المحلي: دقايق التركيز، محاولات الحجب، التصاريح اللي اتفتحت، والدقايق اللي اتفتحت بيها. بيتكتبوا مع نفس العدادات اللي بتتكتب دلوقتي (`addFocusMinutes` / `noteBlock` / `notePass`)، فالأرقام حقيقية من أول تشغيل، والعدادات القديمة بتاعت النهاردة زي ما هي.
+            - **الهدف اليومي:** بقى متخزن في الإعدادات (`setDailyGoalMinutes` / `dailyGoalMinutes`) والافتراضي 120 دقيقة زي الأول، وخطوة وقت الشاشة في الإعداد الأول بقت بتحفظ الرقم اللي بتختاره كهدف يومي.
+            - **مفيش شاشة جديدة للأرقام في النسخة دي:** الأرقام بتتسجل وبتتقرأ بس، وتصميم عرضها جاي بعد كده.
+            - **اللي متغيّرش:** الباكدج `com.alsayed.gatekeeper` ونفس مفتاح التوقيع، فبتتنزّل فوق 2.0 من غير ما تمسح التطبيق. الحجب، شاشة الحجب، تحدي الشيل، والخدمة زي ما هما.
           files: app/build/outputs/apk/debug/app-debug.apk

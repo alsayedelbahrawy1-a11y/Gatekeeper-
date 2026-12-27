@@ -119,6 +119,7 @@ class OnboardingActivity : Activity() {
         outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         outer.addView(bottomBar)
         setContentView(outer)
+        Ui.applyStatusBarInset(outer)
     }
 
     private fun headline(text: String, sizeSp: Float = 29f): TextView {
@@ -418,6 +419,8 @@ class OnboardingActivity : Activity() {
         )
 
         bottom.addView(Ui.creamButton(this, "Start saving time") {
+            // الرقم اللي اختاره في الخطوة دي هو الهدف اليومي نفسه.
+            Prefs.setDailyGoalMinutes(this, (dailyHours * 60f).roundToInt())
             step = 3
             renderStep()
         })

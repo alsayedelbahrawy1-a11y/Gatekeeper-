@@ -5,12 +5,15 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
@@ -27,6 +30,8 @@ class MainActivity : Activity() {
     private lateinit var appsTitle: TextView
     private lateinit var statusText: TextView
     private lateinit var apiInput: EditText
+    private lateinit var batteryNote: TextView
+    private lateinit var batteryButton: Button
     private var allApps: List<Pair<String, String>> = emptyList()
     private var query: String = ""
 
@@ -54,6 +59,17 @@ class MainActivity : Activity() {
             "الحماية مقفولة ❌ — اضغط الزرار ده وفعّل «حارس التطبيقات» من إعدادات إمكانية الوصول"
         }
         statusText.setTextColor(if (on) colorAccent else colorWarn)
+
+        // سامسونج بيقفل التطبيقات في الخلفية، فلازم البطارية تبقى Unrestricted عشان المؤقت يعيش.
+        val unrestricted = batteryUnrestricted()
+        batteryNote.visibility = if (unrestricted) View.GONE else View.VISIBLE
+        batteryButton.visibility = if (unrestricted) View.GONE else View.VISIBLE
+        batteryNote.text = if (unrestricted) {
+            "البطارية: Unrestricted ✅ — المؤقت مش هيتقفل في الخلفية."
+        } else {
+            "البطارية لسه متحسّنة (Optimized) — سامسونج بيقفل التطبيق في الخلفية والمؤقت بيقف، فالتطبيق مش هيطردك في وقته."
+        }
+        batteryNote.setTextColor(if (unrestricted) colorAccent else colorWarn)
     }
 
     // ---------------- الواجهة ----------------
@@ -111,6 +127,24 @@ class MainActivity : Activity() {
         )
         openParams.topMargin = dp(12)
         statusCard.addView(openSettings, openParams)
+
+        batteryNote = TextView(this)
+        batteryNote.setTextColor(colorWarn)
+        batteryNote.textSize = 12f
+        batteryNote.setPadding(0, dp(12), 0, 0)
+        statusCard.addView(batteryNote)
+
+        batteryButton = Button(this)
+        batteryButton.text = "افتح إعدادات البطارية وخليها Unrestricted"
+        batteryButton.setTextColor(Color.parseColor("#0B0F14"))
+        batteryButton.backgroundTintList = ColorStateList.valueOf(colorAccent)
+        batteryButton.setOnClickListener { openBatterySettings() }
+        val batteryParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        batteryParams.topMargin = dp(8)
+        statusCard.addView(batteryButton, batteryParams)
 
         val cardParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -299,6 +333,30 @@ class MainActivity : Activity() {
             .distinctBy { it.first }
             .sortedBy { it.second.lowercase() }
             .toList()
+    }
+
+    private fun batteryUnrestricted(): Boolean = try {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+        pm?.isIgnoringBatteryOptimizations(packageName) ?: false
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun openBatterySettings() {
+        val targets = listOf(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName)),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        )
+        for (target in targets) {
+            try {
+                target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(target)
+                return
+            } catch (e: Exception) {
+                // جرّب اللي بعده.
+            }
+        }
+        Toast.makeText(this, "مش قادر أفتح إعدادات البطارية — افتحها من إعدادات الجهاز", Toast.LENGTH_LONG).show()
     }
 
     private fun isServiceEnabled(): Boolean {

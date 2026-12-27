@@ -185,7 +185,9 @@ class BlockActivity : Activity() {
                 closeButton.isEnabled = true
                 if (verdict.pass) {
                     val until = System.currentTimeMillis() + verdict.minutes * 60_000L
-                    Prefs.setBypassUntil(this, pkg, until)
+                    Prefs.setExpiry(this, pkg, until)
+                    // أول ما نوافق، بنجدول الطرد مع نهاية المدة قبل ما الشاشة تقفل.
+                    GatekeeperService.instance?.scheduleKickout(pkg)
                     answerView.postDelayed({ finish() }, 2000L)
                 }
             }

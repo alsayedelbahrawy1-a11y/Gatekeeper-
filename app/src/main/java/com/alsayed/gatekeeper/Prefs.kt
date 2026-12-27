@@ -89,6 +89,19 @@ object Prefs {
 
     fun isBypassed(c: Context, pkg: String): Boolean = System.currentTimeMillis() < bypassUntil(c, pkg)
 
+    // ---------- نهاية السماح المؤقت (اللي بيتجدول عليه الطرد) ----------
+
+    /** وقت نهاية السماح بالميلي ثانية، أو 0 لو مفيش سماح. */
+    fun getExpiry(c: Context, pkg: String): Long = sp(c).getLong("bypass_" + pkg, 0L)
+
+    fun setExpiry(c: Context, pkg: String, at: Long) {
+        sp(c).edit().putLong("bypass_" + pkg, at).apply()
+    }
+
+    fun clearExpiry(c: Context, pkg: String) {
+        sp(c).edit().remove("bypass_" + pkg).apply()
+    }
+
     // ---------- Emergency Pass (٢ في اليوم) ----------
 
     fun emergencyUsedToday(c: Context): Int {

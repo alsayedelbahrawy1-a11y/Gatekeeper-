@@ -767,4 +767,9 @@ class BlockActivity : Activity() {
         startActivity(home)
         finish()
     }
+
+    companion object {
+        /** المفتاح اللي الخدمة بتبعت بيه اسم التطبيق اللي اتحجب (نفس الاسم زي 1.9). */
+        const val EXTRA_PACKAGE = "extra_pkg"
+    }
 }

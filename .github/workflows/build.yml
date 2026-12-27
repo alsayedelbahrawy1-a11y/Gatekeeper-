@@ -41,16 +41,18 @@ jobs:
           BADGING=$("$AAPT2" dump badging "$APK")
           echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='11' versionName='2.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
+          echo "ok: launcher label is Awareness"
           echo "--- icon resources"
           RES=$("$AAPT2" dump resources "$APK")
           echo "$RES" | grep -q "mipmap/ic_launcher" || { echo "FAIL: no mipmap/ic_launcher"; exit 1; }
           echo "$RES" | grep -q "mipmap/ic_launcher_round" || { echo "FAIL: no mipmap/ic_launcher_round"; exit 1; }
           echo "$RES" | grep -q "drawable/ic_launcher_background" || { echo "FAIL: no ic_launcher_background"; exit 1; }
           echo "$RES" | grep -q "drawable/ic_launcher_foreground" || { echo "FAIL: no ic_launcher_foreground"; exit 1; }
+          echo "$RES" | grep -E "mipmap/ic_launcher|ic_launcher_background|ic_launcher_foreground" | sed 's/^ *//' | head -8
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui Icons; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else

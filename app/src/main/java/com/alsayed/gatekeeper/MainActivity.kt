@@ -2,16 +2,21 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -25,6 +30,11 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
 
+    companion object {
+        /** بصمة النسخة: بتتكتب في اللوج وبتظهر في شاشة التطبيق. */
+        const val BUILD_TAG = "gatekeeper-1.2-enforce-exhausted"
+    }
+
     private val selectedPackages = mutableSetOf<String>()
     private lateinit var appsContainer: LinearLayout
     private lateinit var appsTitle: TextView
@@ -35,6 +45,35 @@ class MainActivity : Activity() {
     private var allApps: List<Pair<String, String>> = emptyList()
     private var query: String = ""
 
+    /**
+     * أسماء عربية للبحث: "يوتيوب" تلاقي youtube، وهكذا.
+     * مفتاح = اللي ممكن يكتبه، قيمة = جزء من اسم الباكدج الإنجليزي.
+     */
+    private val searchAliases = mapOf(
+        "يوتيوب" to "youtube",
+        "يوتوب" to "youtube",
+        "واتساب" to "whatsapp",
+        "واتس" to "whatsapp",
+        "انستجرام" to "instagram",
+        "انستا" to "instagram",
+        "فيسبوك" to "facebook",
+        "فيس" to "facebook",
+        "تيك توك" to "tiktok",
+        "تيكتوك" to "tiktok",
+        "سناب" to "snapchat",
+        "تويتر" to "twitter",
+        "تلجرام" to "telegram",
+        "تليجرام" to "telegram",
+        "تلغرام" to "telegram",
+        "جيميل" to "gmail",
+        "خريطة" to "maps",
+        "خرايط" to "maps",
+        "نتفلكس" to "netflix",
+        "سبوتيفاي" to "spotify",
+        "بلاي ستور" to "vending",
+        "شات جي بي تي" to "chatgpt"
+    )
+
     private val colorBg = Color.parseColor("#0B0F14")
     private val colorCard = Color.parseColor("#131A22")
     private val colorText = Color.parseColor("#E5E7EB")
@@ -44,6 +83,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.i("Gatekeeper", "build " + BUILD_TAG)
         selectedPackages.addAll(Prefs.blockedPackages(this))
         allApps = loadApps()
         setContentView(buildUi())
@@ -93,11 +133,18 @@ class MainActivity : Activity() {
         root.addView(header)
 
         val sub = TextView(this)
-        sub.text = "حدّد لكل تطبيق دقايق في اليوم. لما الوقت يخلص، الـGatekeeper هو اللي يقرر تكمّل ولا لأ."
+        sub.text = "حدّد لكل تطبيق دقايق في اليوم. لما الوقت يخلص، التطبيق يتقفل لحد نص الليل، والـGatekeeper هو اللي يقدر يديك دقايق زيادة."
         sub.setTextColor(colorMuted)
         sub.textSize = 14f
-        sub.setPadding(0, dp(6), 0, dp(16))
+        sub.setPadding(0, dp(6), 0, dp(6))
         root.addView(sub)
+
+        val version = TextView(this)
+        version.text = "نسخة 1.2"
+        version.setTextColor(colorMuted)
+        version.textSize = 11f
+        version.setPadding(0, 0, 0, dp(12))
+        root.addView(version)
 
         // ---- status card ----
         val statusCard = LinearLayout(this)
@@ -250,7 +297,7 @@ class MainActivity : Activity() {
         val shown = if (q.isEmpty()) {
             allApps
         } else {
-            allApps.filter { it.second.lowercase().contains(q) || it.first.lowercase().contains(q) }
+            allApps.filter { matches(it, q) }
         }
 
         if (shown.isEmpty()) {
@@ -308,31 +355,90 @@ class MainActivity : Activity() {
         }
     }
 
+    /** البحث بالاسم أو بالباكدج أو بالاسم العربي (يوتيوب ← youtube). */
+    private fun matches(app: Pair<String, String>, q: String): Boolean {
+        val pkg = app.first.lowercase()
+        val label = app.second.lowercase()
+        if (label.contains(q) || pkg.contains(q)) return true
+        for ((arabic, english) in searchAliases) {
+            if (!pkg.contains(english)) continue
+            if (arabic.contains(q) || q.contains(arabic)) return true
+        }
+        return false
+    }
+
     private fun saveLimit(pkg: String, input: EditText) {
         val parsed = input.text.toString().trim().toIntOrNull() ?: 30
         val clamped = parsed.coerceIn(1, 600)
         Prefs.setLimitMinutes(this, pkg, clamped)
         input.setText(clamped.toString())
+        // لو رفع الحد وبقى في وقت متبقي، التطبيق يرجع يفتح من غير ما نستنى نص الليل.
+        if (Prefs.remainingSeconds(this, pkg) > 0) Prefs.clearExhausted(this, pkg)
     }
 
     // ---------------- بيانات النظام ----------------
 
+    /**
+     * قائمة التطبيقات: كل حاجة ليها أيقونة في اللانشر (بما فيها تطبيقات النظام
+     * المثبتة زي يوتيوب) + أي تطبيق مثبت عنده intent فتح + أي تطبيق متعلم عليه قبل كده.
+     */
     private fun loadApps(): List<Pair<String, String>> {
         val pm = packageManager
-        val intent = Intent(Intent.ACTION_MAIN)
-        intent.addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = try {
-            pm.queryIntentActivities(intent, 0)
+        val found = LinkedHashMap<String, String>()
+
+        // ١) كل أنشطة اللانشر للمستخدم الحالي — LauncherApps بتشوف تطبيقات النظام كمان.
+        try {
+            val launcherApps = getSystemService(LauncherApps::class.java)
+            if (launcherApps != null) {
+                for (activity in launcherApps.getActivityList(null, Process.myUserHandle())) {
+                    val pkg = activity.applicationInfo.packageName
+                    if (pkg == packageName) continue
+                    val label = activity.label?.toString()
+                    if (label.isNullOrBlank()) continue
+                    found[pkg] = label
+                }
+            }
         } catch (e: Exception) {
-            emptyList()
+            // مش متاح على الجهاز ده — بنكمل بالطريقة التانية.
         }
-        return resolved
-            .asSequence()
-            .filter { it.activityInfo.packageName != packageName }
-            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .distinctBy { it.first }
+
+        // ٢) كل التطبيقات المثبتة اللي ليها intent فتح (بتغطي تطبيقات النظام المخفية من اللانشر).
+        try {
+            val flags = PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS
+            for (app in pm.getInstalledApplications(flags)) {
+                val pkg = app.packageName
+                if (pkg == packageName) continue
+                if (found.containsKey(pkg)) continue
+                val launchable = try {
+                    pm.getLaunchIntentForPackage(pkg) != null
+                } catch (e: Exception) {
+                    false
+                }
+                if (!launchable) continue
+                val label = try {
+                    pm.getApplicationLabel(app).toString()
+                } catch (e: Exception) {
+                    pkg
+                }
+                if (label.isBlank()) continue
+                found[pkg] = label
+            }
+        } catch (e: Exception) {
+        }
+
+        // ٣) أي تطبيق متعلم عليه لازم يفضل في القائمة، حتى لو مش ظاهر في اللانشر.
+        for (pkg in Prefs.blockedPackages(this)) {
+            if (found.containsKey(pkg)) continue
+            found[pkg] = try {
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            } catch (e: Exception) {
+                pkg
+            }
+        }
+
+        return found.entries
+            .map { it.key to it.value }
             .sortedBy { it.second.lowercase() }
-            .toList()
     }
 
     private fun batteryUnrestricted(): Boolean = try {

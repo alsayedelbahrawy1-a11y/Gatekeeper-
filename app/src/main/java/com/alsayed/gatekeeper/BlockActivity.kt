@@ -24,6 +24,9 @@ class BlockActivity : Activity() {
         const val EXTRA_PACKAGE = "extra_package"
         const val EXTRA_LABEL = "extra_label"
 
+        /** الدقايق الزيادة الافتراضية لو الـGatekeeper وافق من غير رقم. */
+        const val DEFAULT_EXTRA_MINUTES = 5
+
         @Volatile
         var visible: Boolean = false
     }
@@ -45,9 +48,22 @@ class BlockActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         visible = true
-        pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: ""
-        label = intent.getStringExtra(EXTRA_LABEL) ?: pkg
+        readExtras(intent)
         setContentView(buildUi())
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        // شاشة واحدة بس (singleInstance): لو جالها تطبيق تاني بنعيد بناء الواجهة عليه.
+        if (intent == null) return
+        setIntent(intent)
+        readExtras(intent)
+        setContentView(buildUi())
+    }
+
+    private fun readExtras(source: Intent) {
+        pkg = source.getStringExtra(EXTRA_PACKAGE) ?: ""
+        label = source.getStringExtra(EXTRA_LABEL) ?: pkg
     }
 
     override fun onDestroy() {
@@ -70,7 +86,7 @@ class BlockActivity : Activity() {
         scroll.addView(root)
 
         val badge = TextView(this)
-        badge.text = "وقت " + label + " خلص"
+        badge.text = "وقت " + label + " خلص النهاردة"
         badge.setTextColor(colorText)
         badge.textSize = 24f
         badge.setTypeface(null, Typeface.BOLD)
@@ -78,9 +94,10 @@ class BlockActivity : Activity() {
         root.addView(badge)
 
         val used = Prefs.usageMinutesToday(this, pkg)
-        val limit = Prefs.limitMinutes(this, pkg)
+        val allowance = Prefs.allowanceMinutes(this, pkg)
         val stats = TextView(this)
-        stats.text = "استخدمت " + used + " من " + limit + " دقيقة النهاردة"
+        stats.text = "استخدمت " + used + " من " + allowance + " دقيقة النهاردة" +
+            " — الحجب شغال لحد نص الليل"
         stats.setTextColor(colorMuted)
         stats.textSize = 14f
         stats.gravity = Gravity.CENTER
@@ -93,7 +110,8 @@ class BlockActivity : Activity() {
         card.setPadding(dp(16), dp(16), dp(16), dp(16))
 
         val question = TextView(this)
-        question.text = "عايز تكمّل؟ اكتب السبب للـGatekeeper وهو اللي يقرر."
+        question.text = "عايز تكمّل؟ اكتب السبب للـGatekeeper. لو وافق هيديك دقايق زيادة " +
+            "تكمّل بيها، ولو قال استنى هيرجّعك للشاشة الرئيسية."
         question.setTextColor(colorText)
         question.textSize = 15f
         card.addView(question)
@@ -173,22 +191,27 @@ class BlockActivity : Activity() {
         answerView.text = "الـGatekeeper بيفكر..."
 
         val used = Prefs.usageMinutesToday(this, pkg)
-        val limit = Prefs.limitMinutes(this, pkg)
+        val allowance = Prefs.allowanceMinutes(this, pkg)
         val key = Prefs.apiKey(this)
 
         Thread {
-            val verdict = GeminiClient.review(key, label, used, limit, reason)
+            val verdict = GeminiClient.review(key, label, used, allowance, reason)
             runOnUiThread {
                 answerView.setTextColor(if (verdict.pass) colorAccent else colorText)
-                answerView.text = verdict.message
                 sendButton.isEnabled = true
                 closeButton.isEnabled = true
                 if (verdict.pass) {
-                    val until = System.currentTimeMillis() + verdict.minutes * 60_000L
-                    Prefs.setExpiry(this, pkg, until)
-                    // أول ما نوافق، بنجدول الطرد مع نهاية المدة قبل ما الشاشة تقفل.
-                    GatekeeperService.instance?.scheduleKickout(pkg)
-                    answerView.postDelayed({ finish() }, 2000L)
+                    // PASS = دقايق زيادة على مسموح النهاردة، مش سماح بيوقف الحجب.
+                    val granted = if (verdict.minutes > 0) verdict.minutes else DEFAULT_EXTRA_MINUTES
+                    Prefs.addBonusSeconds(this, pkg, granted * 60)
+                    Prefs.clearExhausted(this, pkg)
+                    GatekeeperService.instance?.onExtraMinutesGranted(pkg)
+                    answerView.text = verdict.message + "\n\n+" + granted + " دقايق — تكمّل."
+                    answerView.postDelayed({ finish() }, 2200L)
+                } else {
+                    // HOLD = مفيش تكميل، بنرجّعه للشاشة الرئيسية.
+                    answerView.text = verdict.message + "\n\nهيرجّعك للشاشة الرئيسية..."
+                    answerView.postDelayed({ closeAndGoHome() }, 2500L)
                 }
             }
         }.start()

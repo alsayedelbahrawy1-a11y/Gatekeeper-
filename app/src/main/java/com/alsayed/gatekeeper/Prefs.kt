@@ -2,11 +2,15 @@ package com.alsayed.gatekeeper
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * كل حالة التطبيق في SharedPreferences واحدة اسمها gatekeeper_prefs
  * (الخدمة بتسجّل listener على نفس الاسم، فمتغيّرش الاسم):
- * مفتاح Gemini، التطبيقات المقيدة، ونافذة الفتح المؤقتة اللي بيديه الـGatekeeper.
+ * مفتاح Gemini، التطبيقات المقيدة، نافذة الفتح المؤقتة، جلسة التركيز،
+ * حالة الإعداد الأول، وأرقام اليوم (وقت محمي / محاولات / نافذة مفتوحة / سلسلة أيام).
  */
 object Prefs {
 
@@ -17,6 +21,21 @@ object Prefs {
     private const val KEY_EXPIRY_PREFIX = "expiry_"
     private const val KEY_SESSION_END = "session_end_at"
     private const val KEY_SESSION_MINUTES = "session_minutes"
+    private const val KEY_SESSION_PAUSED_LEFT = "session_paused_left"
+    private const val KEY_SESSION_PENDING = "session_pending_minutes"
+
+    private const val KEY_ONBOARDED = "onboarding_done"
+    private const val KEY_NAME = "user_name"
+    private const val KEY_GOALS = "user_goals"
+    private const val KEY_DAILY_GOAL = "daily_goal_minutes"
+
+    private const val KEY_STAT_DAY = "stat_day"
+    private const val KEY_STAT_FOCUS = "stat_focus_minutes"
+    private const val KEY_STAT_BLOCKS = "stat_blocks"
+    private const val KEY_STAT_PASSES = "stat_passes"
+    private const val KEY_STAT_PASS_MINUTES = "stat_pass_minutes"
+    private const val KEY_STREAK_LAST = "streak_last_day"
+    private const val KEY_STREAK_COUNT = "streak_count"
 
     /** أقصى نافذة فتح ممكنة، حتى لو الموديل رجّع رقم أكبر. */
     private const val MAX_UNLOCK_MINUTES = 60
@@ -26,6 +45,34 @@ object Prefs {
 
     private fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    private fun dayKey(offsetDays: Int = 0): String {
+        val stamp = System.currentTimeMillis() + offsetDays * 86_400_000L
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(stamp))
+    }
+
+    // ---------- الإعداد الأول ----------
+
+    fun isOnboarded(c: Context): Boolean = sp(c).getBoolean(KEY_ONBOARDED, false)
+
+    fun setOnboarded(c: Context, done: Boolean) {
+        sp(c).edit().putBoolean(KEY_ONBOARDED, done).apply()
+    }
+
+    fun getName(c: Context): String = sp(c).getString(KEY_NAME, "") ?: ""
+
+    fun setName(c: Context, name: String) {
+        sp(c).edit().putString(KEY_NAME, name.trim()).apply()
+    }
+
+    fun getGoals(c: Context): List<String> {
+        val raw = sp(c).getString(KEY_GOALS, "") ?: ""
+        return if (raw.isBlank()) emptyList() else raw.split("|").filter { it.isNotBlank() }
+    }
+
+    fun setGoals(c: Context, goals: List<String>) {
+        sp(c).edit().putString(KEY_GOALS, goals.joinToString("|")).apply()
+    }
 
     // ---------- مفتاح Gemini ----------
 
@@ -79,7 +126,13 @@ object Prefs {
     fun isSessionActive(c: Context): Boolean =
         getSessionEnd(c) > System.currentTimeMillis()
 
+    fun isSessionPaused(c: Context): Boolean =
+        !isSessionActive(c) && sp(c).getLong(KEY_SESSION_PAUSED_LEFT, 0L) > 0L
+
+    fun pausedLeftMs(c: Context): Long = sp(c).getLong(KEY_SESSION_PAUSED_LEFT, 0L)
+
     fun sessionLeftMs(c: Context): Long {
+        if (isSessionPaused(c)) return pausedLeftMs(c)
         val left = getSessionEnd(c) - System.currentTimeMillis()
         return if (left < 0L) 0L else left
     }
@@ -95,13 +148,130 @@ object Prefs {
         for (pkg in getBlockedPackages(c)) {
             editor.remove(KEY_EXPIRY_PREFIX + pkg)
         }
+        editor.remove(KEY_SESSION_PAUSED_LEFT)
         editor.putLong(KEY_SESSION_END, end)
         editor.putInt(KEY_SESSION_MINUTES, safe)
+        editor.putInt(KEY_SESSION_PENDING, safe)
         editor.apply()
+        touchStreak(c)
         return end
     }
 
+    fun pauseSession(c: Context) {
+        val left = sessionLeftMs(c)
+        if (left <= 0L) return
+        sp(c).edit()
+            .putLong(KEY_SESSION_PAUSED_LEFT, left)
+            .remove(KEY_SESSION_END)
+            .apply()
+    }
+
+    fun resumeSession(c: Context) {
+        val left = pausedLeftMs(c)
+        if (left <= 0L) return
+        sp(c).edit()
+            .putLong(KEY_SESSION_END, System.currentTimeMillis() + left)
+            .remove(KEY_SESSION_PAUSED_LEFT)
+            .apply()
+    }
+
+    /** الدقايق اللي اتقعدت فعلًا في الجلسة، عشان تتسجل مرة واحدة في أرقام اليوم. */
+    fun setPendingMinutes(c: Context, minutes: Int) {
+        sp(c).edit().putInt(KEY_SESSION_PENDING, minutes.coerceAtLeast(0)).apply()
+    }
+
+    fun settleSession(c: Context) {
+        val pending = sp(c).getInt(KEY_SESSION_PENDING, 0)
+        if (pending <= 0) return
+        sp(c).edit().putInt(KEY_SESSION_PENDING, 0).apply()
+        addFocusMinutes(c, pending)
+    }
+
     fun endSession(c: Context) {
-        sp(c).edit().remove(KEY_SESSION_END).remove(KEY_SESSION_MINUTES).apply()
+        sp(c).edit()
+            .remove(KEY_SESSION_END)
+            .remove(KEY_SESSION_MINUTES)
+            .remove(KEY_SESSION_PAUSED_LEFT)
+            .apply()
+    }
+
+    // ---------- أرقام اليوم والسلسلة ----------
+
+    fun dailyGoalMinutes(c: Context): Int = sp(c).getInt(KEY_DAILY_GOAL, 120)
+
+    private fun rollDay(c: Context) {
+        val s = sp(c)
+        if (s.getString(KEY_STAT_DAY, "") != dayKey()) {
+            s.edit()
+                .putString(KEY_STAT_DAY, dayKey())
+                .putInt(KEY_STAT_FOCUS, 0)
+                .putInt(KEY_STAT_BLOCKS, 0)
+                .putInt(KEY_STAT_PASSES, 0)
+                .putInt(KEY_STAT_PASS_MINUTES, 0)
+                .apply()
+        }
+    }
+
+    fun focusMinutesToday(c: Context): Int {
+        rollDay(c)
+        return sp(c).getInt(KEY_STAT_FOCUS, 0)
+    }
+
+    fun blocksToday(c: Context): Int {
+        rollDay(c)
+        return sp(c).getInt(KEY_STAT_BLOCKS, 0)
+    }
+
+    fun passesToday(c: Context): Int {
+        rollDay(c)
+        return sp(c).getInt(KEY_STAT_PASSES, 0)
+    }
+
+    fun addFocusMinutes(c: Context, minutes: Int) {
+        if (minutes <= 0) return
+        rollDay(c)
+        val s = sp(c)
+        s.edit().putInt(KEY_STAT_FOCUS, s.getInt(KEY_STAT_FOCUS, 0) + minutes).apply()
+        touchStreak(c)
+    }
+
+    fun noteBlock(c: Context) {
+        rollDay(c)
+        val s = sp(c)
+        s.edit().putInt(KEY_STAT_BLOCKS, s.getInt(KEY_STAT_BLOCKS, 0) + 1).apply()
+        touchStreak(c)
+    }
+
+    fun notePass(c: Context, minutes: Int) {
+        rollDay(c)
+        val s = sp(c)
+        s.edit()
+            .putInt(KEY_STAT_PASSES, s.getInt(KEY_STAT_PASSES, 0) + 1)
+            .putInt(KEY_STAT_PASS_MINUTES, s.getInt(KEY_STAT_PASS_MINUTES, 0) + minutes)
+            .apply()
+        touchStreak(c)
+    }
+
+    /** عدد الأيام المتتالية اللي فيها حاجة اتعملت (جلسة أو حجب). */
+    fun streakCount(c: Context): Int {
+        val s = sp(c)
+        val last = s.getString(KEY_STREAK_LAST, "") ?: ""
+        val count = s.getInt(KEY_STREAK_COUNT, 0)
+        return when (last) {
+            dayKey() -> count
+            dayKey(-1) -> count
+            else -> 0
+        }
+    }
+
+    private fun touchStreak(c: Context) {
+        val s = sp(c)
+        val last = s.getString(KEY_STREAK_LAST, "") ?: ""
+        if (last == dayKey()) return
+        val next = if (last == dayKey(-1)) s.getInt(KEY_STREAK_COUNT, 0) + 1 else 1
+        s.edit()
+            .putString(KEY_STREAK_LAST, dayKey())
+            .putInt(KEY_STREAK_COUNT, next)
+            .apply()
     }
 }

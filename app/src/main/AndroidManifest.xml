@@ -31,6 +31,18 @@
             </intent-filter>
         </activity>
 
+
+        <activity
+            android:name=".OnboardingActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".SessionActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait" />
+
         <activity
             android:name=".BlockActivity"
             android:excludeFromRecents="true"

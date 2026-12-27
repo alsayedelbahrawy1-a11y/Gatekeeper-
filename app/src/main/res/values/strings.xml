@@ -69,4 +69,107 @@
     <string name="block_session_subtitle">وقت التركيز شغال — التطبيقات المقيدة مقفولة لحد ما الجلسة تخلص.</string>
     <string name="block_session_note">مفيش نافذة فتح في وسط جلسة تركيز. تقدر تقفل الجلسة من التطبيق نفسه.</string>
     <string name="block_session_back">رجوع للرئيسية</string>
+
+    <!-- 1.8: الإعداد الأول -->
+    <string name="onb_continue">كمل</string>
+    <string name="onb_name_headline">أهلاً بيك.</string>
+    <string name="onb_name_question">نناديك إيه؟</string>
+    <string name="onb_name_hint">اسمك</string>
+    <string name="onb_goals_headline">تشرفنا يا %1$s.</string>
+    <string name="onb_goals_question">إيه اللي جابك هنا؟</string>
+    <string name="onb_goals_hint">اختار لحد 3</string>
+    <string name="onb_cost_headline">الوقت بيتراكم.</string>
+    <string name="onb_cost_body">لو بتقعد 5 ساعات على الموبايل كل يوم، ده معناه</string>
+    <string name="onb_cost_number">76</string>
+    <string name="onb_cost_unit">يوم كامل كل سنة</string>
+    <string name="onb_cost_hours">يعني 1,825 ساعة.</string>
+    <string name="onb_cost_cta">ابدأ توفير وقتك</string>
+    <string name="onb_acc_headline">محتاجين نشوف التطبيق المفتوح.</string>
+    <string name="onb_acc_body">خدمة المراقبة بتقرا اسم التطبيق اللي قدامك عشان تقفله. مفيش محتوى بيتقرا، ومفيش حاجة بتطلع من الجهاز.</string>
+    <string name="onb_acc_cta">فعّل خدمة المراقبة</string>
+    <string name="onb_overlay_headline">شاشة القفل لازم تظهر فوق.</string>
+    <string name="onb_overlay_body">من غير الإذن ده شاشة الحجب ممكن تطلع ورا التطبيق وما تشوفهاش.</string>
+    <string name="onb_overlay_cta">فعّل الظهور فوق التطبيقات</string>
+    <string name="onb_batt_headline">المؤقت ميقفش في الخلفية.</string>
+    <string name="onb_batt_body">لو البطارية قيّدت التطبيق، العدّاد ممكن يتوقف والنافذة تفضل مفتوحة.</string>
+    <string name="onb_batt_cta">شيل تقييد البطارية</string>
+    <string name="onb_granted">مفعّل ✓</string>
+    <string name="onb_key_headline">مفتاح الحارس.</string>
+    <string name="onb_key_body">الحارس بيسأل Gemini. الصق مفتاح API من Google AI Studio — بيتحفظ على جهازك بس.</string>
+    <string name="onb_key_hint">مفتاح Gemini API</string>
+    <string name="onb_key_cta">احفظ وكمل</string>
+    <string name="onb_key_missing">الصق المفتاح الأول.</string>
+    <string name="onb_done_headline">خلاص، إحنا جاهزين.</string>
+    <string name="onb_done_body">اختار التطبيقات اللي عايز تقفلها من تاب التطبيقات. أول ما تفتح واحدة منهم، الحارس هيسألك ليه.</string>
+    <string name="onb_done_cta">يلا نبدأ</string>
+    <string name="onb_privacy_note">مفتاحك وبياناتك على جهازك بس — مفيش سيرفر في النص.</string>
+    <string name="onb_step">%1$d / %2$d</string>
+
+    <!-- 1.8: النهاردة -->
+    <string name="today_title">النهاردة</string>
+    <string name="today_caption">وقت محمي</string>
+    <string name="today_goal">من هدف %1$d دقيقة</string>
+    <string name="today_goal_done">هدف اليوم خلص ✓</string>
+    <string name="today_blocks">%1$d محاولة فتح اتقفلت</string>
+    <string name="today_passes">%1$d نافذة مسموحة</string>
+    <string name="today_quiet">مفيش حاجة اتقفلت النهاردة — يوم هادي.</string>
+    <string name="streak_title">%1$d يوم متتالي</string>
+    <string name="streak_none">لسه مفيش سلسلة — ابدأ جلسة النهاردة</string>
+    <string name="streak_week">آخر 7 أيام</string>
+    <string name="session_start_cta">ابدأ جلسة تركيز</string>
+    <string name="session_open_cta">الجلسة شغالة — افتح الشاشة</string>
+    <string name="session_resume_cta">الجلسة متوقفة — كملها</string>
+    <string name="today_unlocks">نوافذ مفتوحة</string>
+    <string name="today_lock">اقفل</string>
+    <string name="tab_today">النهاردة</string>
+    <string name="tab_apps">التطبيقات</string>
+    <string name="tab_settings">الإعدادات</string>
+    <string name="quote_text">«تجربتي هي اللي أوافق إنتباهي ليه.»</string>
+    <string name="quote_author">وليام جيمس — مبادئ علم النفس</string>
+
+    <!-- 1.8: شاشة الجلسة -->
+    <string name="ses_title">جلسة</string>
+    <string name="ses_kind">عادي · %1$d د</string>
+    <string name="ses_left">فاضل · بتخلص %1$s</string>
+    <string name="ses_apps">%1$d تطبيقات مختارة</string>
+    <string name="ses_apps_none">مفيش تطبيقات مختارة</string>
+    <string name="ses_pause">توقف</string>
+    <string name="ses_resume">كمل</string>
+    <string name="ses_end_early">إنهاء بدري</string>
+    <string name="ses_paused">متوقفة</string>
+    <string name="ses_pick">اختار طول الجلسة</string>
+    <string name="ses_start">ابدأ</string>
+    <string name="ses_custom">دقايق مخصصة</string>
+    <string name="ses_done">خلصت الجلسة — %1$d دقيقة محمية.</string>
+    <string name="ses_end_toast">قفلت الجلسة — %1$d دقيقة محمية.</string>
+
+    <!-- 1.8: الإعدادات -->
+    <string name="set_perms">الأذونات</string>
+    <string name="set_perm_ok">مفعّل</string>
+    <string name="set_perm_off">مش مفعّل</string>
+    <string name="set_api">مفتاح Gemini</string>
+    <string name="set_api_ok">متصل ✓</string>
+    <string name="set_api_hint">مفتاح Gemini API</string>
+    <string name="set_api_save">حفظ المفتاح</string>
+    <string name="set_rerun">شغل الإعداد الأول تاني</string>
+    <string name="set_about">عن التطبيق</string>
+    <string name="set_version">النسخة %1$s</string>
+    <string name="set_privacy">مفيش سيرفر: المفتاح والتطبيقات والعدادات كلها على الجهاز.</string>
+
+    <!-- 1.8: Check In (PASS / HOLD) -->
+    <string name="check_pill">الحارس · Check In</string>
+    <string name="check_sub">%1$s · كل فتحة محتاجة سبب</string>
+    <string name="check_question">بتفتح %1$s ليه؟</string>
+    <string name="check_reply_hint">رد على الحارس</string>
+    <string name="check_send">إرسال</string>
+    <string name="check_thinking">الحارس بيفكر…</string>
+    <string name="check_error">مش قادر أوصل للحارس</string>
+    <string name="pass_caps">PASS</string>
+    <string name="pass_minutes">%1$d دقيقة</string>
+    <string name="pass_pull">افتح</string>
+    <string name="hold_caps">HOLD</string>
+    <string name="hold_title">مش دلوقتي</string>
+    <string name="hold_done">تمام</string>
+    <string name="hold_note">تقدر تسأل تاني لما العدّاد يخلص.</string>
+    <string name="check_app_fallback">التطبيق</string>
 </resources>

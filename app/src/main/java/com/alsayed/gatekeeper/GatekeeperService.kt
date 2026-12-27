@@ -148,6 +148,9 @@ class GatekeeperService : AccessibilityService() {
     }
 
     private fun kickAndPrompt(pkg: String) {
+        // رقم اليوم في شاشة «النهاردة»: محاولة فتح اتقفلت.
+        Prefs.noteBlock(this)
+
         // 1) نرجّع المستخدم للهوم الأول.
         performGlobalAction(GLOBAL_ACTION_HOME)
 

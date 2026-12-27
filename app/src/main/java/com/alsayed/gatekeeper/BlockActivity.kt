@@ -2,7 +2,6 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -15,31 +14,17 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 /**
- * شاشة القفل. منطق 1.6 زي ما هو (Gemini + Prefs + GatekeeperService)، والتغيير الوحيد:
- * الـCheck In بقى محادثة — رسالتك في فقاعة، رد الحارس تحتها، وتقدر تكمل كلام،
- * والحارس بيشوف المحادثة كلها قبل ما يرد.
- *
- * ولو فيه جلسة تركيز شغالة، الشاشة بتعرض الوقت الباقي بدل المحادثة: مفيش نافذة فتح
- * في وسط الجلسة.
+ * شاشة الـCheck In على شكل كارت PASS / HOLD:
+ * سؤال الحارس في كارت داكن فوق، ردّك في فقاعة ساج، وتحتهم كارت القرار:
+ * PASS بالدقايق المسموحة وزرار سحب يفتح التطبيق، أو HOLD بعدّاد و«مش دلوقتي».
+ * المحادثة كلها (history) بتتبعت للحارس زي 1.7، ومنطق القرار نفسه ما اتغيّرش.
  */
 class BlockActivity : Activity() {
-
-    private val cBg = "#090D16"
-    private val cCard = "#121826"
-    private val cBorder = "#1F293D"
-    private val cField = "#0D1421"
-    private val cText = "#E8EEF9"
-    private val cMuted = "#8A97AD"
-    private val cDim = "#5C6880"
-    private val cSky = "#38BDF8"
-    private val cGreen = "#34D399"
-    private val cRed = "#F87171"
-    private val cAmber = "#FBBF24"
 
     private var targetPkg: String = ""
     private var appLabel: String = "التطبيق"
@@ -47,44 +32,55 @@ class BlockActivity : Activity() {
     private var chatHolder: LinearLayout? = null
     private var chatScroll: ScrollView? = null
     private var messageInput: EditText? = null
-    private var inputRow: LinearLayout? = null
+    private var sendButton: TextView? = null
+    private var verdictHolder: LinearLayout? = null
     private var statusText: TextView? = null
-    private var sendBtn: TextView? = null
-    private var openAppBtn: TextView? = null
-    private var spinner: ProgressBar? = null
-    private var loadingRow: LinearLayout? = null
 
     private var isLoading = false
     private var sessionMode = false
     private var sessionClock: TextView? = null
-    private var sessionBar: ProgressBar? = null
+    private var sessionTrack: LinearLayout? = null
 
     private val history = mutableListOf<GeminiClient.Turn>()
     private val chatLog = mutableListOf<Pair<String, Boolean>>()
+
+    private var verdictKind: String = ""          // PASS / HOLD
+    private var verdictMinutes: Int = 0
+    private var holdDeadline: Long = 0L
+    private var holdLeft: Long = 0L
+    private var holdCard: LinearLayout? = null
+    private var holdClock: TextView? = null
+
     private val handler = Handler(Looper.getMainLooper())
 
-    private val sessionTicker = object : Runnable {
+    private val secondTicker = object : Runnable {
         override fun run() {
-            if (!sessionMode) return
-            val left = Prefs.getSessionEnd(this@BlockActivity) - System.currentTimeMillis()
-            if (left <= 0L) {
-                // الجلسة خلصت والشاشة لسه مفتوحة: نرجع لوضع المحادثة العادي.
-                sessionMode = false
-                buildUi()
+            if (sessionMode) {
+                tickSession()
+                handler.postDelayed(this, 1000L)
                 return
             }
-            sessionClock?.text = clock(left)
-            val total = Prefs.getSessionMinutes(this@BlockActivity) * 60_000L
-            if (total > 0L) {
-                val elapsed = total - left
-                sessionBar?.progress = (elapsed * 100L / total).toInt().coerceIn(0, 100)
+            if (holdDeadline > 0L) {
+                val left = holdDeadline - System.currentTimeMillis()
+                holdLeft = if (left < 0L) 0L else left
+                holdClock?.text = clock(holdLeft)
+                if (holdLeft <= 0L) {
+                    holdDeadline = 0L
+                    messageInput?.isEnabled = true
+                    sendButton?.isEnabled = true
+                    sendButton?.alpha = 1f
+                    handler.removeCallbacks(this)
+                } else {
+                    handler.postDelayed(this, 1000L)
+                }
             }
-            handler.postDelayed(this, 1000L)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.parseColor(Ui.BG)
+        window.navigationBarColor = Color.parseColor(Ui.BG)
         readTarget(intent)
         buildUi()
     }
@@ -95,6 +91,9 @@ class BlockActivity : Activity() {
         readTarget(intent)
         history.clear()
         chatLog.clear()
+        verdictKind = ""
+        holdDeadline = 0L
+        holdLeft = 0L
         buildUi()
     }
 
@@ -109,401 +108,218 @@ class BlockActivity : Activity() {
             val info = packageManager.getApplicationInfo(targetPkg, 0)
             packageManager.getApplicationLabel(info).toString()
         } catch (_: Exception) {
-            targetPkg.ifBlank { "التطبيق" }
-        }
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun color(hex: String): Int = Color.parseColor(hex)
-
-    private fun box(fill: String, radiusDp: Int, stroke: String? = null): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(color(fill))
-            cornerRadius = dp(radiusDp).toFloat()
-            if (stroke != null) setStroke(dp(1), color(stroke))
+            targetPkg.ifBlank { getString(R.string.check_app_fallback) }
         }
     }
 
     private fun clock(ms: Long): String {
         val total = if (ms < 0L) 0L else ms / 1000L
-        val h = total / 3600L
-        val m = (total % 3600L) / 60L
-        val s = total % 60L
-        return if (h > 0L) {
-            String.format("%d:%02d:%02d", h, m, s)
-        } else {
-            String.format("%02d:%02d", m, s)
-        }
+        return String.format("%d:%02d", total / 60L, total % 60L)
     }
 
-    private fun actionButton(
-        text: String,
-        fg: String,
-        fill: String,
-        border: String?,
-        size: Float = 15f,
-        onClick: () -> Unit
-    ): TextView {
-        return TextView(this).apply {
-            this.text = text
-            setTextColor(color(fg))
-            textSize = size
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            background = box(fill, 14, border)
-            setPadding(dp(16), dp(13), dp(16), dp(13))
-            isClickable = true
-            setOnClickListener { onClick() }
-        }
-    }
+    // ---------- البناء ----------
 
     private fun buildUi() {
-        handler.removeCallbacks(sessionTicker)
+        handler.removeCallbacks(secondTicker)
         sessionClock = null
-        sessionBar = null
+        sessionTrack = null
         chatHolder = null
         chatScroll = null
         messageInput = null
-        inputRow = null
+        sendButton = null
+        verdictHolder = null
         statusText = null
-        sendBtn = null
-        openAppBtn = null
-        spinner = null
-        loadingRow = null
-        sessionMode = Prefs.isSessionActive(this)
-
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(color(cBg))
-        }
+        holdCard = null
+        holdClock = null
+        sessionMode = Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(18), dp(26), dp(18), dp(26))
+            setBackgroundColor(Color.parseColor(Ui.BG))
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
         }
 
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = box(cCard, 24, cBorder)
-            setPadding(dp(18), dp(20), dp(18), dp(20))
-        }
+        root.addView(buildHead())
 
-        val badge = TextView(this).apply {
-            text = getString(if (sessionMode) R.string.block_session_badge else R.string.block_badge)
-            setTextColor(color(if (sessionMode) cGreen else cSky))
-            textSize = 10.5f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            background = if (sessionMode) {
-                box("#0E2A22", 999, "#1E5C46")
-            } else {
-                box("#0E2233", 999, "#1B4A63")
-            }
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-        }
-
-        val badgeWrap = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(0, 0, 0, dp(14))
-        }
-        badgeWrap.addView(badge)
-
-        val frame = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(color("#16203A"))
-                setStroke(dp(1), color("#24405F"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(88), dp(88))
-        }
-
-        val iconView = ImageView(this).apply {
-            try {
-                setImageDrawable(packageManager.getApplicationIcon(targetPkg))
-            } catch (_: Exception) {
-            }
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-        frame.addView(iconView)
-
-        val iconWrap = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        iconWrap.addView(frame)
-
-        val title = TextView(this).apply {
-            text = getString(R.string.block_title, appLabel)
-            setTextColor(color(cText))
-            textSize = 19f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, 0)
-        }
-
-        val subtitle = TextView(this).apply {
-            text = getString(
-                if (sessionMode) R.string.block_session_subtitle else R.string.block_subtitle
-            )
-            setTextColor(color(cMuted))
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(14))
-        }
-
-        val fullParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        val gap = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10) }
-
-        card.addView(badgeWrap, fullParams)
-        card.addView(iconWrap, fullParams)
-        card.addView(title, fullParams)
-        card.addView(subtitle, fullParams)
-
-        if (sessionMode) {
-            addSessionBlock(card, fullParams)
-        } else {
-            addChatBlock(card, fullParams)
-        }
-
-        val closeBtn = actionButton(
-            getString(if (sessionMode) R.string.block_session_back else R.string.block_close),
-            cMuted,
-            "#161C2A",
-            cBorder,
-            13.5f
-        ) {
-            goHomeAndFinish()
-        }
-        card.addView(closeBtn, gap)
-
-        root.addView(card, fullParams)
-        scroll.addView(root)
-        setContentView(scroll)
-
-        if (sessionMode) {
-            val left = Prefs.getSessionEnd(this) - System.currentTimeMillis()
-            sessionClock?.text = clock(left)
-            handler.post(sessionTicker)
-        }
-    }
-
-    // ---------- وضع جلسة التركيز ----------
-
-    private fun addSessionBlock(card: LinearLayout, fullParams: LinearLayout.LayoutParams) {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                orientation = GradientDrawable.Orientation.TL_BR
-                colors = intArrayOf(color("#0B2B2A"), color("#0B1220"))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), color("#1E5C46"))
-            }
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-
-        val label = TextView(this).apply {
-            text = getString(R.string.session_running)
-            setTextColor(color(cGreen))
-            textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }
-
-        val countdown = TextView(this).apply {
-            text = clock(Prefs.getSessionEnd(this@BlockActivity) - System.currentTimeMillis())
-            setTextColor(color(cText))
-            textSize = 40f
-            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(6))
-        }
-        sessionClock = countdown
-
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-            progressTintList = ColorStateList.valueOf(color(cGreen))
-            progressBackgroundTintList = ColorStateList.valueOf(color("#1B2B3A"))
-        }
-        sessionBar = bar
-
-        val note = TextView(this).apply {
-            text = getString(R.string.block_session_note)
-            setTextColor(color(cMuted))
-            textSize = 12f
-            gravity = Gravity.CENTER
-        }
-
-        panel.addView(label, fullParams)
-        panel.addView(countdown, fullParams)
-        panel.addView(
-            bar,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(6)
-            ).apply { topMargin = dp(6); bottomMargin = dp(10) }
-        )
-        panel.addView(note, fullParams)
-
-        card.addView(panel, fullParams)
-    }
-
-    // ---------- وضع المحادثة (Check In) ----------
-
-    private fun addChatBlock(card: LinearLayout, fullParams: LinearLayout.LayoutParams) {
-        val holder = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(0, dp(2), 0, dp(2))
-        }
-        chatHolder = holder
-
-        val scroller = ScrollView(this).apply {
+        val content = Ui.column(this)
+        val scroll = ScrollView(this).apply {
             isFillViewport = false
-            setBackgroundColor(Color.TRANSPARENT)
-            addView(holder)
+            addView(content)
         }
-        chatScroll = scroller
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        if (sessionMode) {
+            buildSession(content)
+        } else {
+            buildCheckIn(content)
+        }
+
+        setContentView(root)
+
+        if (sessionMode) {
+            tickSession()
+            handler.post(secondTicker)
+        } else if (holdDeadline > 0L) {
+            handler.post(secondTicker)
+        }
+    }
+
+    private fun buildHead(): LinearLayout {
+        val head = Ui.row(this).apply {
+            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 16))
+        }
+
+        val close = Ui.text(this, "✕", 15f, Ui.MUTED, medium = true, gravity = Gravity.CENTER).apply {
+            background = Ui.round(this@BlockActivity, Ui.SURFACE_2, 999)
+            isClickable = true
+            setOnClickListener { goHomeAndFinish() }
+        }
+        head.addView(close, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)))
+
+        val titles = Ui.column(this).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 10), 0)
+        }
+        val pill = Ui.text(
+            this,
+            if (sessionMode) getString(R.string.block_session_badge) else getString(R.string.check_pill),
+            11.5f,
+            Ui.TEXT,
+            medium = true,
+            gravity = Gravity.CENTER
+        ).apply {
+            background = Ui.round(this@BlockActivity, Ui.SURFACE_2, 999, Ui.LINE)
+            setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 7), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 7))
+        }
+        titles.addView(pill)
+        titles.addView(
+            Ui.text(this, getString(R.string.check_sub, appLabel), 10.5f, Ui.DIM, gravity = Gravity.CENTER),
+            Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 6))
+        )
+        head.addView(titles, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(View(this), LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 1)))
+        return head
+    }
+
+    // ---------- وضع الجلسة ----------
+
+    private fun buildSession(content: LinearLayout) {
+        val card = Ui.card(this, Ui.SURFACE, 24, Ui.LINE).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 26))
+        }
         card.addView(
-            scroller,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(250)
-            )
+            Ui.text(this, getString(R.string.session_running), 12f, Ui.SAGE, medium = true, gravity = Gravity.CENTER),
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
-        val spin = ProgressBar(this).apply {
-            indeterminateTintList = ColorStateList.valueOf(color(cSky))
-            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-        }
-        spinner = spin
+        val value = Ui.text(this, clock(Prefs.sessionLeftMs(this)), 52f, Ui.TEXT, serif = true, gravity = Gravity.CENTER)
+        sessionClock = value
+        card.addView(value, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 8)))
 
-        val waitingText = TextView(this).apply {
-            text = getString(R.string.block_waiting)
-            setTextColor(color(cSky))
-            textSize = 12.5f
-            setPadding(dp(8), 0, 0, 0)
+        val track = LinearLayout(this).apply { background = Ui.round(this@BlockActivity, Ui.LINE, 999) }
+        sessionTrack = track
+        card.addView(
+            track,
+            LinearLayout.LayoutParams(Ui.dp(this, 140), Ui.dp(this, 2)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = Ui.dp(this@BlockActivity, 14)
+            }
+        )
+
+        card.addView(
+            Ui.text(this, getString(R.string.block_session_subtitle), 13f, Ui.MUTED, gravity = Gravity.CENTER),
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 16))
+        )
+        card.addView(
+            Ui.text(this, getString(R.string.block_session_note), 11.5f, Ui.DIM, gravity = Gravity.CENTER),
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 8))
+        )
+
+        content.addView(card, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 8)))
+        content.addView(
+            Ui.button(this, getString(R.string.block_session_back), Ui.INK, Ui.CREAM, 999, 15f) { goHomeAndFinish() },
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 54), top = Ui.dp(this, 16))
+        )
+    }
+
+    private fun tickSession() {
+        val left = Prefs.sessionLeftMs(this)
+        sessionClock?.text = clock(left)
+        val total = Prefs.getSessionMinutes(this) * 60_000L
+        val track = sessionTrack
+        if (track != null && total > 0L) {
+            Ui.setProgress(track, ((total - left).toFloat() / total.toFloat()).coerceIn(0f, 1f))
+        }
+    }
+
+    // ---------- الـCheck In ----------
+
+    private fun buildCheckIn(content: LinearLayout) {
+        val question = Ui.card(this, Ui.SURFACE_2, 22, Ui.LINE).apply {
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
+        }
+        question.addView(
+            Ui.text(this, getString(R.string.check_question, appLabel), 20f, Ui.TEXT, serif = true),
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        content.addView(question, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        chatHolder = Ui.column(this).apply { setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 4)) }
+        chatScroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(chatHolder)
+        }
+        content.addView(chatScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 190)))
+
+        if (chatLog.isEmpty()) {
+            addBubble(getString(R.string.block_chat_open), false, remember = false)
+        } else {
+            for (entry in chatLog) addBubble(entry.first, entry.second, remember = false)
         }
 
-        val loading = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(0, dp(10), 0, 0)
+        verdictHolder = Ui.column(this)
+        content.addView(verdictHolder, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 6)))
+        if (verdictKind.isNotEmpty()) drawVerdict()
+
+        statusText = Ui.text(this, "", 11.5f, Ui.AMBER, gravity = Gravity.CENTER).apply {
             visibility = View.GONE
-            addView(spin)
-            addView(waitingText)
         }
-        loadingRow = loading
-        card.addView(loading, fullParams)
+        content.addView(statusText, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 6)))
 
-        val status = TextView(this).apply {
-            textSize = 12.5f
-            gravity = Gravity.CENTER
-            setPadding(dp(6), dp(8), dp(6), 0)
-            visibility = View.GONE
-        }
-        statusText = status
-        card.addView(status, fullParams)
-
-        val openBtn = actionButton(
-            getString(R.string.block_open_app, appLabel),
-            "#04170F",
-            cGreen,
-            "#1E5C46"
-        ) {
-            openTargetApp()
-        }
-        openBtn.visibility = View.GONE
-        openAppBtn = openBtn
-        card.addView(openBtn, fullParams)
-
+        // صف الرد
         val input = EditText(this).apply {
-            hint = getString(R.string.block_chat_hint)
-            setHintTextColor(color(cDim))
-            setTextColor(color(cText))
+            hint = getString(R.string.check_reply_hint)
+            setHintTextColor(Color.parseColor(Ui.DIM))
+            setTextColor(Color.parseColor(Ui.TEXT))
             textSize = 14f
             minLines = 1
-            maxLines = 4
-            gravity = Gravity.TOP or Gravity.START
-            background = box(cField, 14, cBorder)
-            setPadding(dp(14), dp(11), dp(14), dp(11))
+            maxLines = 3
+            background = Ui.round(this@BlockActivity, Ui.SURFACE, 999, Ui.LINE)
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 13))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             textDirection = View.TEXT_DIRECTION_RTL
         }
         messageInput = input
 
-        val send = actionButton(
-            getString(R.string.block_send_short),
-            "#04121F",
-            cSky,
-            null,
-            14f
-        ) {
-            sendMessage()
+        val send = Ui.text(this, "↑", 17f, Ui.INK, medium = true, gravity = Gravity.CENTER).apply {
+            background = Ui.round(this@BlockActivity, Ui.SAGE, 999)
+            isClickable = true
+            setOnClickListener { sendMessage() }
         }
-        send.setPadding(dp(18), dp(12), dp(18), dp(12))
-        sendBtn = send
+        sendButton = send
 
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            addView(
-                input,
-                LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f
-                )
-            )
-            addView(
-                send,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = dp(8) }
-            )
+        val row = Ui.row(this).apply {
+            setPadding(0, Ui.dp(this@BlockActivity, 10), 0, 0)
         }
-        inputRow = row
-        card.addView(row, gapParams())
+        row.addView(input, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(send, LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)).apply {
+            marginStart = Ui.dp(this@BlockActivity, 8)
+        })
+        content.addView(row, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // لو الشاشة اتبنت تاني بعد جلسة أو بعد رد سابق، بنرجّع المحادثة اللي فاتت.
-        if (chatLog.isEmpty()) {
-            addBubble(getString(R.string.block_chat_open), false, false)
-        } else {
-            for (entry in chatLog) {
-                addBubble(entry.first, entry.second, false)
-            }
-        }
-    }
-
-    private fun gapParams(): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(12) }
+        if (holdDeadline > 0L && holdLeft > 0L) setInputEnabled(false)
     }
 
     private fun addBubble(text: String, fromUser: Boolean, remember: Boolean = true) {
@@ -513,23 +329,23 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (fromUser) Gravity.END else Gravity.START
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(0, dp(4), 0, dp(4))
+            setPadding(0, Ui.dp(this@BlockActivity, 4), 0, Ui.dp(this@BlockActivity, 4))
         }
-
         val bubble = TextView(this).apply {
             this.text = text
-            setTextColor(color(cText))
+            setTextColor(Color.parseColor(if (fromUser) Ui.INK else Ui.TEXT))
             textSize = 13.5f
-            setLineSpacing(dp(2).toFloat(), 1f)
-            background = if (fromUser) {
-                box("#14324A", 16, "#1F4A66")
-            } else {
-                box("#161E2E", 16, cBorder)
-            }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            typeface = Ui.sans()
+            setLineSpacing(Ui.dp(this@BlockActivity, 2).toFloat(), 1f)
+            background = Ui.round(
+                this@BlockActivity,
+                if (fromUser) Ui.SAGE else Ui.SURFACE_2,
+                18,
+                if (fromUser) null else Ui.LINE
+            )
+            setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10))
             maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
         }
-
         row.addView(bubble)
         holder.addView(row)
         chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
@@ -541,39 +357,129 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(0, dp(4), 0, dp(4))
+            setPadding(0, Ui.dp(this@BlockActivity, 4), 0, Ui.dp(this@BlockActivity, 4))
         }
         val bubble = TextView(this).apply {
             this.text = text
-            setTextColor(color(cRed))
-            textSize = 13f
-            background = box("#2A1416", 16, "#7F1D1D")
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+            setTextColor(Color.parseColor(Ui.RED))
+            textSize = 12.5f
+            typeface = Ui.sans()
+            background = Ui.round(this@BlockActivity, "#2A1714", 18, "#5A2A22")
+            setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
         }
         row.addView(bubble)
         holder.addView(row)
         chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
     }
 
-    private fun setLoading(loading: Boolean) {
-        isLoading = loading
-        spinner?.visibility = if (loading) View.VISIBLE else View.GONE
-        loadingRow?.visibility = if (loading) View.VISIBLE else View.GONE
-        messageInput?.isEnabled = !loading
-        sendBtn?.isEnabled = !loading
-        sendBtn?.isClickable = !loading
-        sendBtn?.alpha = if (loading) 0.45f else 1f
-        sendBtn?.text = getString(if (loading) R.string.block_sending else R.string.block_send_short)
+    // ---------- كارت القرار ----------
+
+    private fun drawVerdict() {
+        val holder = verdictHolder ?: return
+        holder.removeAllViews()
+        holdCard = null
+        holdClock = null
+        if (verdictKind == "PASS") holder.addView(buildPassCard()) else holder.addView(buildHoldCard())
     }
+
+    private fun buildPassCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = Ui.round(this@BlockActivity, Ui.CREAM, 22)
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16))
+        }
+
+        val left = Ui.column(this)
+        val topRow = Ui.row(this)
+        topRow.addView(Ui.caps(this, getString(R.string.pass_caps), "#6F7157", 10.5f), Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(Ui.text(this, appLabel, 11f, "#8A8B72"))
+        left.addView(topRow, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        left.addView(
+            Ui.text(this, getString(R.string.pass_minutes, verdictMinutes), 34f, Ui.INK, serif = true),
+            Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 6))
+        )
+        card.addView(left, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val divider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#D8D2BE"))
+        }
+        card.addView(divider, LinearLayout.LayoutParams(Ui.dp(this, 1), Ui.dp(this, 62)).apply {
+            marginStart = Ui.dp(this@BlockActivity, 12)
+            marginEnd = Ui.dp(this@BlockActivity, 12)
+        })
+
+        val pull = Ui.column(this).apply { gravity = Gravity.CENTER }
+        pull.addView(Ui.caps(this, getString(R.string.pass_pull), "#6F7157", 9.5f))
+        val arrow = Ui.text(this, "→", 16f, Ui.INK, medium = true, gravity = Gravity.CENTER).apply {
+            background = Ui.round(this@BlockActivity, Ui.CREAM_2, 999, "#CFC8B2")
+            isClickable = true
+            setOnClickListener { openTargetApp() }
+        }
+        pull.addView(arrow, LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)).apply {
+            topMargin = Ui.dp(this@BlockActivity, 6)
+        })
+        card.addView(pull, LinearLayout.LayoutParams(Ui.dp(this, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
+        return card
+    }
+
+    private fun buildHoldCard(): LinearLayout {
+        val card = Ui.column(this).apply {
+            background = Ui.round(this@BlockActivity, Ui.CREAM, 22)
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16))
+        }
+        val topRow = Ui.row(this)
+        topRow.addView(Ui.caps(this, getString(R.string.hold_caps), "#B4614F", 10.5f), Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(Ui.text(this, appLabel + "  🔒", 11f, "#8A8B72"))
+        card.addView(topRow, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        card.addView(
+            Ui.text(this, getString(R.string.hold_title), 28f, Ui.INK, serif = true),
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 4))
+        )
+
+        val row = Ui.row(this).apply { setPadding(0, Ui.dp(this@BlockActivity, 10), 0, 0) }
+        val clockView = Ui.text(this, clock(holdLeft), 22f, Ui.INK, serif = true)
+        holdClock = clockView
+        row.addView(clockView, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            Ui.text(this, getString(R.string.hold_done), 12.5f, Ui.CREAM, medium = true, gravity = Gravity.CENTER).apply {
+                background = Ui.round(this@BlockActivity, Ui.INK, 999)
+                setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 9), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 9))
+                isClickable = true
+                setOnClickListener { goHomeAndFinish() }
+            }
+        )
+        card.addView(row, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        card.addView(
+            Ui.text(this, getString(R.string.hold_note), 10.5f, "#8A8B72"),
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 8))
+        )
+        holdCard = card
+        return card
+    }
+
+    private fun setInputEnabled(enabled: Boolean) {
+        messageInput?.isEnabled = enabled
+        sendButton?.isEnabled = enabled
+        sendButton?.alpha = if (enabled) 1f else 0.45f
+    }
+
+    // ---------- الإرسال ----------
 
     private fun sendMessage() {
         if (isLoading || sessionMode) return
+        if (holdDeadline > 0L && holdLeft > 0L) {
+            statusText?.visibility = View.VISIBLE
+            statusText?.text = getString(R.string.hold_note)
+            return
+        }
         val input = messageInput ?: return
         val text = input.text.toString().trim()
         if (text.isEmpty()) {
             statusText?.visibility = View.VISIBLE
-            statusText?.setTextColor(color(cAmber))
             statusText?.text = getString(R.string.block_need_reason)
             return
         }
@@ -592,32 +498,44 @@ class BlockActivity : Activity() {
             runOnUiThread {
                 setLoading(false)
                 result.onSuccess { verdict ->
-                    // بنحفظ الرد الخام (DECISION/MINUTES/REPLY) عشان الحارس يشوف صيغته
-                    // في الرسالة الجاية، وبنعرض للمستخدم سطر REPLY بس.
                     history.add(GeminiClient.Turn(false, verdict.raw))
                     addBubble(verdict.reply, false)
 
                     if (verdict.decision == "YES" && verdict.minutes > 0) {
                         Prefs.setExpiry(this, targetPkg, verdict.minutes)
+                        Prefs.notePass(this, verdict.minutes)
                         GatekeeperService.instance?.ensureTickerRunning()
-                        messageInput?.visibility = View.GONE
-                        inputRow?.visibility = View.GONE
-                        addBubble(
-                            getString(R.string.block_approved, verdict.minutes),
-                            false
-                        )
-                        openAppBtn?.visibility = View.VISIBLE
+                        verdictKind = "PASS"
+                        verdictMinutes = verdict.minutes
+                        holdDeadline = 0L
+                        holdLeft = 0L
+                        drawVerdict()
+                        setInputEnabled(true)
                     } else {
-                        messageInput?.requestFocus()
+                        verdictKind = "HOLD"
+                        holdLeft = HOLD_WINDOW_MS
+                        holdDeadline = System.currentTimeMillis() + HOLD_WINDOW_MS
+                        drawVerdict()
+                        setInputEnabled(false)
+                        handler.removeCallbacks(secondTicker)
+                        handler.post(secondTicker)
                     }
                 }.onFailure { err ->
                     addErrorBubble(
-                        getString(R.string.block_error) + "\n" +
-                            (err.message ?: getString(R.string.block_error))
+                        getString(R.string.check_error) + "\n" +
+                            (err.message ?: "")
                     )
                 }
             }
         }.start()
+    }
+
+    private fun setLoading(loading: Boolean) {
+        isLoading = loading
+        setInputEnabled(!loading)
+        statusText?.visibility = if (loading) View.VISIBLE else View.GONE
+        statusText?.setTextColor(Color.parseColor(Ui.MUTED))
+        statusText?.text = getString(R.string.check_thinking)
     }
 
     private fun openTargetApp() {
@@ -645,5 +563,6 @@ class BlockActivity : Activity() {
 
     companion object {
         const val EXTRA_PACKAGE = "extra_pkg"
+        private const val HOLD_WINDOW_MS = 5 * 60 * 1000L
     }
 }

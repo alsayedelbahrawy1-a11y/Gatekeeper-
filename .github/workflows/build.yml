@@ -1,4 +1,4 @@
-name: Build Gatekeeper APK
+name: Build Save Your Life APK
 
 on:
   push:
@@ -38,20 +38,23 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Gatekeeper-APK
+          name: Save-Your-Life-APK
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: Gatekeeper 1.5.0
+          tag_name: v1.6.0
+          name: Save Your Life 1.6.0
           body: |
-            نسخة 1.5 — إصلاح إن شاشة الحجب مكانتش بتظهر بعد الطرد:
-            - المانيفست بقى فيه صلاحية SYSTEM_ALERT_WINDOW (العرض فوق التطبيقات)، وBlockActivity متسجلة exported=false وlaunchMode=singleTask وtaskAffinity فاضية.
-            - الشاشة الرئيسية بتفحص الصلاحية بـSettings.canDrawOverlays، ولو مش ممنوحة بتظهر سطر برتقالي وزر بيفتح شاشة السماح.
-            - الخدمة بقت ترجّع الهوم الأول، تستنى 300ms، وبعدين تفتح شاشة الحجب عشان اللانشر ميتلخبطش معاها.
-            - الديباوندس لكل باكدج بقى 1500ms عشان ميتعارضش مع الـ300ms.
-            - الفتح بيحاول startActivity جوه try/catch، وعلى أندرويد 14+ بيجرّب PendingIntent مع MODE_BACKGROUND_ACTIVITY_START_ALLOWED، ولو فشل بيظهر Toast بخطأ.
-            - باقي كل حاجة زي 1.4: الخمس موديلات ونسب التفكير، مفيش قواعد محلية، والملفات زي ما هي.
+            نسخة 1.6 — الهوية والواجهة الجديدة (المنطق زي ما هو بالحرف):
+            - اسم التطبيق بقى «Save Your Life» في المانيفست والنصوص وكل الشاشات، والأيقونة بقت Adaptive Icon بفيكتور (درع بساعة رملية) — مفيش صور PNG، والرسمة جوه الـsafe zone من 24 لـ84 في إطار 108dp.
+            - الشاشة الرئيسية بتصميم Dark Modern: خلفية #090D16، كروت #121826 بحدود 1dp #1F293D وزوايا متناسقة، وهيدر فيه الاسم والشعار «استثمر وقتك بذكاء».
+            - قسم الأذونات بعداد (جاهز للعمل 3/3 أو مطلوب تفعيل n/3)، وكل إذن في صف بأيقونة حالة وشرح وشارة، والضغط عليه بيفتح الإعداد بتاعه. لما التلاتة يشتغلوا القسم بيتطبق في شريط أخضر «الحماية مفعّلة بالكامل ✓» مع زر صغير «إدارة الأذونات».
+            - قسم مفتاح Gemini بيتطبق لشارة «متصل ومجهز ✓» وزر «تغيير المفتاح» لما المفتاح محفوظ.
+            - كارت الجلسات النشطة بأيقونة التطبيق الحقيقية وعداد mm:ss بيتحدث كل ثانية وزر «قفل فوراً».
+            - قائمة التطبيقات بأيقونات حقيقية وSwitch بدل الـCheckBox، اسم الباكدج بخط صغير باهت، وشريط بحث دائري.
+            - شاشة القفل: أيقونة التطبيق المقيد في دايرة، شارة «Save Your Life» فوقها، سبينر دائري أثناء انتظار Gemini مع تعطيل زر الإرسال، وكروت موافقة ورفض بتنسيق جديد.
+            - من غير أي تغيير في GatekeeperService.kt ولا GeminiClient.kt ولا Prefs.kt — نفس الخمس موديلات ونفس منطق الطرد والمؤقت.
+            - نفس الباكدج com.alsayed.gatekeeper ونفس مفتاح التوقيع، فبتتنزّل فوق 1.5.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -1,6 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">حارس التطبيقات</string>
-    <string name="accessibility_desc">حارس التطبيقات بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
-    <string name="accessibility_description">حارس التطبيقات بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
+    <string name="app_name">Save Your Life</string>
+    <string name="tagline">استثمر وقتك بذكاء</string>
+
+    <string name="accessibility_desc">Save Your Life بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
+    <string name="accessibility_description">Save Your Life بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
+
+    <string name="perm_section_title">الأذونات</string>
+    <string name="perm_ready">جاهز للعمل 3/3</string>
+    <string name="perm_needed">مطلوب تفعيل %1$d/3</string>
+    <string name="perm_all_on">الحماية مفعّلة بالكامل ✓</string>
+    <string name="perm_manage">إدارة الأذونات</string>
+    <string name="perm_hide">إخفاء</string>
+    <string name="perm_acc_title">خدمة المراقبة</string>
+    <string name="perm_acc_desc">بتعرف التطبيق اللي مفتوح قدامك عشان تقفله لما وقتك يخلص</string>
+    <string name="perm_overlay_title">الظهور فوق التطبيقات</string>
+    <string name="perm_overlay_desc">عشان شاشة القفل تظهر فوق التطبيق المقيد</string>
+    <string name="perm_batt_title">البطارية غير مقيدة</string>
+    <string name="perm_batt_desc">عشان المؤقت ميقفش في الخلفية</string>
+    <string name="badge_on">مفعّل ✓</string>
+    <string name="badge_off">تفعيل</string>
+
+    <string name="gemini_section_title">مفتاح Gemini API</string>
+    <string name="gemini_connected">متصل ومجهز ✓</string>
+    <string name="gemini_change">تغيير المفتاح</string>
+    <string name="gemini_hint">الصق مفتاح API هنا...</string>
+    <string name="gemini_save">حفظ المفتاح</string>
+    <string name="gemini_saved_toast">تم حفظ المفتاح</string>
+
+    <string name="timers_section_title">الجلسات النشطة</string>
+    <string name="timers_lock_now">قفل فوراً</string>
+    <string name="timers_none">مفيش جلسة مفتوحة دلوقتي</string>
+
+    <string name="apps_section_title">التطبيقات المقيدة</string>
+    <string name="apps_search_hint">ابحث عن تطبيق...</string>
+    <string name="apps_count">التطبيقات المقيدة (%1$d)</string>
+    <string name="apps_empty">مفيش تطبيق بالاسم ده</string>
+
+    <string name="block_badge">Save Your Life</string>
+    <string name="block_title">وقتك خلص في %1$s</string>
+    <string name="block_subtitle">عايز تفتحه ليه بالظبط؟</string>
+    <string name="block_hint">اكتب السبب بوضوح...</string>
+    <string name="block_send">إرسال للمراجعة</string>
+    <string name="block_sending">جاري المراجعة...</string>
+    <string name="block_waiting">براجع السبب مع الحارس...</string>
+    <string name="block_need_reason">اكتب السبب الأول عشان أراجعه.</string>
+    <string name="block_open_app">فتح %1$s</string>
+    <string name="block_close">خلاص هقفل</string>
+    <string name="block_approved">مسموح (%1$d دقيقة)</string>
+    <string name="block_refused">مرفوض</string>
+    <string name="block_error">مش قادر أراجع دلوقتي</string>
 </resources>

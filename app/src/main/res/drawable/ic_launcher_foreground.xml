@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- الدرع: كل الرسمة جوه الـsafe zone (24..84) -->
+    <path android:pathData="M54,26L76,35L76,52C76,66 66,77 54,82C42,77 32,66 32,52L32,35Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="26"
+                android:endX="76"
+                android:endY="82">
+                <item android:offset="0" android:color="#7DD3FC" />
+                <item android:offset="0.5" android:color="#38BDF8" />
+                <item android:offset="1" android:color="#2563EB" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- القلب الغامق جوه الدرع -->
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M54,34L70,41L70,52C70,62 63,70 54,75C45,70 38,62 38,52L38,41Z" />
+    <!-- الساعة الرملية -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M45,43L63,43L63,46L56,53L56,56L63,63L63,66L45,66L45,63L52,56L52,53L45,46Z" />
+    <!-- عقرب صغير / لمعة زرقاء -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M52.6,53.4h2.8v3.2h-2.8z" />
+</vector>

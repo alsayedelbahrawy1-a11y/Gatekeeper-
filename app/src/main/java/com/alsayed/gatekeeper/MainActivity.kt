@@ -3,36 +3,74 @@ package com.alsayed.gatekeeper
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
+/**
+ * الشاشة الرئيسية: الهوية الجديدة (Save Your Life) بنفس منطق 1.5 بالظبط.
+ * كل الواجهة مبنية بكود Kotlin — مفيش أي مكتبة خارجية.
+ */
 class MainActivity : Activity() {
 
-    private lateinit var serviceStatus: TextView
-    private lateinit var batteryStatus: TextView
-    private lateinit var batteryBtn: Button
-    private lateinit var overlayStatus: TextView
-    private lateinit var overlayBtn: Button
-    private lateinit var apiInput: EditText
-    private lateinit var searchInput: EditText
+    // ---------- الألوان ----------
+    private val cBg = "#090D16"
+    private val cCard = "#121826"
+    private val cBorder = "#1F293D"
+    private val cField = "#0D1421"
+    private val cText = "#E8EEF9"
+    private val cMuted = "#8A97AD"
+    private val cDim = "#5C6880"
+    private val cSky = "#38BDF8"
+    private val cGreen = "#34D399"
+    private val cRed = "#F87171"
+    private val cAmber = "#FBBF24"
+
+    private lateinit var content: LinearLayout
+    private lateinit var timersCard: LinearLayout
+    private lateinit var timersRows: LinearLayout
+    private lateinit var permsCard: LinearLayout
+    private lateinit var apiCard: LinearLayout
+    private lateinit var appsTitle: TextView
     private lateinit var appsContainer: LinearLayout
+    private lateinit var searchInput: EditText
+
     private val selectedPackages = mutableSetOf<String>()
     private var allApps: List<Pair<String, String>> = emptyList()
+
+    private var permsExpanded = false
+    private var apiEditing = false
+
+    private var timerPkgs: List<String> = emptyList()
+    private val timerLabels = HashMap<String, TextView>()
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            refreshTimers()
+            if (activeTimerPackages().isNotEmpty()) {
+                handler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,17 +81,94 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        updateStatuses()
+        refreshAll()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
     }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    // ---------- أدوات التنسيق ----------
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun roundedBg(colorHex: String, radiusDp: Int = 12): GradientDrawable {
+    private fun color(hex: String): Int = Color.parseColor(hex)
+
+    private fun box(fill: String, radiusDp: Int, stroke: String? = null): GradientDrawable {
         return GradientDrawable().apply {
-            setColor(Color.parseColor(colorHex))
+            shape = GradientDrawable.RECTANGLE
+            setColor(color(fill))
             cornerRadius = dp(radiusDp).toFloat()
+            if (stroke != null) setStroke(dp(1), color(stroke))
         }
     }
+
+    private fun dot(fill: String): View {
+        return View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color(fill))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9))
+        }
+    }
+
+    private fun pill(text: String, fg: String, bgFill: String, border: String): TextView {
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(color(fg))
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = box(bgFill, 999, border)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+        }
+    }
+
+    private fun divider(): View {
+        return View(this).apply {
+            setBackgroundColor(color(cBorder))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+            ).apply { topMargin = dp(2); bottomMargin = dp(2) }
+        }
+    }
+
+    private fun sectionTitle(text: String): TextView {
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(color(cText))
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(18), 0, dp(10))
+        }
+    }
+
+    private fun card(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = box(cCard, 18, cBorder)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+    }
+
+    private fun cardParams(topDp: Int = 10): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(topDp) }
+    }
+
+    // ---------- حالة الأذونات ----------
 
     private fun isAccessibilityEnabled(): Boolean {
         if (GatekeeperService.instance != null) return true
@@ -77,39 +192,54 @@ class MainActivity : Activity() {
         return pm.isIgnoringBatteryOptimizations(packageName)
     }
 
-    private fun updateStatuses() {
-        val active = isAccessibilityEnabled()
-        serviceStatus.text = if (active) {
-            "🟢 خدمة الحارس شغالة"
-        } else {
-            "🔴 خدمة الحارس متوقفة — اضغط تحت لتفعيلها"
-        }
-        serviceStatus.setTextColor(
-            Color.parseColor(if (active) "#4ADE80" else "#F87171")
-        )
+    private fun grantedCount(): Int {
+        var n = 0
+        if (isAccessibilityEnabled()) n++
+        if (hasOverlayPermission()) n++
+        if (isBatteryUnrestricted()) n++
+        return n
+    }
 
-        val unrestricted = isBatteryUnrestricted()
-        batteryStatus.text = if (unrestricted) {
-            "🟢 البطارية: غير مقيد (ممتاز لطرد التطبيق)"
-        } else {
-            "🟡 البطارية مقيدة — اضغط تحت عشان المؤقت ميقفش"
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(this, "مش قادر أفتح إعدادات إمكانية الوصول", Toast.LENGTH_SHORT).show()
         }
-        batteryStatus.setTextColor(
-            Color.parseColor(if (unrestricted) "#4ADE80" else "#FBBF24")
-        )
-        batteryBtn.visibility = if (unrestricted) View.GONE else View.VISIBLE
+    }
 
-        // صلاحية "العرض فوق التطبيقات": من غيرها شاشة الحجب مش هتظهر فوق التطبيق المقيد.
-        val overlay = hasOverlayPermission()
-        overlayStatus.text = if (overlay) {
-            "🟢 العرض فوق التطبيقات: مفعّل"
-        } else {
-            "🟠 صلاحية العرض فوق التطبيقات مقفولة — من غيرها شاشة الحجب مش هتظهر"
+    private fun openOverlaySettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+            } catch (_: Exception) {
+                Toast.makeText(this, "مش قادر أفتح إعدادات العرض فوق التطبيقات", Toast.LENGTH_SHORT).show()
+            }
         }
-        overlayStatus.setTextColor(
-            Color.parseColor(if (overlay) "#4ADE80" else "#FBBF24")
-        )
-        overlayBtn.visibility = if (overlay) View.GONE else View.VISIBLE
+    }
+
+    private fun openBatterySettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "مش قادر أفتح إعدادات البطارية", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun loadLaunchableApps(): List<Pair<String, String>> {
@@ -126,187 +256,160 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun appIcon(pkg: String): android.graphics.drawable.Drawable? {
+        return try {
+            packageManager.getApplicationIcon(pkg)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun actionButton(
+        text: String,
+        fg: String,
+        fill: String,
+        border: String?,
+        radiusDp: Int = 12,
+        size: Float = 14f,
+        onClick: () -> Unit
+    ): TextView {
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(color(fg))
+            textSize = size
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = box(fill, radiusDp, border)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    // ---------- بناء الواجهة ----------
+
     private fun buildUi() {
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0F1117"))
+            isFillViewport = true
+            setBackgroundColor(color(cBg))
         }
 
-        val root = LinearLayout(this).apply {
+        content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(18), dp(28), dp(18), dp(36))
+            setPadding(dp(18), dp(26), dp(18), dp(40))
         }
 
-        val header = TextView(this).apply {
-            text = "🛡️ إعدادات حارس التطبيقات"
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(14))
-        }
+        content.addView(buildHeader())
 
-        val statusCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#1A1D27", 16)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-        }
-
-        serviceStatus = TextView(this).apply {
+        timersCard = card()
+        val timersHead = TextView(this).apply {
+            text = getString(R.string.timers_section_title)
+            setTextColor(color(cText))
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(4))
         }
-
-        val openAccBtn = Button(this).apply {
-            text = "فتح إعدادات إمكانية الوصول (Accessibility)"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = roundedBg("#2563EB", 10)
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        }
-
-        batteryStatus = TextView(this).apply {
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(14), 0, dp(8))
-        }
-
-        batteryBtn = Button(this).apply {
-            text = "إلغاء توفير البطارية (مهم)"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = roundedBg("#D97706", 10)
-            setOnClickListener {
-                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-                startActivity(i)
-            }
-        }
-
-        overlayStatus = TextView(this).apply {
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(14), 0, dp(8))
-        }
-
-        overlayBtn = Button(this).apply {
-            text = "السماح بالعرض فوق التطبيقات"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = roundedBg("#DC2626", 10)
-            setOnClickListener {
-                val i = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-                try {
-                    startActivity(i)
-                } catch (_: Exception) {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-                }
-            }
-        }
-
-        statusCard.addView(serviceStatus)
-        statusCard.addView(openAccBtn)
-        statusCard.addView(batteryStatus)
-        statusCard.addView(batteryBtn)
-        statusCard.addView(overlayStatus)
-        statusCard.addView(overlayBtn)
-
-        val apiCard = LinearLayout(this).apply {
+        timersRows = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#1A1D27", 16)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        timersCard.addView(timersHead)
+        timersCard.addView(timersRows)
+        content.addView(timersCard, cardParams(16))
+
+        permsCard = card()
+        content.addView(permsCard, cardParams(12))
+
+        apiCard = card()
+        content.addView(apiCard, cardParams(12))
+
+        appsTitle = sectionTitle(getString(R.string.apps_count, selectedPackages.size))
+        content.addView(appsTitle)
+        content.addView(buildSearch(), cardParams(0))
+
+        appsContainer = card()
+        content.addView(appsContainer, cardParams(10))
+
+        scroll.addView(content)
+        setContentView(scroll)
+
+        refreshAll()
+    }
+
+    private fun buildHeader(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        val apiTitle = TextView(this).apply {
-            text = "مفتاح Gemini API"
-            setTextColor(Color.WHITE)
-            textSize = 15f
+        val icon = ImageView(this).apply {
+            background = box("#16203A", 14, cBorder)
+            clipToOutline = true
+            try {
+                setImageDrawable(applicationInfo.loadIcon(packageManager))
+            } catch (_: Exception) {
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        }
+
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(12), 0, 0, 0)
+        }
+
+        val name = TextView(this).apply {
+            text = getString(R.string.app_name)
+            setTextColor(color(cText))
+            textSize = 23f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(8))
         }
 
-        apiInput = EditText(this).apply {
-            hint = "الصق مفتاح API هنا..."
-            setText(Prefs.getApiKey(this@MainActivity))
-            setHintTextColor(Color.parseColor("#6E7686"))
-            setTextColor(Color.WHITE)
+        val tag = TextView(this).apply {
+            text = getString(R.string.tagline)
+            setTextColor(color(cMuted))
             textSize = 13f
-            isSingleLine = true
-            background = roundedBg("#252936", 10)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(0, dp(4), 0, 0)
         }
 
-        val saveApiBtn = Button(this).apply {
-            text = "حفظ المفتاح"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = roundedBg("#16A34A", 10)
-            setOnClickListener {
-                Prefs.setApiKey(this@MainActivity, apiInput.text.toString())
-                Toast.makeText(this@MainActivity, "تم حفظ المفتاح", Toast.LENGTH_SHORT).show()
-            }
+        texts.addView(name)
+        texts.addView(tag)
+
+        row.addView(icon)
+        row.addView(
+            texts,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        return row
+    }
+
+    private fun buildSearch(): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = box(cField, 22, cBorder)
+            setPadding(dp(14), dp(2), dp(14), dp(2))
         }
 
-        val smallMargin = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10) }
-
-        apiCard.addView(apiTitle)
-        apiCard.addView(apiInput)
-        apiCard.addView(saveApiBtn, smallMargin)
-
-        val appsTitle = TextView(this).apply {
-            text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(18), 0, dp(8))
+        val glass = TextView(this).apply {
+            text = "🔍"
+            textSize = 13f
+            setPadding(0, 0, dp(8), 0)
         }
 
         searchInput = EditText(this).apply {
-            hint = "ابحث عن تطبيق..."
-            setHintTextColor(Color.parseColor("#6E7686"))
-            setTextColor(Color.WHITE)
+            hint = getString(R.string.apps_search_hint)
+            setHintTextColor(color(cDim))
+            setTextColor(color(cText))
             textSize = 14f
             isSingleLine = true
-            background = roundedBg("#1A1D27", 10)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-
-        appsContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#1A1D27", 16)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-        }
-
-        fun renderApps(query: String) {
-            appsContainer.removeAllViews()
-            val q = query.trim().lowercase()
-            val filtered = if (q.isEmpty()) allApps else allApps.filter {
-                it.first.lowercase().contains(q) || it.second.lowercase().contains(q)
-            }
-            for ((label, pkg) in filtered) {
-                val cb = CheckBox(this).apply {
-                    text = "$label\n$pkg"
-                    setTextColor(Color.WHITE)
-                    textSize = 14f
-                    isChecked = selectedPackages.contains(pkg)
-                    setPadding(dp(6), dp(8), dp(6), dp(8))
-                    setOnCheckedChangeListener { _, checked ->
-                        if (checked) selectedPackages.add(pkg) else selectedPackages.remove(pkg)
-                        Prefs.setBlockedPackages(this@MainActivity, selectedPackages)
-                        appsTitle.text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
-                    }
-                }
-                appsContainer.addView(cb)
-            }
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(0, dp(10), 0, dp(10))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_RTL
         }
 
         searchInput.addTextChangedListener(object : TextWatcher {
@@ -317,21 +420,462 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        renderApps("")
+        wrap.addView(glass)
+        wrap.addView(
+            searchInput,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        return wrap
+    }
 
-        val cardParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(12) }
+    // ---------- التحديث ----------
 
-        root.addView(header)
-        root.addView(statusCard)
-        root.addView(apiCard, cardParams)
-        root.addView(appsTitle)
-        root.addView(searchInput)
-        root.addView(appsContainer, cardParams)
+    private fun refreshAll() {
+        refreshPerms()
+        refreshApi()
+        refreshTimers()
+        refreshApps()
+    }
 
-        scroll.addView(root)
-        setContentView(scroll)
+    private fun refreshPerms() {
+        val granted = grantedCount()
+        val all = granted == 3
+
+        permsCard.removeAllViews()
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        val title = TextView(this).apply {
+            text = getString(R.string.perm_section_title)
+            setTextColor(color(cText))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        val counter = TextView(this).apply {
+            text = if (all) {
+                getString(R.string.perm_ready)
+            } else {
+                getString(R.string.perm_needed, 3 - granted)
+            }
+            setTextColor(color(if (all) cGreen else cAmber))
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(counter)
+        permsCard.addView(head)
+
+        if (all && !permsExpanded) {
+            permsCard.addView(buildCollapsedBar(), cardParams(12))
+            return
+        }
+
+        permsCard.addView(
+            permRow(
+                getString(R.string.perm_acc_title),
+                getString(R.string.perm_acc_desc),
+                isAccessibilityEnabled()
+            ) { openAccessibilitySettings() },
+            cardParams(12)
+        )
+        permsCard.addView(divider())
+        permsCard.addView(
+            permRow(
+                getString(R.string.perm_overlay_title),
+                getString(R.string.perm_overlay_desc),
+                hasOverlayPermission()
+            ) { openOverlaySettings() },
+            cardParams(0)
+        )
+        permsCard.addView(divider())
+        permsCard.addView(
+            permRow(
+                getString(R.string.perm_batt_title),
+                getString(R.string.perm_batt_desc),
+                isBatteryUnrestricted()
+            ) { openBatterySettings() },
+            cardParams(0)
+        )
+
+        if (all) {
+            val wrap = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            wrap.addView(
+                actionButton(
+                    getString(R.string.perm_hide), cMuted, "#161C2A", cBorder, 999, 11f
+                ) {
+                    permsExpanded = false
+                    refreshPerms()
+                }
+            )
+            permsCard.addView(wrap, cardParams(10))
+        }
+    }
+
+    private fun buildCollapsedBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = box("#0E2A22", 14, "#1E5C46")
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            isClickable = true
+            setOnClickListener {
+                permsExpanded = true
+                refreshPerms()
+            }
+        }
+
+        val check = TextView(this).apply {
+            text = "✓"
+            setTextColor(color(cGreen))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, dp(8), 0)
+        }
+
+        val label = TextView(this).apply {
+            text = getString(R.string.perm_all_on)
+            setTextColor(color(cGreen))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        val manage = actionButton(
+            getString(R.string.perm_manage), cGreen, "#14392E", "#1E5C46", 999, 11f
+        ) {
+            permsExpanded = true
+            refreshPerms()
+        }
+
+        bar.addView(check)
+        bar.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(manage)
+        return bar
+    }
+
+    private fun permRow(
+        title: String,
+        desc: String,
+        granted: Boolean,
+        onClick: () -> Unit
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+
+        val t = TextView(this).apply {
+            text = title
+            setTextColor(color(cText))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        val d = TextView(this).apply {
+            text = desc
+            setTextColor(color(cMuted))
+            textSize = 11.5f
+            setPadding(0, dp(3), 0, 0)
+        }
+
+        col.addView(t)
+        col.addView(d)
+
+        row.addView(dot(if (granted) cGreen else cAmber))
+        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            pill(
+                getString(if (granted) R.string.badge_on else R.string.badge_off),
+                if (granted) cGreen else cAmber,
+                if (granted) "#0E2A22" else "#2A2110",
+                if (granted) "#1E5C46" else "#6B4E12"
+            )
+        )
+        return row
+    }
+
+    private fun refreshApi() {
+        apiCard.removeAllViews()
+        val key = Prefs.getApiKey(this)
+        val hasKey = key.isNotBlank()
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        val title = TextView(this).apply {
+            text = getString(R.string.gemini_section_title)
+            setTextColor(color(cText))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+
+        head.addView(dot(if (hasKey) cGreen else cDim))
+        head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        apiCard.addView(head)
+
+        if (hasKey && !apiEditing) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+
+            val connected = TextView(this).apply {
+                text = getString(R.string.gemini_connected)
+                setTextColor(color(cGreen))
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+            }
+
+            row.addView(
+                connected,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                actionButton(
+                    getString(R.string.gemini_change), cSky, "#0E2233", "#1B4A63", 999, 12f
+                ) {
+                    apiEditing = true
+                    refreshApi()
+                }
+            )
+            apiCard.addView(row, cardParams(12))
+            return
+        }
+
+        val input = EditText(this).apply {
+            hint = getString(R.string.gemini_hint)
+            setText(if (hasKey) key else "")
+            setHintTextColor(color(cDim))
+            setTextColor(color(cText))
+            textSize = 13f
+            isSingleLine = true
+            background = box(cField, 12, cBorder)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        apiCard.addView(input, cardParams(12))
+        apiCard.addView(
+            actionButton(getString(R.string.gemini_save), "#04121F", cSky, null, 12) {
+                Prefs.setApiKey(this@MainActivity, input.text.toString())
+                apiEditing = false
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.gemini_saved_toast),
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshApi()
+            },
+            cardParams(10)
+        )
+    }
+
+    private fun activeTimerPackages(): List<String> {
+        val now = System.currentTimeMillis()
+        return selectedPackages
+            .filter { Prefs.getExpiry(this, it) > now }
+            .sortedBy { Prefs.getExpiry(this, it) }
+    }
+
+    private fun mmss(pkg: String): String {
+        val left = Prefs.getExpiry(this, pkg) - System.currentTimeMillis()
+        val total = if (left < 0L) 0L else left / 1000L
+        return String.format("%02d:%02d", total / 60L, total % 60L)
+    }
+
+    private fun refreshTimers() {
+        val active = activeTimerPackages()
+        timersCard.visibility = if (active.isEmpty()) View.GONE else View.VISIBLE
+
+        if (active == timerPkgs && timerLabels.size == active.size) {
+            for (pkg in active) {
+                timerLabels[pkg]?.text = mmss(pkg)
+            }
+            return
+        }
+
+        timerPkgs = active
+        timerLabels.clear()
+        timersRows.removeAllViews()
+        for (pkg in active) {
+            timersRows.addView(timerRow(pkg))
+        }
+    }
+
+    private fun timerRow(pkg: String): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(10), 0, dp(10))
+        }
+
+        val icon = ImageView(this).apply {
+            appIcon(pkg)?.let { setImageDrawable(it) }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+        }
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+
+        val label = TextView(this).apply {
+            text = try {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+            } catch (_: Exception) {
+                pkg
+            }
+            setTextColor(color(cText))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            maxLines = 1
+        }
+
+        val countdown = TextView(this).apply {
+            text = mmss(pkg)
+            setTextColor(color(cSky))
+            textSize = 19f
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(0, dp(2), 0, 0)
+        }
+
+        col.addView(label)
+        col.addView(countdown)
+        timerLabels[pkg] = countdown
+
+        val lockNow = actionButton(
+            getString(R.string.timers_lock_now), cRed, "#2A1416", "#7F1D1D", 999, 12f
+        ) {
+            Prefs.clearExpiry(this@MainActivity, pkg)
+            refreshTimers()
+            Toast.makeText(this@MainActivity, "تم قفل $pkg", Toast.LENGTH_SHORT).show()
+        }
+
+        row.addView(icon)
+        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(lockNow)
+        return row
+    }
+
+    private fun refreshApps() {
+        appsTitle.text = getString(R.string.apps_count, selectedPackages.size)
+        renderApps(searchInput.text?.toString() ?: "")
+    }
+
+    private fun renderApps(query: String) {
+        appsContainer.removeAllViews()
+        val q = query.trim().lowercase()
+        val filtered = if (q.isEmpty()) allApps else allApps.filter {
+            it.first.lowercase().contains(q) || it.second.lowercase().contains(q)
+        }
+
+        if (filtered.isEmpty()) {
+            appsContainer.addView(
+                TextView(this).apply {
+                    text = getString(R.string.apps_empty)
+                    setTextColor(color(cDim))
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(16), 0, dp(16))
+                }
+            )
+            return
+        }
+
+        val thumbStates = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked)
+        )
+        val thumbColors = ColorStateList(
+            thumbStates,
+            intArrayOf(color(cSky), color("#64748B"))
+        )
+        val trackColors = ColorStateList(
+            thumbStates,
+            intArrayOf(color("#155E75"), color(cBorder))
+        )
+
+        for ((label, pkg) in filtered) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(0, dp(7), 0, dp(7))
+            }
+
+            val icon = ImageView(this).apply {
+                appIcon(pkg)?.let { setImageDrawable(it) }
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            }
+
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(10), 0, dp(10), 0)
+            }
+
+            val nameView = TextView(this).apply {
+                text = label
+                setTextColor(color(cText))
+                textSize = 14f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+
+            val pkgView = TextView(this).apply {
+                text = pkg
+                setTextColor(color(cDim))
+                textSize = 10.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                setPadding(0, dp(2), 0, 0)
+            }
+
+            col.addView(nameView)
+            col.addView(pkgView)
+
+            val toggle = Switch(this).apply {
+                isChecked = selectedPackages.contains(pkg)
+                thumbTintList = thumbColors
+                trackTintList = trackColors
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) selectedPackages.add(pkg) else selectedPackages.remove(pkg)
+                    Prefs.setBlockedPackages(this@MainActivity, selectedPackages)
+                    appsTitle.text = getString(R.string.apps_count, selectedPackages.size)
+                    refreshTimers()
+                }
+            }
+
+            row.addView(icon)
+            row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(toggle)
+            appsContainer.addView(row)
+        }
     }
 }

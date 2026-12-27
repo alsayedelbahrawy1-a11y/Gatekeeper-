@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// مفتاح التوقيع بتاع الريبو نفسه، عشان كل نسخة تتنزّل فوق اللي قبلها من غير ما تمسح التطبيق.
+// (لو الملف مش موجود، الـbuild بيرجع لمفتاح الـdebug العادي.)
+val stableKeystore = rootProject.file("keystore/gatekeeper.p12")
+
 android {
     namespace = "com.alsayed.gatekeeper"
     compileSdk = 35
@@ -15,9 +19,25 @@ android {
         versionName = "1.3"
     }
 
+    signingConfigs {
+        if (stableKeystore.exists()) {
+            create("stable") {
+                storeFile = stableKeystore
+                storeType = "PKCS12"
+                storePassword = "gatekeeper"
+                keyAlias = "gatekeeper"
+                keyPassword = "gatekeeper"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (stableKeystore.exists()) signingConfig = signingConfigs.getByName("stable")
+        }
         release {
             isMinifyEnabled = false
+            if (stableKeystore.exists()) signingConfig = signingConfigs.getByName("stable")
         }
     }
 

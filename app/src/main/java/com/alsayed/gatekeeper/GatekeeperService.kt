@@ -1,9 +1,12 @@
 package com.alsayed.gatekeeper
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -88,7 +91,7 @@ class GatekeeperService : AccessibilityService() {
         }
 
         val now = System.currentTimeMillis()
-        if (pkg == lastBlockedPkg && now - lastKickTime < 700L) return
+        if (pkg == lastBlockedPkg && now - lastKickTime < 1500L) return
         lastBlockedPkg = pkg
         lastKickTime = now
 
@@ -145,7 +148,14 @@ class GatekeeperService : AccessibilityService() {
     }
 
     private fun kickAndPrompt(pkg: String) {
+        // 1) نرجّع المستخدم للهوم الأول.
         performGlobalAction(GLOBAL_ACTION_HOME)
+
+        // 2) نستنى 300ms قبل ما نفتح شاشة الحجب، عشان اللانشر ميلحقش يغطيها.
+        handler.postDelayed({ showBlockActivity(pkg) }, 300L)
+    }
+
+    private fun showBlockActivity(pkg: String) {
         val intent = Intent(this, BlockActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -154,7 +164,42 @@ class GatekeeperService : AccessibilityService() {
             )
             putExtra(BlockActivity.EXTRA_PACKAGE, pkg)
         }
-        startActivity(intent)
+
+        var launchError: Exception? = null
+
+        try {
+            startActivity(intent)
+            return
+        } catch (e: Exception) {
+            launchError = e
+        }
+
+        // أندرويد 14+ بيمنع فتح الأنشطة من الخلفية، فبنجرب PendingIntent بالسماح الصريح.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                val pending = PendingIntent.getActivity(
+                    this,
+                    0,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val options = ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }
+                pending.send(this, 0, null, null, null, null, options.toBundle())
+                return
+            } catch (e: Exception) {
+                launchError = e
+            }
+        }
+
+        Toast.makeText(
+            this,
+            "خطأ في فتح شاشة الحجب: ${launchError?.message ?: "غير معروف"}",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     override fun onInterrupt() {}

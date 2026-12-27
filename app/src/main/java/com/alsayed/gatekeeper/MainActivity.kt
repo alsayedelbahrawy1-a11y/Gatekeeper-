@@ -26,6 +26,8 @@ class MainActivity : Activity() {
     private lateinit var serviceStatus: TextView
     private lateinit var batteryStatus: TextView
     private lateinit var batteryBtn: Button
+    private lateinit var overlayStatus: TextView
+    private lateinit var overlayBtn: Button
     private lateinit var apiInput: EditText
     private lateinit var searchInput: EditText
     private lateinit var appsContainer: LinearLayout
@@ -62,6 +64,14 @@ class MainActivity : Activity() {
         return enabled.contains(packageName)
     }
 
+    private fun hasOverlayPermission(): Boolean {
+        return try {
+            Settings.canDrawOverlays(this)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun isBatteryUnrestricted(): Boolean {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         return pm.isIgnoringBatteryOptimizations(packageName)
@@ -88,6 +98,18 @@ class MainActivity : Activity() {
             Color.parseColor(if (unrestricted) "#4ADE80" else "#FBBF24")
         )
         batteryBtn.visibility = if (unrestricted) View.GONE else View.VISIBLE
+
+        // صلاحية "العرض فوق التطبيقات": من غيرها شاشة الحجب مش هتظهر فوق التطبيق المقيد.
+        val overlay = hasOverlayPermission()
+        overlayStatus.text = if (overlay) {
+            "🟢 العرض فوق التطبيقات: مفعّل"
+        } else {
+            "🟠 صلاحية العرض فوق التطبيقات مقفولة — من غيرها شاشة الحجب مش هتظهر"
+        }
+        overlayStatus.setTextColor(
+            Color.parseColor(if (overlay) "#4ADE80" else "#FBBF24")
+        )
+        overlayBtn.visibility = if (overlay) View.GONE else View.VISIBLE
     }
 
     private fun loadLaunchableApps(): List<Pair<String, String>> {
@@ -164,10 +186,36 @@ class MainActivity : Activity() {
             }
         }
 
+        overlayStatus = TextView(this).apply {
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(14), 0, dp(8))
+        }
+
+        overlayBtn = Button(this).apply {
+            text = "السماح بالعرض فوق التطبيقات"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg("#DC2626", 10)
+            setOnClickListener {
+                val i = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                try {
+                    startActivity(i)
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                }
+            }
+        }
+
         statusCard.addView(serviceStatus)
         statusCard.addView(openAccBtn)
         statusCard.addView(batteryStatus)
         statusCard.addView(batteryBtn)
+        statusCard.addView(overlayStatus)
+        statusCard.addView(overlayBtn)
 
         val apiCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

@@ -44,13 +44,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.0
-          name: Gatekeeper 1.4.0
+          tag_name: v1.5.0
+          name: Gatekeeper 1.5.0
           body: |
-            نسخة 1.4 — موديلات Gemini بقت شغالة، والحجب زي ما هو:
-            - مفيش قواعد محلية خالص: لو كل الموديلات فشلت، شاشة الحجب بتعرض كود الخطأ ورسالة الـAPI، والتطبيق مش بيفتح.
-            - الموديلات بالترتيب: gemini-3.5-flash-lite (MINIMAL)، gemini-3.1-flash-lite (MINIMAL)، gemini-3.8-flash (LOW)، gemini-4-hydrogen (LOW)، gemini-helium (MINIMAL).
-            - مستوى التفكير بيتبعت في generationConfig.thinkingConfig.thinkingLevel.
-            - الملفات الخمسة (المانيفست، إعدادات إمكانية الوصول، الخدمة، شاشة الحجب، الشاشة الرئيسية) بقت نسخة المستخدم نفسه، بنفس باكدج com.alsayed.gatekeeper.
-            - الحجب من أول فتحة ونافذة الفتح بالدقايق زي 1.3، والمفتاح والتطبيقات المقيدة بتفضل من 1.3.
+            نسخة 1.5 — إصلاح إن شاشة الحجب مكانتش بتظهر بعد الطرد:
+            - المانيفست بقى فيه صلاحية SYSTEM_ALERT_WINDOW (العرض فوق التطبيقات)، وBlockActivity متسجلة exported=false وlaunchMode=singleTask وtaskAffinity فاضية.
+            - الشاشة الرئيسية بتفحص الصلاحية بـSettings.canDrawOverlays، ولو مش ممنوحة بتظهر سطر برتقالي وزر بيفتح شاشة السماح.
+            - الخدمة بقت ترجّع الهوم الأول، تستنى 300ms، وبعدين تفتح شاشة الحجب عشان اللانشر ميتلخبطش معاها.
+            - الديباوندس لكل باكدج بقى 1500ms عشان ميتعارضش مع الـ300ms.
+            - الفتح بيحاول startActivity جوه try/catch، وعلى أندرويد 14+ بيجرّب PendingIntent مع MODE_BACKGROUND_ACTIVITY_START_ALLOWED، ولو فشل بيظهر Toast بخطأ.
+            - باقي كل حاجة زي 1.4: الخمس موديلات ونسب التفكير، مفيش قواعد محلية، والملفات زي ما هي.
           files: app/build/outputs/apk/debug/app-debug.apk

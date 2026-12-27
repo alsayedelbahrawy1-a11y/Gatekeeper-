@@ -520,7 +520,7 @@ class BlockActivity : Activity() {
             this.text = text
             setTextColor(color(cText))
             textSize = 13.5f
-            lineSpacing(dp(2).toFloat(), 1f)
+            setLineSpacing(dp(2).toFloat(), 1f)
             background = if (fromUser) {
                 box("#14324A", 16, "#1F4A66")
             } else {

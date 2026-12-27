@@ -592,6 +592,7 @@ class MainActivity : Activity() {
             "#04170F",
             cGreen,
             "#1E5C46",
+            12,
             14f
         ) { startSessionNow() }
 

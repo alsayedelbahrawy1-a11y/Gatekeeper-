@@ -1,24 +1,18 @@
 package com.alsayed.gatekeeper
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
-import android.content.pm.LauncherApps
-import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
-import android.os.Process
 import android.provider.Settings
 import android.text.Editable
-import android.text.InputType
 import android.text.TextWatcher
-import android.util.Log
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -29,248 +23,244 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
 
-    companion object {
-        /** بصمة النسخة: بتتكتب في اللوج وبتظهر في شاشة التطبيق. */
-        const val BUILD_TAG = "gatekeeper-1.4-model-resolution"
-    }
-
-    private val selectedPackages = mutableSetOf<String>()
-    private lateinit var appsContainer: LinearLayout
-    private lateinit var appsTitle: TextView
-    private lateinit var statusText: TextView
+    private lateinit var serviceStatus: TextView
+    private lateinit var batteryStatus: TextView
+    private lateinit var batteryBtn: Button
     private lateinit var apiInput: EditText
-    private lateinit var batteryNote: TextView
-    private lateinit var batteryButton: Button
+    private lateinit var searchInput: EditText
+    private lateinit var appsContainer: LinearLayout
+    private val selectedPackages = mutableSetOf<String>()
     private var allApps: List<Pair<String, String>> = emptyList()
-    private var query: String = ""
-
-    /**
-     * أسماء عربية للبحث: "يوتيوب" تلاقي youtube، وهكذا.
-     * مفتاح = اللي ممكن يكتبه، قيمة = جزء من اسم الباكدج الإنجليزي.
-     */
-    private val searchAliases = mapOf(
-        "يوتيوب" to "youtube",
-        "يوتوب" to "youtube",
-        "واتساب" to "whatsapp",
-        "واتس" to "whatsapp",
-        "انستجرام" to "instagram",
-        "انستا" to "instagram",
-        "فيسبوك" to "facebook",
-        "فيس" to "facebook",
-        "تيك توك" to "tiktok",
-        "تيكتوك" to "tiktok",
-        "سناب" to "snapchat",
-        "تويتر" to "twitter",
-        "تلجرام" to "telegram",
-        "تليجرام" to "telegram",
-        "تلغرام" to "telegram",
-        "جيميل" to "gmail",
-        "خريطة" to "maps",
-        "خرايط" to "maps",
-        "نتفلكس" to "netflix",
-        "سبوتيفاي" to "spotify",
-        "بلاي ستور" to "vending",
-        "شات جي بي تي" to "chatgpt"
-    )
-
-    private val colorBg = Color.parseColor("#0B0F14")
-    private val colorCard = Color.parseColor("#131A22")
-    private val colorText = Color.parseColor("#E5E7EB")
-    private val colorMuted = Color.parseColor("#94A3B8")
-    private val colorAccent = Color.parseColor("#34D399")
-    private val colorWarn = Color.parseColor("#FCA5A5")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Log.i("Gatekeeper", "build " + BUILD_TAG)
-        selectedPackages.addAll(Prefs.blockedPackages(this))
-        allApps = loadApps()
-        setContentView(buildUi())
-        renderApps("")
+        selectedPackages.addAll(Prefs.getBlockedPackages(this))
+        allApps = loadLaunchableApps()
+        buildUi()
     }
 
     override fun onResume() {
         super.onResume()
-        val on = isServiceEnabled()
-        statusText.text = if (on) {
-            "الحماية شغالة ✅"
-        } else {
-            "الحماية مقفولة ❌ — اضغط الزرار ده وفعّل «حارس التطبيقات» من إعدادات إمكانية الوصول"
-        }
-        statusText.setTextColor(if (on) colorAccent else colorWarn)
-
-        // سامسونج بيقفل التطبيقات في الخلفية، فلازم البطارية تبقى Unrestricted عشان المؤقت يعيش.
-        val unrestricted = batteryUnrestricted()
-        batteryNote.visibility = if (unrestricted) View.GONE else View.VISIBLE
-        batteryButton.visibility = if (unrestricted) View.GONE else View.VISIBLE
-        batteryNote.text = if (unrestricted) {
-            "البطارية: Unrestricted ✅ — المؤقت مش هيتقفل في الخلفية."
-        } else {
-            "البطارية لسه متحسّنة (Optimized) — سامسونج بيقفل التطبيق في الخلفية والمؤقت بيقف، فالتطبيق مش هيطردك في وقته."
-        }
-        batteryNote.setTextColor(if (unrestricted) colorAccent else colorWarn)
-
-        // نوافذ الفتح بتتغيّر مع الوقت، فبنعيد رسم القائمة كل مرة نرجع للتطبيق.
-        if (::appsContainer.isInitialized) renderApps(query)
+        updateStatuses()
     }
-
-    // ---------------- الواجهة ----------------
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun buildUi(): ScrollView {
-        val scroll = ScrollView(this)
-        scroll.setBackgroundColor(colorBg)
+    private fun roundedBg(colorHex: String, radiusDp: Int = 12): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(colorHex))
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+    }
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        root.setPadding(dp(20), dp(24), dp(20), dp(32))
-        scroll.addView(root)
+    private fun isAccessibilityEnabled(): Boolean {
+        if (GatekeeperService.instance != null) return true
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        return enabled.contains(packageName)
+    }
 
-        val header = TextView(this)
-        header.text = "حارس التطبيقات"
-        header.setTextColor(colorText)
-        header.textSize = 26f
-        header.setTypeface(null, Typeface.BOLD)
-        root.addView(header)
+    private fun isBatteryUnrestricted(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
 
-        val sub = TextView(this)
-        sub.text = "التطبيقات اللي تعلّم عليها مقفولة من الأول: كل مرة تفتحها تطلعلك شاشة الحارس، " +
-            "ولو وافق على سببك بيديك دقايق تكمّل بيها، وأول ما الدقايق تخلص بيتقفل تاني."
-        sub.setTextColor(colorMuted)
-        sub.textSize = 14f
-        sub.setPadding(0, dp(6), 0, dp(6))
-        root.addView(sub)
+    private fun updateStatuses() {
+        val active = isAccessibilityEnabled()
+        serviceStatus.text = if (active) {
+            "🟢 خدمة الحارس شغالة"
+        } else {
+            "🔴 خدمة الحارس متوقفة — اضغط تحت لتفعيلها"
+        }
+        serviceStatus.setTextColor(
+            Color.parseColor(if (active) "#4ADE80" else "#F87171")
+        )
 
-        val version = TextView(this)
-        version.text = "نسخة 1.4"
-        version.setTextColor(colorMuted)
-        version.textSize = 11f
-        version.setPadding(0, 0, 0, dp(12))
-        root.addView(version)
+        val unrestricted = isBatteryUnrestricted()
+        batteryStatus.text = if (unrestricted) {
+            "🟢 البطارية: غير مقيد (ممتاز لطرد التطبيق)"
+        } else {
+            "🟡 البطارية مقيدة — اضغط تحت عشان المؤقت ميقفش"
+        }
+        batteryStatus.setTextColor(
+            Color.parseColor(if (unrestricted) "#4ADE80" else "#FBBF24")
+        )
+        batteryBtn.visibility = if (unrestricted) View.GONE else View.VISIBLE
+    }
 
-        // ---- status card ----
-        val statusCard = LinearLayout(this)
-        statusCard.orientation = LinearLayout.VERTICAL
-        statusCard.setBackgroundColor(colorCard)
-        statusCard.setPadding(dp(16), dp(16), dp(16), dp(16))
+    private fun loadLaunchableApps(): List<Pair<String, String>> {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val list = packageManager.queryIntentActivities(intent, 0)
+            .map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+            .filter { it.second != packageName }
+            .distinctBy { it.second }
+        return list.sortedWith(
+            compareByDescending<Pair<String, String>> { selectedPackages.contains(it.second) }
+                .thenBy { it.first.lowercase() }
+        )
+    }
 
-        statusText = TextView(this)
-        statusText.setTextColor(colorWarn)
-        statusText.textSize = 14f
-        statusCard.addView(statusText)
+    private fun buildUi() {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0F1117"))
+        }
 
-        val openSettings = Button(this)
-        openSettings.text = "افتح إعدادات إمكانية الوصول"
-        openSettings.setTextColor(Color.parseColor("#0B0F14"))
-        openSettings.backgroundTintList = ColorStateList.valueOf(colorAccent)
-        openSettings.setOnClickListener {
-            try {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(28), dp(18), dp(36))
+        }
+
+        val header = TextView(this).apply {
+            text = "🛡️ إعدادات حارس التطبيقات"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(14))
+        }
+
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#1A1D27", 16)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+
+        serviceStatus = TextView(this).apply {
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
+        }
+
+        val openAccBtn = Button(this).apply {
+            text = "فتح إعدادات إمكانية الوصول (Accessibility)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg("#2563EB", 10)
+            setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            } catch (e: Exception) {
-                Toast.makeText(this, "مش قادر أفتح الإعدادات", Toast.LENGTH_SHORT).show()
             }
         }
-        val openParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        openParams.topMargin = dp(12)
-        statusCard.addView(openSettings, openParams)
 
-        batteryNote = TextView(this)
-        batteryNote.setTextColor(colorWarn)
-        batteryNote.textSize = 12f
-        batteryNote.setPadding(0, dp(12), 0, 0)
-        statusCard.addView(batteryNote)
-
-        batteryButton = Button(this)
-        batteryButton.text = "افتح إعدادات البطارية وخليها Unrestricted"
-        batteryButton.setTextColor(Color.parseColor("#0B0F14"))
-        batteryButton.backgroundTintList = ColorStateList.valueOf(colorAccent)
-        batteryButton.setOnClickListener { openBatterySettings() }
-        val batteryParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        batteryParams.topMargin = dp(8)
-        statusCard.addView(batteryButton, batteryParams)
-
-        val cardParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        cardParams.topMargin = dp(16)
-        root.addView(statusCard, cardParams)
-
-        // ---- api card ----
-        val apiCard = LinearLayout(this)
-        apiCard.orientation = LinearLayout.VERTICAL
-        apiCard.setBackgroundColor(colorCard)
-        apiCard.setPadding(dp(16), dp(16), dp(16), dp(16))
-
-        val apiLabel = TextView(this)
-        apiLabel.text = "مفتاح Gemini API"
-        apiLabel.setTextColor(colorText)
-        apiLabel.textSize = 15f
-        apiLabel.setTypeface(null, Typeface.BOLD)
-        apiCard.addView(apiLabel)
-
-        val apiHint = TextView(this)
-        apiHint.text = "من aistudio.google.com/apikey — بيتحفظ على جهازك بس، ومش موجود في كود التطبيق."
-        apiHint.setTextColor(colorMuted)
-        apiHint.textSize = 12f
-        apiHint.setPadding(0, dp(4), 0, dp(8))
-        apiCard.addView(apiHint)
-
-        apiInput = EditText(this)
-        apiInput.hint = "AIza..."
-        apiInput.setText(Prefs.apiKey(this))
-        apiInput.setTextColor(colorText)
-        apiInput.setHintTextColor(colorMuted)
-        apiInput.textSize = 14f
-        apiInput.inputType = InputType.TYPE_CLASS_TEXT
-        apiInput.backgroundTintList = ColorStateList.valueOf(colorAccent)
-        apiCard.addView(apiInput)
-
-        val saveKey = Button(this)
-        saveKey.text = "احفظ المفتاح"
-        saveKey.setTextColor(Color.parseColor("#0B0F14"))
-        saveKey.backgroundTintList = ColorStateList.valueOf(colorAccent)
-        saveKey.setOnClickListener {
-            val key = apiInput.text.toString().trim()
-            Prefs.setApiKey(this, key)
-            Toast.makeText(
-                this,
-                if (key.isEmpty()) "اتمسح المفتاح — هشتغل بقواعد محلية" else "اتحفظ المفتاح",
-                Toast.LENGTH_SHORT
-            ).show()
+        batteryStatus = TextView(this).apply {
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(14), 0, dp(8))
         }
-        val saveParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        saveParams.topMargin = dp(10)
-        apiCard.addView(saveKey, saveParams)
 
-        root.addView(apiCard, cardParams)
+        batteryBtn = Button(this).apply {
+            text = "إلغاء توفير البطارية (مهم)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg("#D97706", 10)
+            setOnClickListener {
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(i)
+            }
+        }
 
-        // ---- apps ----
-        appsTitle = TextView(this)
-        appsTitle.text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
-        appsTitle.setTextColor(colorText)
-        appsTitle.textSize = 16f
-        appsTitle.setTypeface(null, Typeface.BOLD)
-        appsTitle.setPadding(0, dp(20), 0, dp(8))
-        root.addView(appsTitle)
+        statusCard.addView(serviceStatus)
+        statusCard.addView(openAccBtn)
+        statusCard.addView(batteryStatus)
+        statusCard.addView(batteryBtn)
 
-        val searchInput = EditText(this)
-        searchInput.hint = "دوّر على تطبيق..."
-        searchInput.setHintTextColor(colorMuted)
-        searchInput.setTextColor(colorText)
-        searchInput.textSize = 14f
-        searchInput.backgroundTintList = ColorStateList.valueOf(colorAccent)
+        val apiCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#1A1D27", 16)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+
+        val apiTitle = TextView(this).apply {
+            text = "مفتاح Gemini API"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+
+        apiInput = EditText(this).apply {
+            hint = "الصق مفتاح API هنا..."
+            setText(Prefs.getApiKey(this@MainActivity))
+            setHintTextColor(Color.parseColor("#6E7686"))
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            isSingleLine = true
+            background = roundedBg("#252936", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+        val saveApiBtn = Button(this).apply {
+            text = "حفظ المفتاح"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg("#16A34A", 10)
+            setOnClickListener {
+                Prefs.setApiKey(this@MainActivity, apiInput.text.toString())
+                Toast.makeText(this@MainActivity, "تم حفظ المفتاح", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val smallMargin = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
+
+        apiCard.addView(apiTitle)
+        apiCard.addView(apiInput)
+        apiCard.addView(saveApiBtn, smallMargin)
+
+        val appsTitle = TextView(this).apply {
+            text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(18), 0, dp(8))
+        }
+
+        searchInput = EditText(this).apply {
+            hint = "ابحث عن تطبيق..."
+            setHintTextColor(Color.parseColor("#6E7686"))
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            isSingleLine = true
+            background = roundedBg("#1A1D27", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+        appsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#1A1D27", 16)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+
+        fun renderApps(query: String) {
+            appsContainer.removeAllViews()
+            val q = query.trim().lowercase()
+            val filtered = if (q.isEmpty()) allApps else allApps.filter {
+                it.first.lowercase().contains(q) || it.second.lowercase().contains(q)
+            }
+            for ((label, pkg) in filtered) {
+                val cb = CheckBox(this).apply {
+                    text = "$label\n$pkg"
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    isChecked = selectedPackages.contains(pkg)
+                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selectedPackages.add(pkg) else selectedPackages.remove(pkg)
+                        Prefs.setBlockedPackages(this@MainActivity, selectedPackages)
+                        appsTitle.text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
+                    }
+                }
+                appsContainer.addView(cb)
+            }
+        }
+
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -278,208 +268,22 @@ class MainActivity : Activity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+
+        renderApps("")
+
+        val cardParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) }
+
+        root.addView(header)
+        root.addView(statusCard)
+        root.addView(apiCard, cardParams)
+        root.addView(appsTitle)
         root.addView(searchInput)
-
-        val hint = TextView(this)
-        hint.text = "كل تطبيق متعلم عليه مقفول من الأول. لو فيه نافذة فتح شغالة بتظهر جنبه بالدقايق الباقية."
-        hint.setTextColor(colorMuted)
-        hint.textSize = 12f
-        hint.setPadding(0, dp(8), 0, dp(4))
-        root.addView(hint)
-
-        appsContainer = LinearLayout(this)
-        appsContainer.orientation = LinearLayout.VERTICAL
         root.addView(appsContainer, cardParams)
 
-        return scroll
-    }
-
-    private fun renderApps(text: String) {
-        query = text
-        appsContainer.removeAllViews()
-        val q = query.trim().lowercase()
-        val shown = if (q.isEmpty()) {
-            allApps
-        } else {
-            allApps.filter { matches(it, q) }
-        }
-
-        if (shown.isEmpty()) {
-            val empty = TextView(this)
-            empty.text = "مفيش تطبيقات بالاسم ده."
-            empty.setTextColor(colorMuted)
-            empty.textSize = 14f
-            appsContainer.addView(empty)
-            return
-        }
-
-        for (app in shown) {
-            val pkg = app.first
-            val label = app.second
-
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(0, dp(2), 0, dp(2))
-
-            val cb = CheckBox(this)
-            cb.text = label
-            cb.setTextColor(colorText)
-            cb.textSize = 15f
-            cb.isChecked = selectedPackages.contains(pkg)
-            cb.buttonTintList = ColorStateList.valueOf(colorAccent)
-            cb.setOnCheckedChangeListener { _, checked ->
-                if (checked) selectedPackages.add(pkg) else selectedPackages.remove(pkg)
-                Prefs.setBlockedPackages(this, selectedPackages)
-                appsTitle.text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
-                // بنأجّل الرسم لما القايمة تخلص من اللمسة نفسها.
-                cb.post { renderApps(query) }
-            }
-            row.addView(
-                cb,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            )
-
-            val state = TextView(this)
-            state.textSize = 12f
-            state.gravity = Gravity.CENTER_VERTICAL
-            val unlocked = Prefs.unlockRemainingMillis(this, pkg)
-            when {
-                unlocked > 0L -> {
-                    state.text = "مفتوح " + minutesLeft(unlocked) + " د"
-                    state.setTextColor(colorAccent)
-                }
-                selectedPackages.contains(pkg) -> {
-                    state.text = "مقفول"
-                    state.setTextColor(colorMuted)
-                }
-                else -> {
-                    state.text = ""
-                }
-            }
-            row.addView(state)
-
-            appsContainer.addView(row)
-        }
-    }
-
-    private fun minutesLeft(millis: Long): Int = ((millis + 59_000L) / 60_000L).toInt().coerceAtLeast(1)
-
-    /** البحث بالاسم أو بالباكدج أو بالاسم العربي (يوتيوب ← youtube). */
-    private fun matches(app: Pair<String, String>, q: String): Boolean {
-        val pkg = app.first.lowercase()
-        val label = app.second.lowercase()
-        if (label.contains(q) || pkg.contains(q)) return true
-        for ((arabic, english) in searchAliases) {
-            if (!pkg.contains(english)) continue
-            if (arabic.contains(q) || q.contains(arabic)) return true
-        }
-        return false
-    }
-
-    // ---------------- بيانات النظام ----------------
-
-    /**
-     * قائمة التطبيقات: كل حاجة ليها أيقونة في اللانشر (بما فيها تطبيقات النظام
-     * المثبتة زي يوتيوب) + أي تطبيق مثبت عنده intent فتح + أي تطبيق متعلم عليه قبل كده.
-     */
-    private fun loadApps(): List<Pair<String, String>> {
-        val pm = packageManager
-        val found = LinkedHashMap<String, String>()
-
-        // ١) كل أنشطة اللانشر للمستخدم الحالي — LauncherApps بتشوف تطبيقات النظام كمان.
-        try {
-            val launcherApps = getSystemService(LauncherApps::class.java)
-            if (launcherApps != null) {
-                for (activity in launcherApps.getActivityList(null, Process.myUserHandle())) {
-                    val pkg = activity.applicationInfo.packageName
-                    if (pkg == packageName) continue
-                    val label = activity.label?.toString()
-                    if (label.isNullOrBlank()) continue
-                    found[pkg] = label
-                }
-            }
-        } catch (e: Exception) {
-            // مش متاح على الجهاز ده — بنكمل بالطريقة التانية.
-        }
-
-        // ٢) كل التطبيقات المثبتة اللي ليها intent فتح (بتغطي تطبيقات النظام المخفية من اللانشر).
-        try {
-            val flags = PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS
-            for (app in pm.getInstalledApplications(flags)) {
-                val pkg = app.packageName
-                if (pkg == packageName) continue
-                if (found.containsKey(pkg)) continue
-                val launchable = try {
-                    pm.getLaunchIntentForPackage(pkg) != null
-                } catch (e: Exception) {
-                    false
-                }
-                if (!launchable) continue
-                val label = try {
-                    pm.getApplicationLabel(app).toString()
-                } catch (e: Exception) {
-                    pkg
-                }
-                if (label.isBlank()) continue
-                found[pkg] = label
-            }
-        } catch (e: Exception) {
-        }
-
-        // ٣) أي تطبيق متعلم عليه لازم يفضل في القائمة، حتى لو مش ظاهر في اللانشر.
-        for (pkg in Prefs.blockedPackages(this)) {
-            if (found.containsKey(pkg)) continue
-            found[pkg] = try {
-                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-            } catch (e: Exception) {
-                pkg
-            }
-        }
-
-        return found.entries
-            .map { it.key to it.value }
-            .sortedBy { it.second.lowercase() }
-    }
-
-    private fun batteryUnrestricted(): Boolean = try {
-        val pm = getSystemService(POWER_SERVICE) as? PowerManager
-        pm?.isIgnoringBatteryOptimizations(packageName) ?: false
-    } catch (e: Exception) {
-        false
-    }
-
-    private fun openBatterySettings() {
-        val targets = listOf(
-            Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:" + packageName)
-            ),
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName)),
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        )
-        for (target in targets) {
-            try {
-                target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(target)
-                return
-            } catch (e: Exception) {
-                // جرّب اللي بعده.
-            }
-        }
-        Toast.makeText(this, "مش قادر أفتح إعدادات البطارية — افتحها من إعدادات الجهاز", Toast.LENGTH_LONG).show()
-    }
-
-    private fun isServiceEnabled(): Boolean {
-        val expected = packageName + "/" + GatekeeperService::class.java.name
-        val enabled = try {
-            Settings.Secure.getString(
-                contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            )
-        } catch (e: Exception) {
-            null
-        } ?: return false
-        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+        scroll.addView(root)
+        setContentView(scroll)
     }
 }

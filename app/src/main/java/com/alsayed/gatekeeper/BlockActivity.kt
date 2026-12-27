@@ -246,6 +246,14 @@ class BlockActivity : Activity() {
 
     private fun tickSession() {
         val left = Prefs.sessionLeftMs(this)
+        if (left <= 0L && !Prefs.isSessionPaused(this)) {
+            Prefs.endSession(this)
+            Prefs.settleSession(this)
+            handler.removeCallbacks(secondTicker)
+            sessionMode = false
+            buildUi()
+            return
+        }
         sessionClock?.text = clock(left)
         val total = Prefs.getSessionMinutes(this) * 60_000L
         val track = sessionTrack

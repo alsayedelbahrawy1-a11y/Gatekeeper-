@@ -239,8 +239,8 @@ class MainActivity : Activity() {
         val stats = Ui.row(this).apply { setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0) }
         val blocksValue = Ui.text(this, "0", 20f, Ui.CREAM, serif = true, gravity = Gravity.CENTER)
         val passesValue = Ui.text(this, "0", 20f, Ui.CREAM, serif = true, gravity = Gravity.CENTER)
-        stats.addView(statCell(getString(R.string.today_blocks, 0), blocksValue), Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f, end = Ui.dp(this, 6)))
-        stats.addView(statCell(getString(R.string.today_passes, 0), passesValue), Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f, start = Ui.dp(this, 6)))
+        stats.addView(statCell(getString(R.string.today_blocks_label), blocksValue), Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f, end = Ui.dp(this, 6)))
+        stats.addView(statCell(getString(R.string.today_passes_label), passesValue), Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f, start = Ui.dp(this, 6)))
         body.addView(stats, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         // نوافذ الفتح الشغالة
@@ -351,7 +351,6 @@ class MainActivity : Activity() {
             }
             blocksValue.text = Prefs.blocksToday(this).toString()
             passesValue.text = Prefs.passesToday(this).toString()
-            blocksValue.contentDescription = getString(R.string.today_blocks, Prefs.blocksToday(this))
         }
         todayTick = refresh
         refresh()

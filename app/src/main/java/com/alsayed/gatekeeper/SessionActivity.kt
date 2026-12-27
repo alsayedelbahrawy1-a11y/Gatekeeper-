@@ -331,7 +331,11 @@ class SessionActivity : Activity() {
         finished = true
         handler.removeCallbacks(ticker)
         Toast.makeText(this, getString(R.string.ses_end_toast, spent), Toast.LENGTH_LONG).show()
-        startActivity(Intent(this, MainActivity::class.java))
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        )
         finish()
     }
 

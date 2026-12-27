@@ -417,7 +417,11 @@ class OnboardingActivity : Activity() {
 
     private fun finishOnboarding() {
         Prefs.setOnboarded(this, true)
-        startActivity(Intent(this, MainActivity::class.java))
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        )
         finish()
     }
 

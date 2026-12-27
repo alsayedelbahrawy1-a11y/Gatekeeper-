@@ -112,6 +112,8 @@
     <string name="today_goal_done">هدف اليوم خلص ✓</string>
     <string name="today_blocks">%1$d محاولة فتح اتقفلت</string>
     <string name="today_passes">%1$d نافذة مسموحة</string>
+    <string name="today_blocks_label">محاولة فتح اتقفلت</string>
+    <string name="today_passes_label">نافذة مسموحة</string>
     <string name="today_quiet">مفيش حاجة اتقفلت النهاردة — يوم هادي.</string>
     <string name="streak_title">%1$d يوم متتالي</string>
     <string name="streak_none">لسه مفيش سلسلة — ابدأ جلسة النهاردة</string>

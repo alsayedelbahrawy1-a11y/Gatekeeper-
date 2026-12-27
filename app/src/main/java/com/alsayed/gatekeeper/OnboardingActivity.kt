@@ -211,6 +211,17 @@ class OnboardingActivity : Activity() {
             Ui.button(this, label, Ui.INK, Ui.CREAM, 999, 16f) { onClick() },
             Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 56))
         )
+
+        // الإذن ممكن يكون مقفول (Allow restricted settings على أندرويد 13+)،
+        // فبنسمح إنه يكمّل ويظبطه بعدين من تاب الإعدادات.
+        if (step in 3..5) {
+            val later = Ui.text(this, getString(R.string.onb_later), 12.5f, Ui.MUTED, medium = true, gravity = Gravity.CENTER).apply {
+                isClickable = true
+                setPadding(Ui.dp(this@OnboardingActivity, 14), Ui.dp(this@OnboardingActivity, 10), Ui.dp(this@OnboardingActivity, 14), Ui.dp(this@OnboardingActivity, 10))
+                setOnClickListener { goTo(step + 1) }
+            }
+            actionHolder.addView(later, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top = Ui.dp(this, 4)))
+        }
     }
 
     // ---------- الخطوات ----------

@@ -93,6 +93,7 @@
     <string name="onb_batt_headline">المؤقت ميقفش في الخلفية.</string>
     <string name="onb_batt_body">لو البطارية قيّدت التطبيق، العدّاد ممكن يتوقف والنافذة تفضل مفتوحة.</string>
     <string name="onb_batt_cta">شيل تقييد البطارية</string>
+    <string name="onb_later">بعدين</string>
     <string name="onb_granted">مفعّل ✓</string>
     <string name="onb_key_headline">مفتاح الحارس.</string>
     <string name="onb_key_body">الحارس بيسأل Gemini. الصق مفتاح API من Google AI Studio — بيتحفظ على جهازك بس.</string>

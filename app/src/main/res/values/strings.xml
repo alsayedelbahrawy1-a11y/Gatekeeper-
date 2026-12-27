@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Save Your Life</string>
+    <string name="app_name">Awareness</string>
     <string name="tagline">استثمر وقتك بذكاء</string>
 
-    <string name="accessibility_desc">Save Your Life بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
-    <string name="accessibility_description">Save Your Life بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
+    <string name="accessibility_desc">Awareness بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
+    <string name="accessibility_description">Awareness بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لحد ما يوافق على سببك، وبيقفله تاني أول ما الدقايق المسموحة تخلص.</string>
 
     <string name="perm_section_title">الأذونات</string>
     <string name="perm_ready">جاهز للعمل 3/3</string>
@@ -49,7 +49,7 @@
     <string name="apps_count">التطبيقات المقيدة (%1$d)</string>
     <string name="apps_empty">مفيش تطبيق بالاسم ده</string>
 
-    <string name="block_badge">Save Your Life</string>
+    <string name="block_badge">Awareness</string>
     <string name="block_title">وقتك خلص في %1$s</string>
     <string name="block_subtitle">عايز تفتحه ليه بالظبط؟</string>
     <string name="block_hint">اكتب السبب بوضوح...</string>

@@ -1,4 +1,4 @@
-name: Build Save Your Life APK
+name: Build Awareness APK
 
 on:
   push:
@@ -30,30 +30,54 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Show APK contents
+      - name: Verify the built APK
         run: |
-          ls -l app/build/outputs/apk/debug/
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | head -25
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          echo "--- badging"
+          "$AAPT2" dump badging "$APK" | head -5
+          BADGING=$("$AAPT2" dump badging "$APK")
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='11' versionName='2.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
+          echo "--- icon resources"
+          RES=$("$AAPT2" dump resources "$APK")
+          echo "$RES" | grep -q "mipmap/ic_launcher" || { echo "FAIL: no mipmap/ic_launcher"; exit 1; }
+          echo "$RES" | grep -q "mipmap/ic_launcher_round" || { echo "FAIL: no mipmap/ic_launcher_round"; exit 1; }
+          echo "$RES" | grep -q "drawable/ic_launcher_background" || { echo "FAIL: no ic_launcher_background"; exit 1; }
+          echo "$RES" | grep -q "drawable/ic_launcher_foreground" || { echo "FAIL: no ic_launcher_foreground"; exit 1; }
+          echo "--- classes"
+          rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
+          unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui Icons; do
+            if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
+              echo "ok: $c"
+            else
+              echo "FAIL: $c missing from the dex"; exit 1
+            fi
+          done
+          echo "--- signature"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | head -4
+          echo "all APK checks passed"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Save-Your-Life-APK
+          name: Awareness-APK
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.0
-          name: Save Your Life 1.9.0
+          tag_name: v2.0.0
+          name: Awareness 2.0.0
           body: |
-            نسخة 1.9 — التصميم الجديد اللي طلع من AI Studio:
-            - **لغة شكل واحدة في كل الشاشات:** خلفية داكنة، خط سيريف للعناوين والأرقام، كريمي للأزرار الأساسية، ساج للحالة المسموحة، وأحمر للخطأ. نفس الشكل في الإعداد الأول وشاشة النهاردة والجلسة والاستئذان.
-            - **الإعداد الأول في 8 خطوات:** اسمك، إيه اللي جابك هنا (لحد 3)، حسبة وقت الشاشة على سلايدر بتحسب الأيام اللي بتضيعها في السنة، وبعدها الأذونات التلاتة (كل واحدة تقدر تعديها وترجع تكمّلها من الإعدادات)، وبعدها مفتاح Gemini، وآخر خطوة ملخص إعدادك.
-            - **شاشة النهاردة:** عدّاد دايرة كبير بيتعبّى، وقت محمي النهاردة، سطر الهدف اليومي، كارت تحذير لو الأذونات ناقصة، زرار الجلسة، كارت «النوافذ المفتوحة» بعداد لكل تطبيق وزرار قفل فوري، شريط السلسلة، وخانتين أرقام (محاولات مقفولة / نوافذ مسموحة) واقتباس.
-            - **شاشة الجلسة:** عدّاد ضخم، شريط تقدم رفيع، «فاضل · بتخلص 10:00 ص»، شريط صغير بأيقونات التطبيقات المقفولة، وتوقف/كمل وإنهاء بدري. لو مفيش جلسة، نفس الشاشة بتختار المدة (25 / 50 / 90 أو مخصص من 1 لـ 600).
-            - **Check In بشكل PASS / HOLD:** محادثة مع الحارس فوق، وتذكرة كريمي تحت: PASS بدقايق مسموحة وطرف تذكرة بيتسحب (أو يتدوس) فيفتح التطبيق، أو HOLD بعدّاد 5 دقايق و«مش دلوقتي». المحادثة كلها بتتبعت للحارس قبل ما يرد.
-            - **شاشة قفل الجلسة:** لو حاولت تفتح تطبيق مقيد وسط جلسة تركيز، بتظهر شاشة «SESSION LOCK» بعداد الجلسة وزرار رجوع للرئيسية — مفيش استئذان في وسط الجلسة.
-            - **تاب التطبيقات والإعدادات:** بحث، تبديل فوري لكل تطبيق، وكل إذن في الإعدادات بزرار «تفعيل» بيفتح إعدادات النظام، مع مفتاح Gemini مقنّع وتغييره، والنسخة.
-            - **اللي متغيّرش:** الحجب من أول فتحة، نافذة الفتح بتاعة الحارس، SYSTEM_ALERT_WINDOW، الهوم ثم 300ms، مسح النوافذ كل ثانية، والخمس موديلات بنفس مستويات التفكير من غير أي قواعد محلية — Prefs وGeminiClient والخدمة والمانيفست زي ما هما بالحرف. نفس اسم التطبيق «Save Your Life» ونفس الأيقونة ونفس الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 1.8.
+            نسخة 2.0 — الاسم بقى Awareness، والتصميم الجديد كامل، ومعاه تحدي الشيل:
+            - **الاسم:** التطبيق بقى **Awareness** في اللانشر وفي كل شاشاته (الهيدر، الإعداد الأول، شاشة الحجب). الباكدج زي ما هو `com.alsayed.gatekeeper` ونفس مفتاح التوقيع، فبتتنزّل فوق 1.9 من غير ما تمسح التطبيق.
+            - **الشاشات الجديدة:** مخرجات AI Studio الأخيرة بالحرف على كل الشاشات — الإعداد الأول، النهاردة، الجلسة، التطبيقات والإعدادات، وشاشة الحجب. لغة شكل واحدة: خلفية داكنة، سيريف للعناوين والأرقام، كريمي للأزرار الأساسية، ساج للحالة المسموحة، أحمر للخطأ.
+            - **أيقونة تكيفية جديدة:** خلفية متدرجة وفورجراوند جديد، والـmipmap-anydpi-v26 بيربط الاتنين (ic_launcher وic_launcher_round).
+            - **تحدي الشيل:** شيل أي تطبيق من القايمة المقيدة بقى محتاج كود عشوائي من 45 لـ 60 حرف (كابيتال وسمول وأرقام ورموز) بيتولّد بـSecureRandom في كل محاولة ومش بيتحفظ في أي مكان. الكود بيتعرض على الشاشة بس ومش بيتحدد ومش بيتنسخ، وخانة الكتابة بترفض اللصق، فلازم يتكتب بالإيد. المطابقة بالحرف هي اللي بتشيل الحجب — أي حاجة تانية والتطبيق بيفضل مقيد. إضافة تطبيق للقايمة زي ما هي، فورية.
+            - **اللي متغيّرش:** الحجب من أول فتحة، نافذة الفتح بتاعة الحارس، SYSTEM_ALERT_WINDOW، الهوم ثم 300ms، مسح النوافذ كل ثانية، والخمس موديلات بنفس مستويات التفكير. Prefs وGeminiClient والخدمة والمانيفست والـGradle ومفتاح التوقيع زي ما هما بالحرف.
           files: app/build/outputs/apk/debug/app-debug.apk

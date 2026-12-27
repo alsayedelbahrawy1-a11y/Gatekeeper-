@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.Locale
 import kotlin.math.roundToInt
 
 class OnboardingActivity : Activity() {
@@ -27,13 +28,13 @@ class OnboardingActivity : Activity() {
     private var userName = ""
 
     private val goalOptions = listOf(
-        "تقليل وقت الشاشة",
-        "نوم أهدى",
-        "تركيز أعمق",
-        "وقت مع الناس",
-        "تصفح أقل",
-        "هدوء أكتر",
-        "فضول بس"
+        "Reduce screen time",
+        "Better sleep",
+        "Deeper focus",
+        "Time with people",
+        "Less doomscrolling",
+        "A calmer head",
+        "Just curious"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,9 +66,14 @@ class OnboardingActivity : Activity() {
     private fun renderStep() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = AmbientBackgroundDrawable()
-            setPadding(Ui.dp(this@OnboardingActivity, 22), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 22), Ui.dp(this@OnboardingActivity, 22))
+            setPadding(
+                Ui.dp(this@OnboardingActivity, 22),
+                Ui.dp(this@OnboardingActivity, 20),
+                Ui.dp(this@OnboardingActivity, 22),
+                Ui.dp(this@OnboardingActivity, 24)
+            )
         }
 
         val progress = (step + 1).toFloat() / totalSteps.toFloat()
@@ -76,15 +82,11 @@ class OnboardingActivity : Activity() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 3))
         )
 
-        val brand = Ui.brandRow(this, "Save Your Life", 18).apply {
-            setPadding(0, Ui.dp(this@OnboardingActivity, 22), 0, Ui.dp(this@OnboardingActivity, 14))
-        }
-        val brandWrap = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.START
-            addView(brand)
-        }
-        outer.addView(brandWrap)
+        outer.addView(
+            Ui.brandRow(this, "Awareness", 18).apply {
+                setPadding(0, Ui.dp(this@OnboardingActivity, 20), 0, Ui.dp(this@OnboardingActivity, 16))
+            }
+        )
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -93,12 +95,12 @@ class OnboardingActivity : Activity() {
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
 
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(0, Ui.dp(this@OnboardingActivity, 12), 0, 0)
         }
 
@@ -114,22 +116,19 @@ class OnboardingActivity : Activity() {
         }
 
         scroll.addView(body)
-        outer.addView(
-            scroll,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+        outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         outer.addView(bottomBar)
         setContentView(outer)
     }
 
-    private fun headline(text: String, sizeSp: Float = 27f): TextView {
+    private fun headline(text: String, sizeSp: Float = 29f): TextView {
         return TextView(this).apply {
             this.text = text
             typeface = Ui.SERIF
             textSize = sizeSp
             setTextColor(Ui.TEXT)
-            setLineSpacing(Ui.dpf(this@OnboardingActivity, 4f), 1.08f)
-            setPadding(0, Ui.dp(this@OnboardingActivity, 6), 0, Ui.dp(this@OnboardingActivity, 8))
+            setLineSpacing(Ui.dpf(this@OnboardingActivity, 3f), 1.06f)
+            setPadding(0, Ui.dp(this@OnboardingActivity, 4), 0, Ui.dp(this@OnboardingActivity, 10))
         }
     }
 
@@ -137,17 +136,17 @@ class OnboardingActivity : Activity() {
         return TextView(this).apply {
             this.text = text
             typeface = Ui.SANS
-            textSize = 15f
+            textSize = 14.5f
             setTextColor(color)
-            setLineSpacing(Ui.dpf(this@OnboardingActivity, 4f), 1.1f)
+            setLineSpacing(Ui.dpf(this@OnboardingActivity, 3f), 1.15f)
         }
     }
 
-    private fun privacyNote(text: String = "بياناتك ومفتاحك محفوظين على جهازك فقط — مفيش أي سيرفر."): TextView {
+    private fun privacyNote(text: String = "Your key and data stay on your device. No servers."): TextView {
         return TextView(this).apply {
             this.text = text
             typeface = Ui.SANS
-            textSize = 11.5f
+            textSize = 11f
             setTextColor(Ui.DIM)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@OnboardingActivity, 12), 0, 0)
@@ -155,14 +154,13 @@ class OnboardingActivity : Activity() {
     }
 
     private fun buildNameStep(body: LinearLayout, bottom: LinearLayout) {
-        body.addView(headline("أهلاً بيك في\nSave Your Life!"))
-        body.addView(subText("خلّينا نوسّع مكان للحاجات اللي بتحبها وتستاهل وقتك.\nتحب نناديك بإيه؟"))
+        body.addView(headline("Welcome to\nAwareness."))
+        body.addView(subText("Let\u2019s make more room for the things you love.\nWhat should we call you?"))
 
-        val spacer = View(this)
-        body.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
+        body.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val errorTv = TextView(this).apply {
-            text = "اكتب اسمك الأول عشان نبدأ."
+            text = "Please enter your name to continue."
             typeface = Ui.SANS
             textSize = 12.5f
             setTextColor(Ui.RED)
@@ -173,47 +171,33 @@ class OnboardingActivity : Activity() {
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
         val nameInput = EditText(this).apply {
-            hint = "اسمك"
+            hint = "Your name"
             setText(userName)
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
             typeface = Ui.SANS
-            textSize = 15.5f
+            textSize = 15f
             isSingleLine = true
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 28f), Ui.LINE, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@OnboardingActivity, 20), 0, Ui.dp(this@OnboardingActivity, 20), 0)
         }
 
-        val sendBtn = TextView(this).apply {
-            text = "←"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(Ui.INK)
-            background = Ui.roundRect(if (userName.isNotBlank()) Ui.CREAM else Color.parseColor("#474E41"), Ui.dpf(this@OnboardingActivity, 28f))
-            isClickable = true
-            isFocusable = true
-        }
-
-        nameInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val ok = !s.isNullOrBlank()
-                sendBtn.background = Ui.roundRect(if (ok) Ui.CREAM else Color.parseColor("#474E41"), Ui.dpf(this@OnboardingActivity, 28f))
-                errorTv.visibility = View.GONE
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        sendBtn.setOnClickListener {
+        val sendBtn = Ui.circleIconButton(
+            this,
+            IconKind.ARROW_RIGHT,
+            sizeDp = 54,
+            iconDp = 20,
+            bgColor = if (userName.isNotBlank()) Ui.CREAM else Color.parseColor("#474E41"),
+            borderColor = null,
+            tintColor = Ui.INK
+        ) {
             val clean = nameInput.text.toString().trim()
             if (clean.isEmpty()) {
                 errorTv.visibility = View.VISIBLE
-                return@setOnClickListener
+                return@circleIconButton
             }
             userName = clean
             Prefs.setName(this, clean)
@@ -221,11 +205,21 @@ class OnboardingActivity : Activity() {
             renderStep()
         }
 
+        nameInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val ok = !s.isNullOrBlank()
+                sendBtn.background = Ui.roundRect(if (ok) Ui.CREAM else Color.parseColor("#474E41"), Ui.dpf(this@OnboardingActivity, 27f))
+                errorTv.visibility = View.GONE
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
         inputRow.addView(
             nameInput,
-            LinearLayout.LayoutParams(0, Ui.dp(this, 56), 1f).apply { marginEnd = Ui.dp(this@OnboardingActivity, 10) }
+            LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f).apply { marginEnd = Ui.dp(this@OnboardingActivity, 10) }
         )
-        inputRow.addView(sendBtn, LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)))
+        inputRow.addView(sendBtn, LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 54)))
 
         bottom.addView(errorTv)
         bottom.addView(inputRow)
@@ -233,22 +227,22 @@ class OnboardingActivity : Activity() {
     }
 
     private fun buildGoalsStep(body: LinearLayout, bottom: LinearLayout) {
-        val display = userName.ifBlank { "صاحبي" }
-        body.addView(headline("تشرفنا يا $display!"))
-        body.addView(subText("إيه اللي جابك هنا؟"))
+        val display = userName.ifBlank { "friend" }
+        body.addView(headline("Great to meet you,\n$display!"))
+        body.addView(subText("What brings you here?"))
 
         val dividerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(this@OnboardingActivity, 32), 0, Ui.dp(this@OnboardingActivity, 18))
+            setPadding(0, Ui.dp(this@OnboardingActivity, 28), 0, Ui.dp(this@OnboardingActivity, 18))
             addView(View(this@OnboardingActivity).apply {
                 setBackgroundColor(Ui.LINE)
                 layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1), 1f)
             })
             addView(TextView(this@OnboardingActivity).apply {
-                text = "اختار لحد 3"
+                text = "Choose up to 3"
                 typeface = Ui.SANS_MEDIUM
-                textSize = 12f
+                textSize = 11.5f
                 setTextColor(Ui.DIM)
                 setPadding(Ui.dp(this@OnboardingActivity, 12), 0, Ui.dp(this@OnboardingActivity, 12), 0)
             })
@@ -259,14 +253,12 @@ class OnboardingActivity : Activity() {
         }
         body.addView(dividerRow)
 
-        val wrap = WrapLayout(this, Ui.dp(this, 10), Ui.dp(this, 10)).apply {
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
-
+        val wrap = WrapLayout(this, Ui.dp(this, 9), Ui.dp(this, 9))
         val chipViews = mutableListOf<Pair<String, TextView>>()
+
         fun styleChip(tv: TextView, selected: Boolean) {
             tv.background = Ui.roundRect(
-                if (selected) Color.parseColor("#252D21") else Ui.SURFACE,
+                if (selected) Color.parseColor("#232C20") else Ui.SURFACE,
                 Ui.dpf(this, 24f),
                 if (selected) Ui.SAGE else Ui.LINE,
                 Ui.dp(this, 1).coerceAtLeast(1)
@@ -278,13 +270,14 @@ class OnboardingActivity : Activity() {
             val tv = TextView(this).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
-                textSize = 14f
-                setPadding(Ui.dp(this@OnboardingActivity, 18), Ui.dp(this@OnboardingActivity, 12), Ui.dp(this@OnboardingActivity, 18), Ui.dp(this@OnboardingActivity, 12))
+                textSize = 13f
+                setPadding(Ui.dp(this@OnboardingActivity, 17), Ui.dp(this@OnboardingActivity, 10), Ui.dp(this@OnboardingActivity, 17), Ui.dp(this@OnboardingActivity, 10))
                 isClickable = true
                 isFocusable = true
             }
             styleChip(tv, selectedGoals.contains(label))
             tv.setOnClickListener {
+                IconAnim.tapBounce(tv)
                 if (selectedGoals.contains(label)) {
                     selectedGoals.remove(label)
                 } else if (selectedGoals.size < 3) {
@@ -297,34 +290,32 @@ class OnboardingActivity : Activity() {
         }
         body.addView(wrap)
 
-        bottom.addView(Ui.creamButton(this, "كمّل") {
+        bottom.addView(Ui.creamButton(this, "Continue") {
             Prefs.setGoals(this, selectedGoals)
             step = 2
             renderStep()
         })
-        bottom.addView(privacyNote())
     }
 
     private fun buildTimeAuditStep(body: LinearLayout, bottom: LinearLayout) {
-        body.addView(headline("ده وقت بيتجمع بسرعة."))
-        body.addView(subText("تقريباً بتقضي قد إيه على موبايلك كل يوم؟"))
+        body.addView(headline("That time adds up."))
+        body.addView(subText("About how much time do you spend on your phone each day?"))
 
         val bigHours = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 46f
+            textSize = 44f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
-            textDirection = View.TEXT_DIRECTION_LTR
-            setPadding(0, Ui.dp(this@OnboardingActivity, 26), 0, Ui.dp(this@OnboardingActivity, 2))
+            setPadding(0, Ui.dp(this@OnboardingActivity, 20), 0, Ui.dp(this@OnboardingActivity, 2))
         }
 
         val perDay = TextView(this).apply {
-            text = "يومياً"
+            text = "a day"
             typeface = Ui.SANS
-            textSize = 13.5f
+            textSize = 12.5f
             setTextColor(Ui.MUTED)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 12))
+            setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 10))
         }
 
         val impactCard = LinearLayout(this).apply {
@@ -339,20 +330,20 @@ class OnboardingActivity : Activity() {
             textSize = 40f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
-            textDirection = View.TEXT_DIRECTION_LTR
         }
 
         val impactCaption = TextView(this).apply {
+            text = "full days every year"
             typeface = Ui.SANS_MEDIUM
-            textSize = 14f
+            textSize = 13.5f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 2))
+            setPadding(0, Ui.dp(this@OnboardingActivity, 2), 0, Ui.dp(this@OnboardingActivity, 2))
         }
 
         val impactSub = TextView(this).apply {
             typeface = Ui.SANS
-            textSize = 12.5f
+            textSize = 12f
             setTextColor(Ui.MUTED)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 14))
@@ -366,24 +357,23 @@ class OnboardingActivity : Activity() {
             setPadding(0, Ui.dp(this@OnboardingActivity, 10), 0, Ui.dp(this@OnboardingActivity, 8))
         }
         val legendLeft = TextView(this).apply {
-            text = "■ مربع = يوم"
+            text = "1 tile = 1 day"
             typeface = Ui.SANS
-            textSize = 11f
+            textSize = 10.5f
             setTextColor(Ui.DIM)
         }
         val legendRight = TextView(this).apply {
             typeface = Ui.SANS
-            textSize = 11f
+            textSize = 10.5f
             setTextColor(Ui.DIM)
-            gravity = Gravity.END
         }
         legendRow.addView(legendLeft, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         legendRow.addView(legendRight)
 
         val amberNote = TextView(this).apply {
-            text = "Save Your Life يقدر يرجّعلك جزء كبير من الوقت ده."
+            text = "Awareness helps you get some of that time back."
             typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
+            textSize = 12f
             setTextColor(Ui.AMBER)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@OnboardingActivity, 4), 0, 0)
@@ -392,14 +382,13 @@ class OnboardingActivity : Activity() {
         fun updateAudit(hrs: Float) {
             val h = hrs.toInt()
             val m = ((hrs - h) * 60f).roundToInt()
-            bigHours.text = String.format(java.util.Locale.US, "%dh %02dm", h, m)
+            bigHours.text = String.format(Locale.US, "%dh %02dm", h, m)
             val totalHoursYear = (hrs * 365f).roundToInt()
             val fullDays = (totalHoursYear / 24f).roundToInt()
             val pct = ((fullDays / 365f) * 100f).roundToInt()
             impactNum.text = fullDays.toString()
-            impactCaption.text = "يوم كامل كل سنة"
-            impactSub.text = "يعني حوالي $totalHoursYear ساعة سنوياً"
-            legendRight.text = "حوالي $pct% من السنة"
+            impactSub.text = "That\u2019s ${String.format(Locale.US, "%,d", totalHoursYear)} hours."
+            legendRight.text = "About $pct% of the year"
             grid.setLitDays(fullDays)
         }
 
@@ -424,20 +413,20 @@ class OnboardingActivity : Activity() {
         body.addView(
             impactCard,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@OnboardingActivity, 14)
+                topMargin = Ui.dp(this@OnboardingActivity, 12)
             }
         )
 
-        bottom.addView(Ui.creamButton(this, "ابدأ توفير وقتك") {
+        bottom.addView(Ui.creamButton(this, "Start saving time") {
             step = 3
             renderStep()
         })
-        bottom.addView(privacyNote())
     }
 
     private fun buildPermissionStep(
         body: LinearLayout,
         bottom: LinearLayout,
+        iconKind: IconKind,
         granted: Boolean,
         title: String,
         description: String,
@@ -454,31 +443,31 @@ class OnboardingActivity : Activity() {
             setPadding(Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20))
         }
 
-        val badge = TextView(this).apply {
-            text = if (granted) "مفعّل ✓" else "مطلوب تفعيل"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
-            setTextColor(if (granted) Ui.GREEN else Ui.AMBER)
-            background = Ui.roundRect(
-                if (granted) Color.parseColor("#1B2819") else Color.parseColor("#2A2417"),
-                Ui.dpf(this@OnboardingActivity, 16f)
-            )
-            setPadding(Ui.dp(this@OnboardingActivity, 12), Ui.dp(this@OnboardingActivity, 6), Ui.dp(this@OnboardingActivity, 12), Ui.dp(this@OnboardingActivity, 6))
-        }
-        val badgeWrap = LinearLayout(this).apply {
+        val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(badge)
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                Ui.iconChip(
+                    this@OnboardingActivity,
+                    iconKind,
+                    tint = if (granted) Ui.GREEN else Ui.AMBER,
+                    bg = if (granted) Color.parseColor("#182317") else Color.parseColor("#231E14"),
+                    border = if (granted) Color.parseColor("#2B3E28") else Color.parseColor("#3E331F")
+                )
+            )
+            addView(View(this@OnboardingActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(Ui.statusBadge(this@OnboardingActivity, if (granted) "Granted" else "Action needed", granted))
         }
-        card.addView(badgeWrap)
+        card.addView(topRow)
 
         if (extraHint != null) {
             card.addView(TextView(this).apply {
                 text = extraHint
                 typeface = Ui.SANS
-                textSize = 13f
+                textSize = 12.5f
                 setTextColor(Ui.AMBER)
                 setLineSpacing(Ui.dpf(this@OnboardingActivity, 3f), 1.15f)
-                setPadding(0, Ui.dp(this@OnboardingActivity, 14), 0, 0)
+                setPadding(0, Ui.dp(this@OnboardingActivity, 16), 0, 0)
             })
         }
 
@@ -490,7 +479,7 @@ class OnboardingActivity : Activity() {
         )
 
         if (granted) {
-            bottom.addView(Ui.creamButton(this, "كمّل") {
+            bottom.addView(Ui.creamButton(this, "Continue") {
                 step++
                 renderStep()
             })
@@ -503,7 +492,7 @@ class OnboardingActivity : Activity() {
             })
         }
 
-        bottom.addView(Ui.ghostButton(this, "بعدين") {
+        bottom.addView(Ui.ghostButton(this, "Later") {
             step++
             renderStep()
         })
@@ -513,11 +502,12 @@ class OnboardingActivity : Activity() {
         buildPermissionStep(
             body,
             bottom,
+            iconKind = IconKind.SHIELD,
             granted = Ui.isAccessibilityEnabled(this),
-            title = "إذن خدمة المراقبة",
-            description = "ده اللي بيخلي Save Your Life يحس أول ما تفتح تطبيق مقيد، ويطردك في نفس الثانية لما وقتك يخلص.",
-            extraHint = "لو التطبيق متثبت من بره Play Store وظهرلك الإذن مقفول: افتح إعدادات التطبيق ← التلات نقط فوق ← Allow restricted settings، وبعدين ارجع فعّله.",
-            actionLabel = "فتح إعدادات المراقبة",
+            title = "Accessibility Service",
+            description = "Lets Awareness detect blocked apps the instant they open and close them at 00:00.",
+            extraHint = "Installed outside Play Store? Open App Info \u2192 More \u2192 Allow restricted settings, then return here to enable it.",
+            actionLabel = "Open Accessibility Settings",
             onOpenSetting = {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
@@ -528,17 +518,19 @@ class OnboardingActivity : Activity() {
         buildPermissionStep(
             body,
             bottom,
+            iconKind = IconKind.LAYERS,
             granted = Ui.canDrawOverlays(this),
-            title = "إذن الظهور فوق التطبيقات",
-            description = "ضروري عشان شاشة الاستئذان من الحارس تفتح فوراً فوق الشاشة وما تتحجبش بنظام Android الحديث.",
+            title = "Display over other apps",
+            description = "Required so the Gatekeeper Check In appears immediately above blocked apps on modern Android.",
             extraHint = null,
-            actionLabel = "تفعيل الظهور فوق التطبيقات",
+            actionLabel = "Allow Display Over Apps",
             onOpenSetting = {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
                 )
-                startActivity(intent)
             }
         )
     }
@@ -547,17 +539,19 @@ class OnboardingActivity : Activity() {
         buildPermissionStep(
             body,
             bottom,
+            iconKind = IconKind.BATTERY,
             granted = Ui.isBatteryUnrestricted(this),
-            title = "البطارية غير مقيدة",
-            description = "عشان النظام ما يجمّدش مؤقت الحارس في الخلفية — واستهلاك التطبيق الفعلي أقل من 1% في اليوم.",
+            title = "Unrestricted Battery",
+            description = "Stops the system from pausing your timers in the background. Actual daily use stays under 1%.",
             extraHint = null,
-            actionLabel = "إلغاء قيود البطارية",
+            actionLabel = "Set Battery Unrestricted",
             onOpenSetting = {
-                val intent = Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")
+                startActivity(
+                    Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName")
+                    )
                 )
-                startActivity(intent)
             }
         )
     }
@@ -565,35 +559,36 @@ class OnboardingActivity : Activity() {
     private fun buildApiKeyStep(body: LinearLayout, bottom: LinearLayout) {
         val markWrap = FrameLayout(this).apply {
             setPadding(0, Ui.dp(this@OnboardingActivity, 10), 0, Ui.dp(this@OnboardingActivity, 14))
-            addView(BrandMarkView(this@OnboardingActivity), FrameLayout.LayoutParams(Ui.dp(this@OnboardingActivity, 68), Ui.dp(this@OnboardingActivity, 68), Gravity.CENTER))
+            addView(
+                HourglassMarkView(this@OnboardingActivity),
+                FrameLayout.LayoutParams(Ui.dp(this@OnboardingActivity, 70), Ui.dp(this@OnboardingActivity, 70), Gravity.CENTER)
+            )
         }
         body.addView(markWrap)
-        body.addView(Ui.capsLabel(this, "MEET YOUR GATEKEEPER", Ui.MUTED).apply { gravity = Gravity.CENTER })
-        body.addView(headline("فعّل الحارس", 30f).apply { gravity = Gravity.CENTER })
-        body.addView(subText("الصق مفتاح Gemini API عشان الحارس يقيّم أسبابك ويحدد الدقايق المناسبة.").apply {
+        body.addView(Ui.capsLabel(this, "Meet Your Gatekeeper", Ui.MUTED).apply { gravity = Gravity.CENTER })
+        body.addView(headline("Activate Gemini", 32f).apply { gravity = Gravity.CENTER })
+        body.addView(subText("Paste your Gemini API key. Your Gatekeeper listens and replies in strict Egyptian Arabic.").apply {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 20))
         })
 
         val existing = Prefs.getApiKey(this)
         val input = EditText(this).apply {
-            hint = "الصق مفتاح Gemini API هنا..."
+            hint = "Paste Gemini API key..."
             setText(existing)
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
             typeface = Ui.SANS
             textSize = 13.5f
-            textDirection = View.TEXT_DIRECTION_LTR
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 16f), Ui.LINE, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 14), Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 14))
         }
-        body.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)))
+        body.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)))
 
         val errTv = TextView(this).apply {
-            text = "المفتاح قصير جداً — لازم يكون 10 حروف على الأقل."
+            text = "Key must be at least 10 characters."
             typeface = Ui.SANS
             textSize = 12.5f
             setTextColor(Ui.RED)
@@ -603,7 +598,7 @@ class OnboardingActivity : Activity() {
         }
         body.addView(errTv)
 
-        bottom.addView(Ui.creamButton(this, "حفظ ومتابعة") {
+        bottom.addView(Ui.creamButton(this, "Save & Continue") {
             val k = input.text.toString().trim()
             if (k.length < 10) {
                 errTv.visibility = View.VISIBLE
@@ -613,12 +608,12 @@ class OnboardingActivity : Activity() {
             step = 7
             renderStep()
         })
-        bottom.addView(privacyNote())
+        bottom.addView(privacyNote("Stored locally only. Never sent anywhere except Gemini."))
     }
 
     private fun buildReadyStep(body: LinearLayout, bottom: LinearLayout) {
-        val display = userName.ifBlank { "صاحبي" }
-        body.addView(headline("بداية ممتازة يا $display!\nده ملخص إعدادك."))
+        val display = userName.ifBlank { "friend" }
+        body.addView(headline("You\u2019ve made a great start!\nHere\u2019s your setup."))
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -626,71 +621,79 @@ class OnboardingActivity : Activity() {
             setPadding(Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20))
         }
 
-        val cardHead = TextView(this).apply {
-            text = "إعدادك الحالي"
+        card.addView(TextView(this).apply {
+            text = "Your setup"
             typeface = Ui.SERIF
             textSize = 21f
             setTextColor(Ui.TEXT)
             setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 12))
-        }
-        card.addView(cardHead)
+        })
 
-        fun summaryItem(title: String, desc: String, accent: Int = Ui.AMBER) {
+        fun summaryRow(icon: IconKind, tint: Int, bg: Int, border: Int, title: String, desc: String) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, Ui.dp(this@OnboardingActivity, 6), 0, Ui.dp(this@OnboardingActivity, 6))
             }
-            val dot = View(this).apply {
-                background = Ui.roundRect(accent, Ui.dpf(this@OnboardingActivity, 6f))
-            }
-            val texts = LinearLayout(this).apply {
+            row.addView(Ui.iconChip(this, icon, sizeDp = 32, iconDp = 15, tint = tint, bg = bg, border = border, radiusDp = 10))
+            row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(Ui.dp(this@OnboardingActivity, 12), 0, Ui.dp(this@OnboardingActivity, 12), 0)
+                setPadding(Ui.dp(this@OnboardingActivity, 12), 0, 0, 0)
                 addView(TextView(this@OnboardingActivity).apply {
                     text = title
                     typeface = Ui.SANS_MEDIUM
-                    textSize = 14.5f
+                    textSize = 14f
                     setTextColor(Ui.TEXT)
                 })
                 addView(TextView(this@OnboardingActivity).apply {
                     text = desc
                     typeface = Ui.SANS
-                    textSize = 12.5f
+                    textSize = 11.5f
                     setTextColor(Ui.MUTED)
                 })
-            }
-            row.addView(dot, LinearLayout.LayoutParams(Ui.dp(this, 10), Ui.dp(this, 10)))
-            row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             card.addView(row)
         }
 
-        val goalsSummary = if (selectedGoals.isEmpty()) "تركيز أعمق ووقت أهدى" else selectedGoals.joinToString(" · ")
+        val goalsSummary = if (selectedGoals.isEmpty()) "Deeper focus" else selectedGoals.joinToString(" \u00B7 ")
         val permsCount = Ui.countPermissionsGranted(this)
         val hasKey = Prefs.getApiKey(this).length >= 10
 
-        summaryItem(display, "$goalsSummary\nوقت يومي تقريبي: ${dailyHours.toInt()} ساعات", Ui.SAGE)
-        card.addView(Ui.divider(this, 8))
-        summaryItem(
-            "الأذونات",
-            if (permsCount == 3) "التلات أذونات مفعّلة بالكامل ✓" else "$permsCount من 3 مفعّل — تقدر تكملهم من الإعدادات",
-            if (permsCount == 3) Ui.GREEN else Ui.AMBER
+        summaryRow(
+            IconKind.SPARK,
+            Ui.SAGE,
+            Ui.SURFACE_2,
+            Ui.LINE,
+            display,
+            "$goalsSummary \u00B7 ${dailyHours.toInt()}h/day"
         )
         card.addView(Ui.divider(this, 8))
-        summaryItem(
-            "الحارس (Gemini)",
-            if (hasKey) "جاهز يقيّم أسبابك ويستقبلك" else "لسه مش متضاف",
-            if (hasKey) Ui.GREEN else Ui.RED
+        summaryRow(
+            IconKind.CHECK,
+            if (permsCount == 3) Ui.GREEN else Ui.AMBER,
+            if (permsCount == 3) Color.parseColor("#182317") else Color.parseColor("#231E14"),
+            if (permsCount == 3) Color.parseColor("#2B3E28") else Color.parseColor("#3E331F"),
+            "Permissions",
+            "$permsCount of 3 active"
+        )
+        card.addView(Ui.divider(this, 8))
+        summaryRow(
+            IconKind.CHAT,
+            if (hasKey) Ui.GREEN else Ui.RED,
+            if (hasKey) Color.parseColor("#182317") else Ui.ERROR_BG,
+            if (hasKey) Color.parseColor("#2B3E28") else Ui.ERROR_LINE,
+            "Gatekeeper",
+            if (hasKey) "Ready \u00B7 Egyptian Arabic replies" else "API key not set"
         )
 
         body.addView(
             card,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@OnboardingActivity, 18)
+                topMargin = Ui.dp(this@OnboardingActivity, 14)
             }
         )
 
-        bottom.addView(Ui.creamButton(this, "يلا نبدأ") {
+        bottom.addView(Ui.creamButton(this, "Looks good") {
             Prefs.setOnboarded(this, true)
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -698,6 +701,5 @@ class OnboardingActivity : Activity() {
             startActivity(intent)
             finish()
         })
-        bottom.addView(privacyNote("تقدر تختار التطبيقات المقيدة من تبويب التطبيقات فوراً."))
     }
 }

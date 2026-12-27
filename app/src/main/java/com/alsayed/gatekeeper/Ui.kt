@@ -26,6 +26,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Calendar
@@ -37,7 +38,9 @@ object Ui {
     val BG = Color.parseColor("#0B0D0A")
     val SURFACE = Color.parseColor("#141713")
     val SURFACE_2 = Color.parseColor("#1B1F19")
+    val SURFACE_3 = Color.parseColor("#22271F")
     val LINE = Color.parseColor("#272C24")
+    val HIGHLIGHT = Color.parseColor("#10F2F1E8")
     val TEXT = Color.parseColor("#F2F1E8")
     val MUTED = Color.parseColor("#9BA194")
     val DIM = Color.parseColor("#6C7268")
@@ -91,44 +94,85 @@ object Ui {
         return roundRect(color, dpf(ctx, radiusDp.toFloat()), border, dp(ctx, 1).coerceAtLeast(1))
     }
 
-    fun creamButton(ctx: Context, label: String, enabled: Boolean = true, onClick: () -> Unit): TextView {
-        return TextView(ctx).apply {
-            text = label
-            typeface = SANS_MEDIUM
-            textSize = 15.5f
+    fun iconChip(
+        ctx: Context,
+        kind: IconKind,
+        sizeDp: Int = 36,
+        iconDp: Int = 17,
+        tint: Int = SAGE,
+        bg: Int = SURFACE_2,
+        border: Int = LINE,
+        radiusDp: Int = 12
+    ): FrameLayout {
+        return FrameLayout(ctx).apply {
+            background = roundRect(bg, dpf(ctx, radiusDp.toFloat()), border, dp(ctx, 1).coerceAtLeast(1))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp))
+            addView(
+                VectorIconView(ctx, kind, tint),
+                FrameLayout.LayoutParams(dp(ctx, iconDp), dp(ctx, iconDp), Gravity.CENTER)
+            )
+        }
+    }
+
+    fun creamButton(
+        ctx: Context,
+        label: String,
+        leadingIcon: IconKind? = null,
+        enabled: Boolean = true,
+        onClick: () -> Unit
+    ): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setTextColor(if (enabled) INK else Color.parseColor("#3B4036"))
             background = roundRect(if (enabled) CREAM else Color.parseColor("#474E41"), dpf(ctx, 28f))
             isClickable = enabled
             isFocusable = enabled
-            minimumHeight = dp(ctx, 56)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(ctx, 56)
-            )
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 54))
+            val fg = if (enabled) INK else Color.parseColor("#3B4036")
+            if (leadingIcon != null) {
+                addView(
+                    VectorIconView(ctx, leadingIcon, fg, filled = false, strokeDp = 2.0f),
+                    LinearLayout.LayoutParams(dp(ctx, 17), dp(ctx, 17)).apply { marginEnd = dp(ctx, 8) }
+                )
+            }
+            addView(TextView(ctx).apply {
+                text = label
+                typeface = SANS_MEDIUM
+                textSize = 15f
+                setTextColor(fg)
+            })
             if (enabled) {
-                setOnClickListener { onClick() }
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    onClick()
+                }
             }
         }
     }
 
-    fun sageButton(ctx: Context, label: String, enabled: Boolean = true, onClick: () -> Unit): TextView {
-        return TextView(ctx).apply {
-            text = label
-            typeface = SANS_MEDIUM
-            textSize = 15.5f
+    fun sageButton(ctx: Context, label: String, leadingIcon: IconKind? = null, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setTextColor(INK)
-            alpha = if (enabled) 1f else 0.45f
-            background = roundRect(if (enabled) SAGE else Color.parseColor("#474E41"), dpf(ctx, 28f))
-            isClickable = enabled
-            isFocusable = enabled
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(ctx, 56)
-            )
-            if (enabled) {
-                setOnClickListener { onClick() }
+            background = roundRect(SAGE, dpf(ctx, 28f))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 54))
+            if (leadingIcon != null) {
+                addView(
+                    VectorIconView(ctx, leadingIcon, INK, filled = false, strokeDp = 2.0f),
+                    LinearLayout.LayoutParams(dp(ctx, 17), dp(ctx, 17)).apply { marginEnd = dp(ctx, 8) }
+                )
+            }
+            addView(TextView(ctx).apply {
+                text = label
+                typeface = SANS_MEDIUM
+                textSize = 15f
+                setTextColor(INK)
+            })
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onClick()
             }
         }
     }
@@ -137,13 +181,16 @@ object Ui {
         return TextView(ctx).apply {
             text = label
             typeface = SANS_MEDIUM
-            textSize = 14f
+            textSize = 13.5f
             gravity = Gravity.CENTER
             setTextColor(textColor)
             setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 12))
             isClickable = true
             isFocusable = true
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onClick()
+            }
         }
     }
 
@@ -153,28 +200,98 @@ object Ui {
         bgColor: Int = SURFACE_2,
         textColor: Int = TEXT,
         borderColor: Int? = LINE,
+        leadingIcon: IconKind? = null,
         onClick: () -> Unit
-    ): TextView {
-        return TextView(ctx).apply {
-            text = label
-            typeface = SANS_MEDIUM
-            textSize = 12.5f
+    ): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setTextColor(textColor)
             background = roundRect(
                 bgColor,
                 dpf(ctx, 20f),
                 borderColor,
                 if (borderColor != null) dp(ctx, 1).coerceAtLeast(1) else 0
             )
-            setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8))
+            setPadding(dp(ctx, 13), dp(ctx, 7), dp(ctx, 13), dp(ctx, 7))
             isClickable = true
             isFocusable = true
-            setOnClickListener { onClick() }
+            if (leadingIcon != null) {
+                addView(
+                    VectorIconView(ctx, leadingIcon, textColor, filled = false, strokeDp = 2.0f),
+                    LinearLayout.LayoutParams(dp(ctx, 13), dp(ctx, 13)).apply { marginEnd = dp(ctx, 5) }
+                )
+            }
+            addView(TextView(ctx).apply {
+                text = label
+                typeface = SANS_MEDIUM
+                textSize = 12f
+                setTextColor(textColor)
+            })
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onClick()
+            }
         }
     }
 
-    fun capsLabel(ctx: Context, label: String, color: Int = DIM, sizeSp: Float = 10.5f): TextView {
+    fun statusBadge(ctx: Context, label: String, ok: Boolean): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = roundRect(
+                if (ok) Color.parseColor("#1B2819") else AMBER,
+                dpf(ctx, 99f),
+                if (ok) Color.parseColor("#2C3F28") else null,
+                if (ok) dp(ctx, 1).coerceAtLeast(1) else 0
+            )
+            setPadding(dp(ctx, 11), dp(ctx, 5), dp(ctx, 11), dp(ctx, 5))
+            if (ok) {
+                addView(
+                    VectorIconView(ctx, IconKind.CHECK, GREEN, strokeDp = 2.4f),
+                    LinearLayout.LayoutParams(dp(ctx, 12), dp(ctx, 12)).apply { marginEnd = dp(ctx, 4) }
+                )
+            }
+            addView(TextView(ctx).apply {
+                text = label
+                typeface = SANS_MEDIUM
+                textSize = 11.5f
+                setTextColor(if (ok) GREEN else INK)
+            })
+        }
+    }
+
+    fun circleIconButton(
+        ctx: Context,
+        kind: IconKind,
+        sizeDp: Int = 38,
+        iconDp: Int = 17,
+        bgColor: Int = SURFACE_2,
+        borderColor: Int? = LINE,
+        tintColor: Int = TEXT,
+        onClick: () -> Unit
+    ): FrameLayout {
+        return FrameLayout(ctx).apply {
+            background = roundRect(
+                bgColor,
+                dpf(ctx, sizeDp / 2f),
+                borderColor,
+                if (borderColor != null) dp(ctx, 1).coerceAtLeast(1) else 0
+            )
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp))
+            addView(
+                VectorIconView(ctx, kind, tintColor, strokeDp = 2.0f),
+                FrameLayout.LayoutParams(dp(ctx, iconDp), dp(ctx, iconDp), Gravity.CENTER)
+            )
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onClick()
+            }
+        }
+    }
+
+    fun capsLabel(ctx: Context, label: String, color: Int = DIM, sizeSp: Float = 10f): TextView {
         return TextView(ctx).apply {
             text = label.uppercase(Locale.US)
             typeface = SANS_MEDIUM
@@ -197,16 +314,15 @@ object Ui {
         }
     }
 
-    fun brandRow(ctx: Context, name: String = "Save Your Life", markSizeDp: Int = 18): LinearLayout {
+    fun brandRow(ctx: Context, name: String = "Awareness", markSizeDp: Int = 18): LinearLayout {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            addView(BrandMarkView(ctx), LinearLayout.LayoutParams(dp(ctx, markSizeDp), dp(ctx, markSizeDp)))
+            addView(HourglassMarkView(ctx), LinearLayout.LayoutParams(dp(ctx, markSizeDp), dp(ctx, markSizeDp)))
             addView(TextView(ctx).apply {
                 text = name
                 typeface = SANS_MEDIUM
-                textSize = 13f
+                textSize = 12.5f
                 setTextColor(MUTED)
                 setPadding(dp(ctx, 8), 0, 0, 0)
             })
@@ -219,6 +335,25 @@ object Ui {
 
     fun toggleSwitch(ctx: Context, checked: Boolean, onToggle: (Boolean) -> Unit): PillToggleView {
         return PillToggleView(ctx, checked, onToggle)
+    }
+
+    fun containsArabic(text: String): Boolean {
+        for (ch in text) {
+            if (ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' || ch in '\u08A0'..'\u08FF') {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun applySmartDirection(tv: TextView, content: String) {
+        if (containsArabic(content)) {
+            tv.textDirection = View.TEXT_DIRECTION_RTL
+            tv.gravity = Gravity.END
+        } else {
+            tv.textDirection = View.TEXT_DIRECTION_LTR
+            tv.gravity = Gravity.START
+        }
     }
 
     fun formatDuration(totalMinutes: Int): String {
@@ -252,21 +387,31 @@ object Ui {
         var hour = cal.get(Calendar.HOUR)
         if (hour == 0) hour = 12
         val minute = cal.get(Calendar.MINUTE)
-        val suffix = if (cal.get(Calendar.AM_PM) == Calendar.AM) "ص" else "م"
+        val suffix = if (cal.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
         return String.format(Locale.US, "%d:%02d %s", hour, minute, suffix)
     }
 
-    fun formatArabicDate(): String {
+    fun formatEnglishDate(): String {
         val cal = Calendar.getInstance()
-        val days = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+        val days = arrayOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
         val months = arrayOf(
-            "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
-            "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
         )
         val d = days[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
         val m = months[cal.get(Calendar.MONTH).coerceIn(0, 11)]
         val n = cal.get(Calendar.DAY_OF_MONTH)
-        return "$d، $n $m"
+        return "$d, $m $n"
+    }
+
+    fun timeGreeting(name: String): String {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val prefix = when {
+            hour < 12 -> "Morning"
+            hour < 18 -> "Afternoon"
+            else -> "Evening"
+        }
+        return "$prefix, $name"
     }
 
     fun safeAppLabel(ctx: Context, pkg: String): String {
@@ -274,7 +419,7 @@ object Ui {
             val info = ctx.packageManager.getApplicationInfo(pkg, 0)
             ctx.packageManager.getApplicationLabel(info).toString()
         } catch (_: Exception) {
-            pkg.ifBlank { "التطبيق" }
+            pkg.ifBlank { "App" }
         }
     }
 
@@ -295,9 +440,7 @@ object Ui {
         return enabled.contains(ctx.packageName)
     }
 
-    fun canDrawOverlays(ctx: Context): Boolean {
-        return Settings.canDrawOverlays(ctx)
-    }
+    fun canDrawOverlays(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
     fun isBatteryUnrestricted(ctx: Context): Boolean {
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -319,9 +462,9 @@ object Ui {
 }
 
 class AmbientBackgroundDrawable(
-    private val topGlowColor: Int = Color.parseColor("#1D281D"),
+    private val topGlowColor: Int = Color.parseColor("#1C271B"),
     private val baseColor: Int = Ui.BG,
-    private val centerYRatio: Float = 0.42f
+    private val centerYRatio: Float = 0.40f
 ) : Drawable() {
 
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = baseColor }
@@ -342,9 +485,13 @@ class AmbientBackgroundDrawable(
             glowPaint.shader = RadialGradient(
                 b.exactCenterX(),
                 b.top + h * centerYRatio,
-                (w.coerceAtLeast(h) * 0.62f),
-                intArrayOf(topGlowColor, Color.argb(60, Color.red(topGlowColor), Color.green(topGlowColor), Color.blue(topGlowColor)), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.55f, 1f),
+                w.coerceAtLeast(h) * 0.62f,
+                intArrayOf(
+                    topGlowColor,
+                    Color.argb(54, Color.red(topGlowColor), Color.green(topGlowColor), Color.blue(topGlowColor)),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.56f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
@@ -397,7 +544,7 @@ class SessionBackdropDrawable : Drawable() {
                 Shader.TileMode.CLAMP
             )
             mistPaint.shader = RadialGradient(
-                w * 0.5f, h * 0.48f, w * 0.85f,
+                w * 0.5f, h * 0.46f, w * 0.85f,
                 intArrayOf(Color.parseColor("#33C6D5B0"), Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
@@ -405,7 +552,7 @@ class SessionBackdropDrawable : Drawable() {
 
             ridge1.reset()
             ridge1.moveTo(0f, h * 0.74f)
-            ridge1.cubicTo(w * 0.25f, h * 0.65f, w * 0.45f, h * 0.76f, w * 0.68f, h * 0.68f)
+            ridge1.cubicTo(w * 0.25f, h * 0.65f, w * 0.46f, h * 0.77f, w * 0.68f, h * 0.68f)
             ridge1.cubicTo(w * 0.82f, h * 0.63f, w * 0.92f, h * 0.69f, w, h * 0.66f)
             ridge1.lineTo(w, h)
             ridge1.lineTo(0f, h)
@@ -421,7 +568,7 @@ class SessionBackdropDrawable : Drawable() {
 
         canvas.drawRect(b, bgPaint)
         canvas.drawRect(b, mistPaint)
-        canvas.drawCircle(w * 0.26f, h * 0.58f, w * 0.14f, sunPaint)
+        canvas.drawCircle(w * 0.26f, h * 0.56f, w * 0.14f, sunPaint)
         canvas.drawPath(ridge1, ridgePaint1)
         canvas.drawPath(ridge2, ridgePaint2)
     }
@@ -498,66 +645,13 @@ class TicketBackgroundDrawable(
     override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
 
-class BrandMarkView(context: Context) : View(context) {
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SAGE }
-    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Ui.SAGE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val oval = RectF()
-    private val barRect = RectF()
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val size = w.coerceAtMost(h)
-        if (size <= 0f) return
-
-        val stroke = (size * 0.085f).coerceAtLeast(2f)
-        val gap = size * 0.075f
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-        val r = size * 0.44f
-
-        fillPaint.shader = LinearGradient(
-            cx - r, cy - r, cx, cy + r,
-            intArrayOf(Ui.SAGE, Ui.GREEN),
-            null,
-            Shader.TileMode.CLAMP
-        )
-
-        oval.set(cx - r, cy - r, cx + r, cy + r)
-
-        canvas.save()
-        canvas.clipRect(0f, 0f, cx - gap, h)
-        canvas.drawArc(oval, 90f, 180f, true, fillPaint)
-        canvas.restore()
-
-        val barHalf = (stroke * 0.55f).coerceAtLeast(1.2f)
-        barRect.set(cx - barHalf, cy - r - stroke * 0.1f, cx + barHalf, cy + r + stroke * 0.1f)
-        canvas.drawRoundRect(barRect, barHalf, barHalf, barPaint)
-
-        arcPaint.strokeWidth = stroke
-        canvas.save()
-        canvas.clipRect(cx + gap * 0.7f, 0f, w, h)
-        val inset = stroke * 0.5f
-        oval.set(cx - r + inset, cy - r + inset, cx + r - inset, cy + r - inset)
-        canvas.drawArc(oval, -90f, 180f, false, arcPaint)
-        canvas.restore()
-    }
-}
-
 class RingMeterView(context: Context) : View(context) {
-    private var targetProgress = 0f
     private var displayProgress = 0f
     private var animator: ValueAnimator? = null
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.parseColor("#2E352B")
+        color = Color.parseColor("#2B3228")
     }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -573,12 +667,10 @@ class RingMeterView(context: Context) : View(context) {
     fun setProgress(progress: Float, animate: Boolean = true) {
         val clamped = progress.coerceIn(0f, 1f)
         if (!animate || abs(clamped - displayProgress) < 0.005f) {
-            targetProgress = clamped
             displayProgress = clamped
             invalidate()
             return
         }
-        targetProgress = clamped
         animator?.cancel()
         animator = ValueAnimator.ofFloat(displayProgress, clamped).apply {
             duration = 650L
@@ -612,16 +704,15 @@ class RingMeterView(context: Context) : View(context) {
 
         oval.set(cx - r, cy - r, cx + r, cy + r)
 
-        linePaint.strokeWidth = Ui.dpf(context, 1.5f)
-        canvas.drawLine(cx, cy - r + arcWidth * 0.6f, cx, cy + r - arcWidth * 0.6f, linePaint)
+        linePaint.strokeWidth = Ui.dpf(context, 1.3f)
+        canvas.drawLine(cx, cy - r + arcWidth * 0.65f, cx, cy + r - arcWidth * 0.65f, linePaint)
 
         trackPaint.strokeWidth = trackWidth
         canvas.drawOval(oval, trackPaint)
 
         if (displayProgress > 0.001f) {
             arcPaint.strokeWidth = arcWidth
-            val sweep = 360f * displayProgress
-            canvas.drawArc(oval, 90f, sweep, false, arcPaint)
+            canvas.drawArc(oval, 90f, 360f * displayProgress, false, arcPaint)
         }
     }
 }
@@ -644,11 +735,7 @@ class StepProgressView(context: Context, progress: Float, private val barHeightD
         rect.set(0f, 0f, w, h)
         canvas.drawRoundRect(rect, r, r, trackPaint)
         if (clamped > 0f) {
-            if (layoutDirection == LAYOUT_DIRECTION_RTL) {
-                rect.set(w * (1f - clamped), 0f, w, h)
-            } else {
-                rect.set(0f, 0f, w * clamped, h)
-            }
+            rect.set(0f, 0f, w * clamped, h)
             canvas.drawRoundRect(rect, r, r, fillPaint)
         }
     }
@@ -677,6 +764,7 @@ class PillToggleView(
         isFocusable = true
         setOnClickListener {
             checked = !checked
+            IconAnim.tapBounce(this)
             animateTo(if (checked) 1f else 0f)
             onToggle(checked)
         }
@@ -685,7 +773,8 @@ class PillToggleView(
     private fun animateTo(target: Float) {
         animator?.cancel()
         animator = ValueAnimator.ofFloat(frac, target).apply {
-            duration = 180L
+            duration = 200L
+            interpolator = DecelerateInterpolator()
             addUpdateListener {
                 frac = it.animatedValue as Float
                 invalidate()
@@ -695,7 +784,7 @@ class PillToggleView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(Ui.dp(context, 48), Ui.dp(context, 28))
+        setMeasuredDimension(Ui.dp(context, 46), Ui.dp(context, 26))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -879,7 +968,7 @@ class DayGridView(context: Context, private var litDays: Int = 76) : View(contex
 class StreakBarView(context: Context, private val filled: Int) : View(context) {
     private val days = 7
     private val onPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SAGE }
-    private val offPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#272C24") }
+    private val offPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#262B23") }
     private val rect = RectF()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -896,8 +985,7 @@ class StreakBarView(context: Context, private val filled: Int) : View(context) {
         val clamped = filled.coerceIn(0, days)
 
         for (i in 0 until days) {
-            val idx = if (layoutDirection == LAYOUT_DIRECTION_RTL) (days - 1 - i) else i
-            val left = idx * (cellW + gap)
+            val left = i * (cellW + gap)
             rect.set(left, 0f, left + cellW, h)
             canvas.drawRoundRect(rect, rad, rad, if (i < clamped) onPaint else offPaint)
         }

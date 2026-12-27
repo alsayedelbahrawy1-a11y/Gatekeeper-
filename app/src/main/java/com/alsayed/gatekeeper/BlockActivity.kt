@@ -25,39 +25,48 @@ import kotlin.math.abs
 class BlockActivity : Activity() {
 
     private var targetPkg = ""
-    private var appLabel = "التطبيق"
+    private var appLabel = "App"
     private var requestToken = 0
     private var isSending = false
-    private var reasonSent = false
-    private var holdRemainingSec = 0
     private var passMinutes = 0
-    private var passShown = false
+    private var passReply: String? = null
+    private var submittedReason: String? = null
+    private var lastError: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var holdTimerTv: TextView? = null
+    private var holdComposerHint: EditText? = null
     private var sessionTimerTv: TextView? = null
     private var sessionSubtitleTv: TextView? = null
-    private var chatScroll: ScrollView? = null
-    private var chatContainer: LinearLayout? = null
-    private var composerInput: EditText? = null
-    private var sendBtn: TextView? = null
-    private var composerBar: LinearLayout? = null
-    private var loadingBubble: View? = null
+
+    private fun uiPrefs() = getSharedPreferences("gatekeeper_ui_prefs", Context.MODE_PRIVATE)
+
+    private fun holdKey(pkg: String): String = "hold_until_$pkg"
+
+    private fun getHoldUntil(pkg: String): Long {
+        return uiPrefs().getLong(holdKey(pkg), 0L)
+    }
+
+    private fun setHoldUntil(pkg: String, untilMs: Long) {
+        uiPrefs().edit().putLong(holdKey(pkg), untilMs).apply()
+    }
+
+    private fun clearHold(pkg: String) {
+        uiPrefs().edit().remove(holdKey(pkg)).apply()
+    }
 
     private val holdTick = object : Runnable {
         override fun run() {
-            if (holdRemainingSec > 0) {
-                holdRemainingSec--
-                holdTimerTv?.text = Ui.formatClockShort(holdRemainingSec * 1000L)
-                if (holdRemainingSec > 0) {
-                    handler.postDelayed(this, 1000L)
-                    return
-                }
+            val leftMs = getHoldUntil(targetPkg) - System.currentTimeMillis()
+            if (leftMs <= 0L) {
+                clearHold(targetPkg)
+                buildScreen()
+                return
             }
-            // العدّاد خلص: امسح الموعد المحفوظ وافتح استئذان جديد بسبب جديد.
-            clearHold(targetPkg)
-            reasonSent = false
-            buildScreen()
+            val clock = Ui.formatClockShort(leftMs)
+            holdTimerTv?.text = clock
+            holdComposerHint?.hint = "Hold active \u00B7 try again in $clock"
+            handler.postDelayed(this, 1000L)
         }
     }
 
@@ -79,7 +88,7 @@ class BlockActivity : Activity() {
                 return
             }
             sessionTimerTv?.text = Ui.formatClock(left)
-            sessionSubtitleTv?.text = if (active) "جلسة تركيز شغالة حالياً" else "الجلسة متوقفة مؤقتاً"
+            sessionSubtitleTv?.text = if (active) "Focus session active" else "Session paused"
             if (active) {
                 handler.postDelayed(this, 1000L)
             }
@@ -111,54 +120,161 @@ class BlockActivity : Activity() {
         goHomeAndFinish()
     }
 
-    // الحجز (HOLD) بيتحفظ لكل تطبيق في ملف SharedPreferences خاص بالواجهة،
-    // عشان لو قفل الشاشة وفتح التطبيق تاني يلاقي نفس العدّاد شغال.
-    private fun holdPrefs() = getSharedPreferences("gatekeeper_ui_holds", Context.MODE_PRIVATE)
-
-    private fun holdUntil(pkg: String): Long =
-        if (pkg.isEmpty()) 0L else holdPrefs().getLong("hold_until_" + pkg, 0L)
-
-    private fun setHoldUntil(pkg: String, until: Long) {
-        if (pkg.isEmpty()) return
-        holdPrefs().edit().putLong("hold_until_" + pkg, until).apply()
-    }
-
-    private fun clearHold(pkg: String) {
-        if (pkg.isEmpty()) return
-        holdPrefs().edit().remove("hold_until_" + pkg).apply()
-    }
-
     private fun resetAndRead(intent: Intent?) {
         requestToken++
         handler.removeCallbacksAndMessages(null)
         isSending = false
-        reasonSent = false
-        holdRemainingSec = 0
         passMinutes = 0
-        passShown = false
+        passReply = null
+        submittedReason = null
+        lastError = null
         targetPkg = intent?.getStringExtra(EXTRA_PACKAGE) ?: ""
         appLabel = Ui.safeAppLabel(this, targetPkg)
-
-        val holdLeftMs = holdUntil(targetPkg) - System.currentTimeMillis()
-        if (holdLeftMs > 0L) {
-            holdRemainingSec = ((holdLeftMs + 999L) / 1000L).toInt()
-        } else {
-            holdRemainingSec = 0
-            if (holdUntil(targetPkg) != 0L) clearHold(targetPkg)
-        }
     }
 
     private fun buildScreen() {
         handler.removeCallbacksAndMessages(null)
         holdTimerTv = null
+        holdComposerHint = null
         sessionTimerTv = null
         sessionSubtitleTv = null
-        composerBar = null
 
         if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)) {
             buildSessionLockScreen()
-        } else {
-            buildCheckInScreen()
+            return
+        }
+
+        val holdLeft = getHoldUntil(targetPkg) - System.currentTimeMillis()
+        if (holdLeft > 0L) {
+            buildHoldScreen(holdLeft)
+            return
+        } else if (getHoldUntil(targetPkg) > 0L) {
+            clearHold(targetPkg)
+        }
+
+        if (passMinutes > 0 && passReply != null) {
+            buildPassScreen(passMinutes, passReply!!)
+            return
+        }
+
+        buildInputScreen()
+    }
+
+    private fun buildTopBar(): FrameLayout {
+        val topBar = FrameLayout(this).apply {
+            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 8))
+        }
+
+        topBar.addView(
+            Ui.circleIconButton(this, IconKind.CLOSE, sizeDp = 38, iconDp = 17) { goHomeAndFinish() },
+            FrameLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38), Gravity.START or Gravity.CENTER_VERTICAL)
+        )
+
+        val pillCenter = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(LinearLayout(this@BlockActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6))
+                addView(
+                    HourglassMarkView(this@BlockActivity),
+                    LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)).apply {
+                        marginEnd = Ui.dp(this@BlockActivity, 7)
+                    }
+                )
+                addView(TextView(this@BlockActivity).apply {
+                    text = "Gatekeeper \u00B7 Check In"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12.5f
+                    setTextColor(Ui.TEXT)
+                })
+            })
+            addView(TextView(this@BlockActivity).apply {
+                text = "$appLabel \u00B7 Daily limit reached"
+                typeface = Ui.SANS
+                textSize = 11f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
+            })
+        }
+        topBar.addView(
+            pillCenter,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        return topBar
+    }
+
+    private fun buildAppMiniHeader(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 12))
+            addView(ImageView(this@BlockActivity).apply {
+                setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 26)).apply {
+                marginEnd = Ui.dp(this@BlockActivity, 9)
+            })
+            addView(Ui.capsLabel(this@BlockActivity, "Awareness", Ui.DIM, 9.5f))
+        }
+    }
+
+    private fun gatekeeperBubble(text: String): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+            setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
+            addView(TextView(this@BlockActivity).apply {
+                this.text = text
+                typeface = Ui.SANS
+                textSize = 14.5f
+                setTextColor(Ui.TEXT)
+                setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.18f)
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11))
+                maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+                Ui.applySmartDirection(this, text)
+            })
+        }
+    }
+
+    private fun userBubble(text: String): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
+            addView(TextView(this@BlockActivity).apply {
+                this.text = text
+                typeface = Ui.SANS_MEDIUM
+                textSize = 14.5f
+                setTextColor(Ui.INK)
+                setLineSpacing(Ui.dpf(this@BlockActivity, 2f), 1.15f)
+                background = Ui.roundRect(Ui.SAGE, Ui.dpf(this@BlockActivity, 18f))
+                setPadding(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11))
+                maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
+                Ui.applySmartDirection(this, text)
+            })
+        }
+    }
+
+    private fun errorBubble(text: String): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+            setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
+            addView(TextView(this@BlockActivity).apply {
+                this.text = text
+                typeface = Ui.SANS
+                textSize = 13f
+                setTextColor(Ui.RED)
+                setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.15f)
+                background = Ui.roundRect(Ui.ERROR_BG, Ui.dpf(this@BlockActivity, 18f), Ui.ERROR_LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11))
+                maxWidth = (resources.displayMetrics.widthPixels * 0.84f).toInt()
+                Ui.applySmartDirection(this, text)
+            })
         }
     }
 
@@ -166,23 +282,22 @@ class BlockActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = SessionBackdropDrawable()
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 32), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 32))
         }
 
-        val icon = ImageView(this).apply {
+        root.addView(ImageView(this).apply {
             setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        root.addView(icon, LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)).apply {
+        }, LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)).apply {
             bottomMargin = Ui.dp(this@BlockActivity, 16)
         })
 
-        root.addView(Ui.capsLabel(this, "SESSION LOCK", Ui.SAGE))
+        root.addView(Ui.capsLabel(this, "Session Lock", Ui.SAGE))
 
         sessionSubtitleTv = TextView(this).apply {
-            text = if (Prefs.isSessionActive(this@BlockActivity)) "جلسة تركيز شغالة حالياً" else "الجلسة متوقفة مؤقتاً"
+            text = if (Prefs.isSessionActive(this@BlockActivity)) "Focus session active" else "Session paused"
             typeface = Ui.SANS_MEDIUM
             textSize = 15f
             setTextColor(Ui.TEXT)
@@ -193,10 +308,9 @@ class BlockActivity : Activity() {
 
         sessionTimerTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 58f
+            textSize = 60f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
-            textDirection = View.TEXT_DIRECTION_LTR
             val left = if (Prefs.isSessionActive(this@BlockActivity)) {
                 Prefs.sessionLeftMs(this@BlockActivity)
             } else {
@@ -207,7 +321,7 @@ class BlockActivity : Activity() {
         root.addView(sessionTimerTv)
 
         root.addView(TextView(this).apply {
-            text = "مفيش استئذان لـ $appLabel في وسط جلسة التركيز."
+            text = "$appLabel cannot be opened during a Focus session."
             typeface = Ui.SANS
             textSize = 13.5f
             setTextColor(Color.parseColor("#C7D0BF"))
@@ -215,7 +329,7 @@ class BlockActivity : Activity() {
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
         })
 
-        root.addView(Ui.creamButton(this, "رجوع للشاشة الرئيسية") {
+        root.addView(Ui.creamButton(this, "Back to Home") {
             goHomeAndFinish()
         })
 
@@ -223,283 +337,145 @@ class BlockActivity : Activity() {
         handler.post(sessionTick)
     }
 
-    private fun buildCheckInScreen() {
+    private fun buildInputScreen() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = AmbientBackgroundDrawable(Color.parseColor("#1D281D"), Ui.BG, 0.25f)
         }
 
-        val topBar = FrameLayout(this).apply {
-            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10))
-        }
-
-        val closeBtn = TextView(this).apply {
-            text = "×"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(Ui.TEXT)
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 20f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
-            isClickable = true
-            setOnClickListener { goHomeAndFinish() }
-        }
-        topBar.addView(closeBtn, FrameLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38), Gravity.START or Gravity.CENTER_VERTICAL))
-
-        val pillCenter = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            addView(LinearLayout(this@BlockActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
-                setPadding(Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 6))
-                addView(BrandMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 15)).apply {
-                    marginEnd = Ui.dp(this@BlockActivity, 6)
-                })
-                addView(TextView(this@BlockActivity).apply {
-                    text = "الحارس · استئذان"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 12.5f
-                    setTextColor(Ui.TEXT)
-                })
-            })
-            addView(TextView(this@BlockActivity).apply {
-                text = "$appLabel · وقتك خلص"
-                typeface = Ui.SANS
-                textSize = 11.5f
-                setTextColor(Ui.MUTED)
-                setPadding(0, Ui.dp(this@BlockActivity, 5), 0, 0)
-            })
-        }
-        topBar.addView(pillCenter, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        outer.addView(topBar)
+        outer.addView(buildTopBar())
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
         }
-        chatScroll = scroll
 
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
         }
-        chatContainer = list
 
-        val appHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 14))
-            addView(ImageView(this@BlockActivity).apply {
-                setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 28)).apply {
-                marginEnd = Ui.dp(this@BlockActivity, 10)
+        list.addView(buildAppMiniHeader())
+        list.addView(gatekeeperBubble("What are you opening $appLabel for?"))
+
+        submittedReason?.let { list.addView(userBubble(it)) }
+        lastError?.let { list.addView(errorBubble(it)) }
+
+        if (isSending) {
+            list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.START
+                setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
+                addView(LinearLayout(this@BlockActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                    setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10))
+                    addView(ProgressBar(this@BlockActivity).apply {
+                        isIndeterminate = true
+                    }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18)).apply {
+                        marginEnd = Ui.dp(this@BlockActivity, 9)
+                    })
+                    addView(TextView(this@BlockActivity).apply {
+                        text = "Reviewing with Gatekeeper..."
+                        typeface = Ui.SANS
+                        textSize = 13.5f
+                        setTextColor(Ui.MUTED)
+                    })
+                })
             })
-            addView(Ui.capsLabel(this@BlockActivity, "SAVE YOUR LIFE", Ui.DIM, 10f))
         }
-        list.addView(appHeader)
-
-        addGatekeeperBubble("إنت عايز تفتح $appLabel ليه بالظبط؟")
 
         scroll.addView(list)
         outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val bar = LinearLayout(this).apply {
+        val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 18))
+            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 20))
         }
 
         val input = EditText(this).apply {
-            hint = "رد على الحارس..."
+            hint = "Write your reason..."
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
             typeface = Ui.SANS
-            textSize = 15f
+            textSize = 14.5f
             maxLines = 3
+            isEnabled = !isSending
+            alpha = if (isSending) 0.45f else 1f
             background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 24f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12))
         }
-        composerInput = input
 
-        val send = TextView(this).apply {
-            text = "↑"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(Ui.INK)
-            background = Ui.roundRect(Color.parseColor("#474E41"), Ui.dpf(this@BlockActivity, 24f))
+        val sendIcon = VectorIconView(this, IconKind.ARROW_UP, Ui.DIM, strokeDp = 2.2f)
+        val sendBtn = FrameLayout(this).apply {
+            background = Ui.roundRect(Color.parseColor("#353B31"), Ui.dpf(this@BlockActivity, 24f))
             isClickable = true
             isFocusable = true
-            setOnClickListener { sendMessage() }
+            isEnabled = !isSending
+            addView(sendIcon, FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 19), Ui.dp(this@BlockActivity, 19), Gravity.CENTER))
+            setOnClickListener {
+                val reason = input.text.toString().trim()
+                if (isSending || reason.isEmpty()) return@setOnClickListener
+                IconAnim.tapBounce(this)
+                submitReason(reason)
+            }
         }
-        sendBtn = send
 
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                refreshSendButtonStyle()
+                val hasText = !isSending && !s.isNullOrBlank()
+                sendBtn.background = Ui.roundRect(if (hasText) Ui.SAGE else Color.parseColor("#353B31"), Ui.dpf(this@BlockActivity, 24f))
+                sendIcon.setState(IconKind.ARROW_UP, if (hasText) Ui.INK else Ui.DIM, false, 2.2f)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        bar.addView(
+        composer.addView(
             input,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = Ui.dp(this@BlockActivity, 10)
             }
         )
-        bar.addView(send, LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)))
-        outer.addView(bar)
-        composerBar = bar
-
-        // لو فيه HOLD لسه شغال للتطبيق ده: نفس العدّاد، ومن غير خانة سبب.
-        if (holdRemainingSec > 0) {
-            addHoldTicket(resume = true)
-        }
+        composer.addView(sendBtn, LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)))
+        outer.addView(composer)
 
         setContentView(outer)
-    }
-
-    private fun refreshSendButtonStyle() {
-        val send = sendBtn ?: return
-        val enabled = !isSending && !reasonSent && holdRemainingSec <= 0 && !passShown && !composerInput?.text.isNullOrBlank()
-        send.background = Ui.roundRect(if (enabled) Ui.SAGE else Color.parseColor("#353B31"), Ui.dpf(this, 24f))
-        send.setTextColor(if (enabled) Ui.INK else Ui.DIM)
-    }
-
-    private fun setComposerEnabled(enabled: Boolean) {
-        composerInput?.isEnabled = enabled
-        composerInput?.alpha = if (enabled) 1f else 0.45f
-        sendBtn?.isEnabled = enabled
-        refreshSendButtonStyle()
-    }
-
-    private fun scrollToBottom() {
-        chatScroll?.post {
-            chatScroll?.fullScroll(View.FOCUS_DOWN)
-        }
-    }
-
-    private fun addUserBubble(text: String) {
-        val container = chatContainer ?: return
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.START
-            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
-        }
-        val bubble = TextView(this).apply {
-            this.text = text
-            typeface = Ui.SANS_MEDIUM
-            textSize = 15f
-            setTextColor(Ui.INK)
-            background = Ui.roundRect(Ui.SAGE, Ui.dpf(this@BlockActivity, 20f))
-            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 11))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
-        }
-        row.addView(bubble)
-        container.addView(row)
-        scrollToBottom()
-    }
-
-    private fun addGatekeeperBubble(text: String) {
-        val container = chatContainer ?: return
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
-        }
-        val bubble = TextView(this).apply {
-            this.text = text
-            typeface = Ui.SANS
-            textSize = 15f
-            setTextColor(Ui.TEXT)
-            setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.15f)
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 20f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 11))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
-        }
-        row.addView(bubble)
-        container.addView(row)
-        scrollToBottom()
-    }
-
-    private fun addErrorBubble(text: String) {
-        val container = chatContainer ?: return
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
-        }
-        val bubble = TextView(this).apply {
-            this.text = text
-            typeface = Ui.SANS
-            textSize = 13.5f
-            setTextColor(Ui.RED)
-            setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.15f)
-            background = Ui.roundRect(Ui.ERROR_BG, Ui.dpf(this@BlockActivity, 18f), Ui.ERROR_LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
-        }
-        row.addView(bubble)
-        container.addView(row)
-        scrollToBottom()
-    }
-
-    private fun showLoadingBubble() {
-        val container = chatContainer ?: return
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 20f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10))
-            addView(ProgressBar(this@BlockActivity).apply {
-                isIndeterminate = true
-            }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18)).apply {
-                marginEnd = Ui.dp(this@BlockActivity, 8)
-            })
-            addView(TextView(this@BlockActivity).apply {
-                text = "الحارس بيراجع كلامك..."
-                typeface = Ui.SANS
-                textSize = 13.5f
-                setTextColor(Ui.MUTED)
-            })
-        }
-        row.addView(box)
-        loadingBubble = row
-        container.addView(row)
-        scrollToBottom()
-    }
-
-    private fun removeLoadingBubble() {
-        loadingBubble?.let { chatContainer?.removeView(it) }
-        loadingBubble = null
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun addPassTicket(minutes: Int) {
-        val container = chatContainer ?: return
-        passShown = true
-        passMinutes = minutes
-        setComposerEnabled(false)
+    private fun buildPassScreen(minutes: Int, reply: String) {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = AmbientBackgroundDrawable(Color.parseColor("#1D281D"), Ui.BG, 0.25f)
+        }
+
+        outer.addView(buildTopBar())
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
+        }
+
+        list.addView(buildAppMiniHeader())
+        list.addView(gatekeeperBubble("What are you opening $appLabel for?"))
+        submittedReason?.let { list.addView(userBubble(it)) }
+        list.addView(gatekeeperBubble(reply))
 
         val ticket = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = TicketBackgroundDrawable(this@BlockActivity, Ui.CREAM, showPerforation = true, splitFraction = 0.72f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(this@BlockActivity, 126)
-            ).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@BlockActivity, 126)).apply {
                 topMargin = Ui.dp(this@BlockActivity, 14)
                 bottomMargin = Ui.dp(this@BlockActivity, 8)
             }
@@ -509,53 +485,53 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(Ui.dp(this@BlockActivity, 22), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16))
-        }
-
-        val topMeta = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(Ui.capsLabel(this@BlockActivity, "PASS", Color.parseColor("#6E6856"), 10.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(LinearLayout(this@BlockActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.capsLabel(this@BlockActivity, "Pass", Color.parseColor("#6E6856"), 10.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@BlockActivity).apply {
+                    text = appLabel
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12f
+                    setTextColor(Color.parseColor("#6E6856"))
+                    Ui.singleLineEllipsize(this)
+                })
+            })
             addView(TextView(this@BlockActivity).apply {
-                text = appLabel
-                typeface = Ui.SANS_MEDIUM
-                textSize = 12f
-                setTextColor(Color.parseColor("#6E6856"))
-                Ui.singleLineEllipsize(this)
+                text = "$minutes min"
+                typeface = Ui.SERIF
+                textSize = 38f
+                setTextColor(Ui.INK)
+                setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
             })
         }
 
-        val minutesTv = TextView(this).apply {
-            text = "$minutes min"
-            typeface = Ui.SERIF
-            textSize = 36f
-            setTextColor(Ui.INK)
-            textDirection = View.TEXT_DIRECTION_LTR
-            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, 0)
+        val pullCircle = FrameLayout(this).apply {
+            background = Ui.roundRect(
+                Color.parseColor("#E3DCC7"),
+                Ui.dpf(this@BlockActivity, 20f),
+                Color.parseColor("#C2BAA4"),
+                Ui.dp(this@BlockActivity, 1).coerceAtLeast(1)
+            )
+            addView(
+                VectorIconView(this@BlockActivity, IconKind.ARROW_RIGHT, Color.parseColor("#5F5A4B"), strokeDp = 2.0f),
+                FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 17), Ui.dp(this@BlockActivity, 17), Gravity.CENTER)
+            )
         }
-
-        mainPart.addView(topMeta)
-        mainPart.addView(minutesTv)
 
         val stubPart = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
-            setOnClickListener { launchUnlockedApp() }
-            addView(Ui.capsLabel(this@BlockActivity, "افتح", Color.parseColor("#5F5A4B"), 11f).apply {
-                letterSpacing = 0.08f
-                gravity = Gravity.CENTER
-            })
-            addView(TextView(this@BlockActivity).apply {
-                text = "→"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 18f
-                gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#5F5A4B"))
-                background = Ui.roundRect(Color.parseColor("#E3DCC7"), Ui.dpf(this@BlockActivity, 20f), Color.parseColor("#C2BAA4"), Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
-            }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 40), Ui.dp(this@BlockActivity, 40)).apply {
+            addView(Ui.capsLabel(this@BlockActivity, "Pull", Color.parseColor("#5F5A4B"), 10f))
+            addView(pullCircle, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 40), Ui.dp(this@BlockActivity, 40)).apply {
                 topMargin = Ui.dp(this@BlockActivity, 8)
             })
+            setOnClickListener {
+                IconAnim.tapBounce(pullCircle)
+                launchUnlockedApp()
+            }
         }
 
         var downX = 0f
@@ -567,6 +543,7 @@ class BlockActivity : Activity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (abs(event.x - downX) > Ui.dp(this, 18)) {
+                        IconAnim.tapBounce(pullCircle)
                         launchUnlockedApp()
                         true
                     } else {
@@ -579,27 +556,44 @@ class BlockActivity : Activity() {
 
         ticket.addView(mainPart, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.72f))
         ticket.addView(stubPart, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.28f))
-        container.addView(ticket)
-        scrollToBottom()
+        list.addView(ticket)
+
+        scroll.addView(list)
+        outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        outer.addView(buildDisabledComposer("Pass granted \u00B7 pull to open"))
+
+        setContentView(outer)
     }
 
-    private fun addHoldTicket(resume: Boolean = false) {
-        val container = chatContainer ?: return
-        if (!resume) {
-            holdRemainingSec = 5 * 60
-            setHoldUntil(targetPkg, System.currentTimeMillis() + holdRemainingSec * 1000L)
+    private fun buildHoldScreen(holdLeftMs: Long) {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = AmbientBackgroundDrawable(Color.parseColor("#1D281D"), Ui.BG, 0.25f)
         }
-        setComposerEnabled(false)
-        composerBar?.visibility = View.GONE
+
+        outer.addView(buildTopBar())
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
+        }
+
+        list.addView(buildAppMiniHeader())
+        list.addView(gatekeeperBubble("What are you opening $appLabel for?"))
+        submittedReason?.let { list.addView(userBubble(it)) }
+        passReply?.let { list.addView(gatekeeperBubble(it)) }
 
         val ticket = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = TicketBackgroundDrawable(this@BlockActivity, Ui.CREAM, showPerforation = false)
             setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 16))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = Ui.dp(this@BlockActivity, 14)
                 bottomMargin = Ui.dp(this@BlockActivity, 8)
             }
@@ -608,57 +602,61 @@ class BlockActivity : Activity() {
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            addView(Ui.capsLabel(this@BlockActivity, "HOLD", Color.parseColor("#B5544A"), 10.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.capsLabel(this@BlockActivity, "Hold", Color.parseColor("#B5544A"), 10.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@BlockActivity).apply {
-                text = "$appLabel 🔒"
+                text = appLabel
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12f
                 setTextColor(Color.parseColor("#6E6856"))
+                setPadding(0, 0, Ui.dp(this@BlockActivity, 6), 0)
             })
+            addView(
+                VectorIconView(this@BlockActivity, IconKind.LOCK, Color.parseColor("#B5544A"), strokeDp = 2.1f),
+                LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14))
+            )
         }
 
         val bigHold = TextView(this).apply {
-            text = "مش دلوقتي"
+            text = "Not right now"
             typeface = Ui.SERIF
-            textSize = 31f
+            textSize = 32f
             setTextColor(Ui.INK)
-            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 12))
+            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 10))
         }
 
         val sep = View(this).apply {
             setBackgroundColor(Color.parseColor("#DDD6C2"))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(this@BlockActivity, 1).coerceAtLeast(1)
-            ).apply { bottomMargin = Ui.dp(this@BlockActivity, 12) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, 12)
+            }
         }
 
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
 
         val timerTv = TextView(this).apply {
-            text = Ui.formatClockShort(holdRemainingSec * 1000L)
+            text = Ui.formatClockShort(holdLeftMs)
             typeface = Ui.SERIF
-            textSize = 26f
+            textSize = 27f
             setTextColor(Ui.INK)
-            textDirection = View.TEXT_DIRECTION_LTR
         }
         holdTimerTv = timerTv
 
         val okBtn = TextView(this).apply {
-            text = "تمام"
+            text = "Done"
             typeface = Ui.SANS_MEDIUM
-            textSize = 14f
+            textSize = 13.5f
             gravity = Gravity.CENTER
             setTextColor(Ui.CREAM)
             background = Ui.roundRect(Ui.INK, Ui.dpf(this@BlockActivity, 20f))
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10))
             isClickable = true
-            setOnClickListener { goHomeAndFinish() }
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                goHomeAndFinish()
+            }
         }
 
         bottomRow.addView(timerTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -668,61 +666,91 @@ class BlockActivity : Activity() {
         ticket.addView(bigHold)
         ticket.addView(sep)
         ticket.addView(bottomRow)
-        container.addView(ticket)
-        scrollToBottom()
+        list.addView(ticket)
 
-        handler.removeCallbacks(holdTick)
+        scroll.addView(list)
+        outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        outer.addView(buildDisabledComposer("Hold active \u00B7 try again in ${Ui.formatClockShort(holdLeftMs)}", trackHold = true))
+
+        setContentView(outer)
         handler.postDelayed(holdTick, 1000L)
     }
 
-    // سبب واحد، إرسال واحد، ورد واحد من الحارس. مفيش محادثة ولا رسالة تانية.
-    private fun sendMessage() {
-        if (isSending || reasonSent || holdRemainingSec > 0 || passShown) return
-        val input = composerInput ?: return
-        val text = input.text.toString().trim()
-        if (text.isEmpty()) return
+    private fun buildDisabledComposer(hintText: String, trackHold: Boolean = false): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 20))
+        }
+        val input = EditText(this).apply {
+            hint = hintText
+            setHintTextColor(Ui.DIM)
+            setTextColor(Ui.TEXT)
+            typeface = Ui.SANS
+            textSize = 13.5f
+            isEnabled = false
+            alpha = 0.45f
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 24f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12))
+        }
+        if (trackHold) {
+            holdComposerHint = input
+        }
+        val send = FrameLayout(this).apply {
+            background = Ui.roundRect(Color.parseColor("#353B31"), Ui.dpf(this@BlockActivity, 24f))
+            addView(
+                VectorIconView(this@BlockActivity, IconKind.ARROW_UP, Ui.DIM, strokeDp = 2.2f),
+                FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 19), Ui.dp(this@BlockActivity, 19), Gravity.CENTER)
+            )
+        }
+        bar.addView(
+            input,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(this@BlockActivity, 10)
+            }
+        )
+        bar.addView(send, LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)))
+        return bar
+    }
 
-        input.setText("")
-        addUserBubble(text)
+    private fun submitReason(reason: String) {
+        isSending = true
+        submittedReason = reason
+        lastError = null
         val apiKey = Prefs.getApiKey(this)
         val token = ++requestToken
-
-        reasonSent = true
-        isSending = true
-        setComposerEnabled(false)
-        showLoadingBubble()
+        buildInputScreen()
 
         Thread {
-            val res = GeminiClient.ask(apiKey, appLabel, text)
+            val res = GeminiClient.ask(apiKey, appLabel, reason)
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != requestToken) return@runOnUiThread
                 isSending = false
-                removeLoadingBubble()
 
                 res.onSuccess { verdict ->
-                    composerBar?.visibility = View.GONE
-                    addGatekeeperBubble(verdict.reply)
-
                     if (verdict.decision == "YES" && verdict.minutes > 0) {
+                        clearHold(targetPkg)
                         Prefs.setExpiry(this, targetPkg, verdict.minutes)
                         Prefs.notePass(this, verdict.minutes)
                         GatekeeperService.instance?.ensureTickerRunning()
-                        addPassTicket(verdict.minutes)
+                        passMinutes = verdict.minutes
+                        passReply = verdict.reply
+                        buildPassScreen(verdict.minutes, verdict.reply)
                     } else {
-                        addHoldTicket()
+                        val until = System.currentTimeMillis() + 5 * 60_000L
+                        setHoldUntil(targetPkg, until)
+                        passReply = verdict.reply
+                        buildHoldScreen(5 * 60_000L)
                     }
                 }.onFailure { err ->
-                    // مفيش رد من الحارس: التطبيق لسه مقفول، وممكن يبعت السبب تاني.
-                    reasonSent = false
-                    addErrorBubble(err.message ?: "حصل خطأ في الاتصال. التطبيق لسه مقفول.")
-                    setComposerEnabled(true)
+                    lastError = err.message ?: "Request failed. App stays locked."
+                    buildInputScreen()
                 }
             }
         }.start()
     }
 
     private fun launchUnlockedApp() {
-        if (!passShown || passMinutes <= 0) return
         val launch = packageManager.getLaunchIntentForPackage(targetPkg)
         if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -738,10 +766,5 @@ class BlockActivity : Activity() {
         }
         startActivity(home)
         finish()
-    }
-
-    companion object {
-        // GatekeeperService بيفتح الشاشة دي بالمفتاح ده — نفس اسم 1.8.
-        const val EXTRA_PACKAGE = "extra_pkg"
     }
 }

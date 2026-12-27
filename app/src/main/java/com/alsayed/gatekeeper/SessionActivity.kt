@@ -9,6 +9,8 @@ import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -26,21 +28,19 @@ class SessionActivity : Activity() {
     private var subtitleTv: TextView? = null
     private var barFill: View? = null
     private var barTotalWidthPx = 0
+    private var breakOverlay: BreakView? = null
 
     private val tick = object : Runnable {
         override fun run() {
             if (!Prefs.isSessionActive(this@SessionActivity) && !Prefs.isSessionPaused(this@SessionActivity)) {
-                renderSetup()
+                if (Prefs.isBreakActive(this@SessionActivity)) showBreakScreen() else renderSetup()
                 return
             }
             val active = Prefs.isSessionActive(this@SessionActivity)
             val leftMs = if (active) Prefs.sessionLeftMs(this@SessionActivity) else Prefs.pausedLeftMs(this@SessionActivity)
 
             if (active && leftMs <= 0L) {
-                Prefs.endSession(this@SessionActivity)
-                Prefs.settleSession(this@SessionActivity)
-                Toast.makeText(this@SessionActivity, "Focus session complete.", Toast.LENGTH_LONG).show()
-                finish()
+                completeSessionAndBreak(alert = true)
                 return
             }
 
@@ -54,28 +54,37 @@ class SessionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ui.applyDarkWindow(this, Color.parseColor("#131C16"))
-        if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)) {
-            renderActive()
-        } else {
-            renderSetup()
+        val endedAt = Prefs.getSessionEnd(this)
+        when {
+            endedAt in 1L until System.currentTimeMillis() -> completeSessionAndBreak(alert = false)
+            Prefs.isBreakActive(this) -> showBreakScreen()
+            Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) -> renderActive()
+            else -> renderSetup()
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (Prefs.isSessionActive(this)) {
-            handler.removeCallbacks(tick)
-            handler.post(tick)
+        handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
+        when {
+            Prefs.isBreakActive(this) -> if (breakOverlay != null) handler.post(breakTick)
+            Prefs.isSessionActive(this) -> handler.post(tick)
+            else -> {}
         }
     }
 
     override fun onPause() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
         super.onPause()
     }
 
     private fun renderSetup() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
+        keepScreenOn(false)
+        breakOverlay = null
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -221,6 +230,8 @@ class SessionActivity : Activity() {
 
     private fun renderActive() {
         barTotalWidthPx = Ui.dp(this, 168)
+        keepScreenOn(true)
+        breakOverlay = null
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -378,6 +389,83 @@ class SessionActivity : Activity() {
         if (active) {
             handler.removeCallbacks(tick)
             handler.post(tick)
+        }
+    }
+
+    // ---------- الاستراحة اللي بعد الجلسة ----------
+
+    private val breakTick = object : Runnable {
+        override fun run() {
+            val view = breakOverlay ?: return
+            val left = Prefs.breakLeftMs(this@SessionActivity)
+            if (left <= 0L) {
+                finishBreak()
+                return
+            }
+            view.setLeft(left)
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    /** الجلسة خلصت لآخرها: تنبيه، تسجيل الجلسة، وبعدها شاشة الاستراحة. */
+    private fun completeSessionAndBreak(alert: Boolean) {
+        handler.removeCallbacks(tick)
+        val plan = Prefs.completeSession(this)
+        if (plan == null) {
+            renderSetup()
+            return
+        }
+        if (alert) {
+            SessionEndAlert.fire(this)
+            val label = if (plan.isLong) "Long break" else "Break"
+            Toast.makeText(this, "Session complete \u00B7 $label ${plan.minutes} min", Toast.LENGTH_LONG).show()
+        }
+        showBreakScreen()
+    }
+
+    /** شاشة الاستراحة بتتحط فوق شاشة الجلسة، والعدّاد بيمشي عليها لوحده. */
+    private fun showBreakScreen() {
+        handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
+        keepScreenOn(false)
+        val host = FrameLayout(this)
+        host.background = SessionBackdropDrawable()
+        val view = BreakView(
+            this,
+            Prefs.breakMinutes(this).coerceAtLeast(1),
+            Prefs.isLongBreak(this)
+        ) { finishBreak() }
+        host.addView(
+            view,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        breakOverlay = view
+        setContentView(host)
+        view.setLeft(Prefs.breakLeftMs(this))
+        handler.post(breakTick)
+    }
+
+    /** تخطي الاستراحة أو خلوصها: الشاشة بتتشال والجلسة بترجع لإعداد جلسة جديدة. */
+    private fun finishBreak() {
+        handler.removeCallbacks(breakTick)
+        Prefs.endBreak(this)
+        breakOverlay?.let { view -> (view.parent as? ViewGroup)?.removeView(view) }
+        breakOverlay = null
+        renderSetup()
+    }
+
+    /** الشاشة بتفضل صاحية طول الجلسة (شغالة أو متوقفة)، وبتترجع عادي وقت الاستراحة. */
+    private fun keepScreenOn(on: Boolean) {
+        try {
+            if (on) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        } catch (_: Throwable) {
         }
     }
 

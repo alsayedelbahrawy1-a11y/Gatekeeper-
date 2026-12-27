@@ -38,6 +38,7 @@ class BlockActivity : Activity() {
     private var holdComposerHint: EditText? = null
     private var sessionTimerTv: TextView? = null
     private var sessionSubtitleTv: TextView? = null
+    private var breakTimerTv: TextView? = null
 
     private fun uiPrefs() = getSharedPreferences("gatekeeper_ui_prefs", Context.MODE_PRIVATE)
 
@@ -80,8 +81,9 @@ class BlockActivity : Activity() {
             }
             val left = if (active) Prefs.sessionLeftMs(this@BlockActivity) else Prefs.pausedLeftMs(this@BlockActivity)
             if (active && left <= 0L) {
-                Prefs.endSession(this@BlockActivity)
-                Prefs.settleSession(this@BlockActivity)
+                if (Prefs.completeSession(this@BlockActivity) != null) {
+                    SessionEndAlert.fire(this@BlockActivity)
+                }
                 buildScreen()
                 return
             }
@@ -136,9 +138,15 @@ class BlockActivity : Activity() {
         holdComposerHint = null
         sessionTimerTv = null
         sessionSubtitleTv = null
+        breakTimerTv = null
 
         if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)) {
             buildSessionLockScreen()
+            return
+        }
+
+        if (Prefs.isBreakActive(this)) {
+            buildBreakLockScreen()
             return
         }
 
@@ -322,6 +330,79 @@ class BlockActivity : Activity() {
         setContentView(root)
         Ui.applyStatusBarInset(root)
         handler.post(sessionTick)
+    }
+
+    private val breakTick = object : Runnable {
+        override fun run() {
+            val left = Prefs.breakLeftMs(this@BlockActivity)
+            if (left <= 0L) {
+                Prefs.endBreak(this@BlockActivity)
+                buildScreen()
+                return
+            }
+            breakTimerTv?.text = Ui.formatClock(left)
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    /** وقت الاستراحة: التطبيقات المقيدة بتفضل مقفولة لحد ما الاستراحة تخلص. */
+    private fun buildBreakLockScreen() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = SessionBackdropDrawable()
+            setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28))
+        }
+
+        root.addView(ImageView(this).apply {
+            setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)).apply {
+            bottomMargin = Ui.dp(this@BlockActivity, 16)
+        })
+
+        val minutes = Prefs.breakMinutes(this).coerceAtLeast(1)
+        root.addView(Ui.capsLabel(this, if (Prefs.isLongBreak(this)) "Long break" else "Break", Ui.SAGE))
+
+        root.addView(TextView(this).apply {
+            text = "$minutes minute break"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 15f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 14))
+        })
+
+        breakTimerTv = TextView(this).apply {
+            typeface = Ui.SERIF
+            textSize = 60f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.CENTER
+            text = Ui.formatClock(Prefs.breakLeftMs(this@BlockActivity))
+        }
+        root.addView(breakTimerTv)
+
+        root.addView(TextView(this).apply {
+            text = "$appLabel stays locked during the break."
+            typeface = Ui.SANS
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#C7D0BF"))
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
+        })
+
+        root.addView(Ui.creamButton(this, "Back to Home") { goHomeAndFinish() })
+        root.addView(Ui.ghostButton(this, "Skip break", Ui.MUTED) {
+            Prefs.endBreak(this@BlockActivity)
+            buildScreen()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@BlockActivity, 6)
+        })
+
+        setContentView(root)
+        Ui.applyStatusBarInset(root)
+        handler.post(breakTick)
     }
 
     private fun buildInputScreen() {

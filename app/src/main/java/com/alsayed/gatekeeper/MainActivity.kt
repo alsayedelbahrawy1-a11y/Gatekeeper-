@@ -95,7 +95,7 @@ class MainActivity : Activity() {
     }
 
     private fun hasAnyLiveTimer(): Boolean {
-        if (Prefs.isSessionActive(this) || currentTab == 3) return true
+        if (Prefs.isSessionActive(this) || Prefs.isBreakActive(this) || currentTab == 3) return true
         val now = System.currentTimeMillis()
         return selectedPackages.any { Prefs.getExpiry(this, it) > now }
     }
@@ -112,13 +112,17 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val sessionActive = Prefs.isSessionActive(this)
         val sessionPaused = Prefs.isSessionPaused(this)
+        val breakActive = Prefs.isBreakActive(this)
         sessionCtaTextRef?.text = when {
+            breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(this))}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(this))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(this))}"
             else -> "Start Focus Session"
         }
 
         var needRefresh = false
+        val breakEnd = Prefs.getBreakEnd(this)
+        if (breakEnd in 1 until now) needRefresh = true
         for ((pkg, tv) in openWindowTimerRefs) {
             val left = Prefs.getExpiry(this, pkg) - now
             if (left <= 0L) {
@@ -452,12 +456,14 @@ class MainActivity : Activity() {
 
         val sessionActive = Prefs.isSessionActive(this)
         val sessionPaused = Prefs.isSessionPaused(this)
+        val breakActive = Prefs.isBreakActive(this)
         val ctaLabel = when {
+            breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(this))}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(this))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(this))}"
             else -> "Start Focus Session"
         }
-        val sessionBtn = if (sessionActive || sessionPaused) {
+        val sessionBtn = if (breakActive || sessionActive || sessionPaused) {
             Ui.sageButton(this, ctaLabel, IconKind.STOPWATCH) {
                 startActivity(Intent(this, SessionActivity::class.java))
             }
@@ -1098,7 +1104,8 @@ class MainActivity : Activity() {
 
     private fun renderFocusTab() {
         val (scroll, body) = newTabScroll()
-        val sessionLive = Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)
+        val breakLive = Prefs.isBreakActive(this)
+        val sessionLive = Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || breakLive
 
         body.addView(TextView(this).apply {
             text = "Focus"
@@ -1257,7 +1264,12 @@ class MainActivity : Activity() {
             bottomMargin = Ui.dp(this@MainActivity, 16)
         })
 
-        body.addView(Ui.creamButton(this, if (sessionLive) "Open Active Session" else "Start Focus Session", IconKind.PLAY) {
+        val focusCta = when {
+            breakLive -> "Open Break"
+            sessionLive -> "Open Active Session"
+            else -> "Start Focus Session"
+        }
+        body.addView(Ui.creamButton(this, focusCta, IconKind.PLAY) {
             if (!sessionLive) {
                 val mins = if (customOpen) {
                     val p = customInput.text.toString().trim().toIntOrNull()

@@ -29,6 +29,15 @@ object Prefs {
     private const val KEY_SESSION_PAUSED_LEFT = "session_paused_left"
     private const val KEY_SESSION_PENDING = "session_pending_minutes"
 
+    /** الاستراحة اللي بعد الجلسة: آخر لحظة فيها، طولها، وهل هي الطويلة. */
+    private const val KEY_BREAK_END = "break_end_at"
+    private const val KEY_BREAK_MINUTES = "break_minutes"
+    private const val KEY_BREAK_LONG = "break_is_long"
+
+    /** عدّاد الجلسات الكاملة في اليوم، عشان استراحة كل ٤ جلسات. */
+    private const val KEY_SESSIONS_DAY = "sessions_day"
+    private const val KEY_SESSIONS_COUNT = "sessions_completed_today"
+
     private const val KEY_ONBOARDED = "onboarding_done"
     private const val KEY_NAME = "user_name"
     private const val KEY_GOALS = "user_goals"
@@ -181,6 +190,9 @@ object Prefs {
             editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
         }
         editor.remove(KEY_SESSION_PAUSED_LEFT)
+        editor.remove(KEY_BREAK_END)
+        editor.remove(KEY_BREAK_MINUTES)
+        editor.remove(KEY_BREAK_LONG)
         editor.putLong(KEY_SESSION_END, end)
         editor.putInt(KEY_SESSION_MINUTES, safe)
         editor.putInt(KEY_SESSION_PENDING, safe)
@@ -225,6 +237,95 @@ object Prefs {
             .remove(KEY_SESSION_MINUTES)
             .remove(KEY_SESSION_PAUSED_LEFT)
             .apply()
+    }
+
+    // ---------- الاستراحة اللي بعد الجلسة ----------
+
+    /** بعد كل كام جلسة كاملة تيجي استراحة طويلة. */
+    const val SESSIONS_PER_LONG_BREAK = 4
+
+    /**
+     * طول الاستراحة العادية: حوالي ٢٠٪ من طول الجلسة، مقرّبة لأقرب ٥ دقايق، وبحد أدنى ٥.
+     * ٢٥ ← ٥، ٥٠ ← ١٠، ٩٠ ← ٢٠، وأي طول مخصص بيتحسب بنفس القاعدة.
+     */
+    fun breakMinutesFor(sessionMinutes: Int): Int {
+        val raw = sessionMinutes.coerceAtLeast(1) * 0.2
+        val rounded = (Math.round(raw / 5.0) * 5).toInt()
+        return rounded.coerceAtLeast(5)
+    }
+
+    /** الاستراحة الطويلة: ٣ أضعاف العادية. */
+    fun longBreakMinutesFor(sessionMinutes: Int): Int = breakMinutesFor(sessionMinutes) * 3
+
+    /** عدد الجلسات الكاملة النهاردة (بيتصفّر أول ما اليوم يتغيّر). */
+    fun completedSessionsToday(c: Context): Int {
+        val s = sp(c)
+        if (s.getString(KEY_SESSIONS_DAY, "") != dayKey()) return 0
+        return s.getInt(KEY_SESSIONS_COUNT, 0)
+    }
+
+    private fun noteCompletedSession(c: Context): Int {
+        val today = dayKey()
+        val s = sp(c)
+        val base = if (s.getString(KEY_SESSIONS_DAY, "") == today) s.getInt(KEY_SESSIONS_COUNT, 0) else 0
+        val next = base + 1
+        s.edit().putString(KEY_SESSIONS_DAY, today).putInt(KEY_SESSIONS_COUNT, next).apply()
+        return next
+    }
+
+    private fun resetCompletedSessions(c: Context) {
+        sp(c).edit().putString(KEY_SESSIONS_DAY, dayKey()).putInt(KEY_SESSIONS_COUNT, 0).apply()
+    }
+
+    /** وقت نهاية الاستراحة بالميلي ثانية (0 لو مفيش استراحة). */
+    fun getBreakEnd(c: Context): Long = sp(c).getLong(KEY_BREAK_END, 0L)
+
+    /** طول الاستراحة الحالية بالدقايق (0 لو مفيش استراحة). */
+    fun breakMinutes(c: Context): Int = sp(c).getInt(KEY_BREAK_MINUTES, 0)
+
+    fun isLongBreak(c: Context): Boolean = sp(c).getBoolean(KEY_BREAK_LONG, false)
+
+    fun isBreakActive(c: Context): Boolean = getBreakEnd(c) > System.currentTimeMillis()
+
+    fun breakLeftMs(c: Context): Long {
+        val left = getBreakEnd(c) - System.currentTimeMillis()
+        return if (left < 0L) 0L else left
+    }
+
+    /** بتبدأ استراحة من دلوقتي. الاستراحة الطويلة بتصفّر عدّاد الجلسات بعدها. */
+    fun startBreak(c: Context, minutes: Int, isLong: Boolean) {
+        val safe = minutes.coerceIn(1, 180)
+        sp(c).edit()
+            .putLong(KEY_BREAK_END, System.currentTimeMillis() + safe * 60_000L)
+            .putInt(KEY_BREAK_MINUTES, safe)
+            .putBoolean(KEY_BREAK_LONG, isLong)
+            .apply()
+        if (isLong) resetCompletedSessions(c)
+    }
+
+    fun endBreak(c: Context) {
+        sp(c).edit()
+            .remove(KEY_BREAK_END)
+            .remove(KEY_BREAK_MINUTES)
+            .remove(KEY_BREAK_LONG)
+            .apply()
+    }
+
+    /**
+     * بتقفل جلسة خلصت لآخرها: بتسجّل دقايقها، بتعدّ جلسة كاملة، وبتبدأ الاستراحة اللي بعدها
+     * (عادية، أو طويلة كل ٤ جلسات). بترجّع null لو مفيش جلسة مسجّلة تتقفل.
+     */
+    fun completeSession(c: Context): BreakPlan? {
+        val length = getSessionMinutes(c)
+        if (length <= 0 && getSessionEnd(c) <= 0L && pausedLeftMs(c) <= 0L) return null
+        val minutes = length.coerceAtLeast(1)
+        endSession(c)
+        settleSession(c)
+        val done = noteCompletedSession(c)
+        val isLong = done % SESSIONS_PER_LONG_BREAK == 0
+        val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
+        startBreak(c, breakLength, isLong)
+        return BreakPlan(breakLength, isLong, minutes, done)
     }
 
     // ---------- أرقام اليوم والسلسلة ----------
@@ -388,4 +489,12 @@ data class DayStats(
     val blocks: Int,
     val passes: Int,
     val passMinutes: Int
+)
+
+/** الاستراحة اللي ابدأت بعد جلسة كاملة. */
+data class BreakPlan(
+    val minutes: Int,
+    val isLong: Boolean,
+    val sessionMinutes: Int,
+    val completedToday: Int
 )

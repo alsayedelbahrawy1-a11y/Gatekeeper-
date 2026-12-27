@@ -776,9 +776,9 @@ object Ui {
     fun timeGreeting(name: String): String {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val prefix = when {
-            hour < 12 -> "Morning"
-            hour < 18 -> "Afternoon"
-            else -> "Evening"
+            hour < 12 -> "Good morning"
+            hour < 18 -> "Good afternoon"
+            else -> "Good evening"
         }
         return "$prefix, $name"
     }

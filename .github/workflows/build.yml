@@ -39,9 +39,11 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='13' versionName='2.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='14' versionName='2.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
+          echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
+          echo "ok: VIBRATE permission is in the manifest"
           echo "--- icon resources"
           RES=$("$AAPT2" dump resources "$APK")
           echo "$RES" | grep -q "mipmap/ic_launcher" || { echo "FAIL: no mipmap/ic_launcher"; exit 1; }
@@ -52,20 +54,25 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday FLAG_KEEP_SCREEN_ON setLeft; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
               echo "FAIL: $m missing from the dex"; exit 1
             fi
           done
+          if strings /tmp/apkdex/classes*.dex | grep -q "Good morning"; then
+            echo "ok: Good morning greeting"
+          else
+            echo "FAIL: Good morning greeting missing from the dex"; exit 1
+          fi
           echo "--- signature"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | head -4
@@ -80,13 +87,15 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0
-          name: Awareness 2.2.0
+          tag_name: v2.3.0
+          name: Awareness 2.3.0
           body: |
-            نسخة 2.2 — تصميم الأرقام الجديد (تاب Stats + حلقة النهاردة + شارت آخر ٧ أيام) فوق نفس الوظايف:
-            - **تاب Stats جديد:** شارت Focus vs Allowed لآخر ٧ أيام، إجماليات الأسبوع، أحسن يوم، ومتوسط اليوم مع تعديل الهدف.
-            - **النهاردة:** حلقة الهدف اليومي بالنسبة المئوية، سطر "focused / allowed"، بطاقة الأسبوع، وبطاقة Check-Ins Today — كلها من `Prefs.last7Days` والعدادات الحقيقية.
-            - **نوافذ الفتح:** شريط العدّاد بقى بنسبة الدقايق اللي اتفتحت بيها فعلًا، مش ١٥ دقيقة ثابتة.
-            - **نص الليل:** نافذة الفتح اللي اتفتحت قبل نص الليل بتتقفل مع بداية اليوم الجديد (`Auto-locks at 00:00`).
-            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD ٥ دقايق لكل تطبيق، نافذة الفتح، جلسة التركيز، الإعداد الأول بالخطوات التمانية، وتحدي الشيل بالكود الطويل. الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.1.
+            نسخة 2.3 — استراحات بعد الجلسة، تنبيه آخر الجلسة، والشاشة بتفضل صاحية:
+            - **الشاشة بتفضل صاحية طول الجلسة:** من أول ما الجلسة تبدأ (شغالة أو متوقفة) لحد ما تخلص، وبترجع تنام عادي وقت الاستراحة.
+            - **تنبيه آخر الجلسة:** رجّة قصيرة بنمط + صوت التنبيه، عشان تعرف إن الوقت خلص حتى لو مش باصص على الموبايل. لو الرجّة مش متاحة، بيستخدم الـhaptic العادي، والتطبيق مش بيقع.
+            - **استراحة بعد كل جلسة كاملة:** شاشة استراحة بعدّاد وحلقة تقدّم والطول مكتوب عليها، وزرار «Skip break».
+            - **قاعدة الاستراحة:** ٢٥ دقيقة جلسة ← ٥ دقايق استراحة، ٥٠ ← ١٠، وأي طول تاني ٢٠٪ مقرّبة لأقرب ٥ دقايق وبحد أدنى ٥ (٩٠ ← ٢٠). وكل ٤ جلسات كاملة ← استراحة طويلة ٣ أضعاف العادية (١٥ / ٣٠ / ٦٠)، والعدّاد بيبدأ من جديد بعدها.
+            - **وقت الاستراحة:** التطبيقات المقيدة بتفضل مقفولة (وقت تركيز برضه)، وشاشة القفل بتقول كده مع عدّاد الاستراحة.
+            - **«Good morning, Sayed»:** سطر الترحيب في شاشة النهاردة بقى فيه كلمة Good.
+            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD ٥ دقايق لكل تطبيق، نافذة الفتح، تحدي الشيل بالكود الطويل، تصميم الأرقام، والباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.2.
           files: app/build/outputs/apk/debug/app-debug.apk

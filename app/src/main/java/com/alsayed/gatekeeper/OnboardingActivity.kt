@@ -16,7 +16,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.util.Locale
 import kotlin.math.roundToInt
 
 class OnboardingActivity : Activity() {
@@ -24,7 +23,7 @@ class OnboardingActivity : Activity() {
     private var step = 0
     private val totalSteps = 8
     private var selectedGoals = mutableListOf<String>()
-    private var dailyHours = 5f
+    private var goalMinutes = 120
     private var userName = ""
 
     private val goalOptions = listOf(
@@ -42,6 +41,7 @@ class OnboardingActivity : Activity() {
         Ui.applyDarkWindow(this)
         userName = Prefs.getName(this)
         selectedGoals = Prefs.getGoals(this).toMutableList()
+        goalMinutes = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
         renderStep()
     }
 
@@ -70,9 +70,9 @@ class OnboardingActivity : Activity() {
             background = AmbientBackgroundDrawable()
             setPadding(
                 Ui.dp(this@OnboardingActivity, 22),
-                Ui.dp(this@OnboardingActivity, 20),
+                Ui.dp(this@OnboardingActivity, 14),
                 Ui.dp(this@OnboardingActivity, 22),
-                Ui.dp(this@OnboardingActivity, 24)
+                Ui.dp(this@OnboardingActivity, 22)
             )
         }
 
@@ -84,7 +84,7 @@ class OnboardingActivity : Activity() {
 
         outer.addView(
             Ui.brandRow(this, "Awareness", 18).apply {
-                setPadding(0, Ui.dp(this@OnboardingActivity, 20), 0, Ui.dp(this@OnboardingActivity, 16))
+                setPadding(0, Ui.dp(this@OnboardingActivity, 18), 0, Ui.dp(this@OnboardingActivity, 14))
             }
         )
 
@@ -107,7 +107,7 @@ class OnboardingActivity : Activity() {
         when (step) {
             0 -> buildNameStep(body, bottomBar)
             1 -> buildGoalsStep(body, bottomBar)
-            2 -> buildTimeAuditStep(body, bottomBar)
+            2 -> buildDailyGoalStep(body, bottomBar)
             3 -> buildAccessibilityStep(body, bottomBar)
             4 -> buildOverlayStep(body, bottomBar)
             5 -> buildBatteryStep(body, bottomBar)
@@ -157,7 +157,6 @@ class OnboardingActivity : Activity() {
     private fun buildNameStep(body: LinearLayout, bottom: LinearLayout) {
         body.addView(headline("Welcome to\nAwareness."))
         body.addView(subText("Let\u2019s make more room for the things you love.\nWhat should we call you?"))
-
         body.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val errorTv = TextView(this).apply {
@@ -182,7 +181,7 @@ class OnboardingActivity : Activity() {
             typeface = Ui.SANS
             textSize = 15f
             isSingleLine = true
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 28f), Ui.LINE, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 28f), Ui.LINE_STRONG, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@OnboardingActivity, 20), 0, Ui.dp(this@OnboardingActivity, 20), 0)
         }
 
@@ -237,7 +236,7 @@ class OnboardingActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, Ui.dp(this@OnboardingActivity, 28), 0, Ui.dp(this@OnboardingActivity, 18))
             addView(View(this@OnboardingActivity).apply {
-                setBackgroundColor(Ui.LINE)
+                setBackgroundColor(Ui.LINE_STRONG)
                 layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1), 1f)
             })
             addView(TextView(this@OnboardingActivity).apply {
@@ -248,7 +247,7 @@ class OnboardingActivity : Activity() {
                 setPadding(Ui.dp(this@OnboardingActivity, 12), 0, Ui.dp(this@OnboardingActivity, 12), 0)
             })
             addView(View(this@OnboardingActivity).apply {
-                setBackgroundColor(Ui.LINE)
+                setBackgroundColor(Ui.LINE_STRONG)
                 layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1), 1f)
             })
         }
@@ -261,7 +260,7 @@ class OnboardingActivity : Activity() {
             tv.background = Ui.roundRect(
                 if (selected) Color.parseColor("#232C20") else Ui.SURFACE,
                 Ui.dpf(this, 24f),
-                if (selected) Ui.SAGE else Ui.LINE,
+                if (selected) Ui.SAGE else Ui.LINE_STRONG,
                 Ui.dp(this, 1).coerceAtLeast(1)
             )
             tv.setTextColor(if (selected) Ui.SAGE else Ui.TEXT)
@@ -298,129 +297,51 @@ class OnboardingActivity : Activity() {
         })
     }
 
-    private fun buildTimeAuditStep(body: LinearLayout, bottom: LinearLayout) {
-        body.addView(headline("That time adds up."))
-        body.addView(subText("About how much time do you spend on your phone each day?"))
+    private fun buildDailyGoalStep(body: LinearLayout, bottom: LinearLayout) {
+        body.addView(headline("Set your daily\nfocus goal."))
+        body.addView(subText("Pick any target that fits your day \u2014 slide, tap \u00B115m, or enter a custom time."))
 
-        val bigHours = TextView(this).apply {
-            typeface = Ui.SERIF
-            textSize = 44f
-            setTextColor(Ui.TEXT)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@OnboardingActivity, 20), 0, Ui.dp(this@OnboardingActivity, 2))
-        }
-
-        val perDay = TextView(this).apply {
-            text = "a day"
-            typeface = Ui.SANS
-            textSize = 12.5f
-            setTextColor(Ui.MUTED)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 10))
-        }
-
-        val impactCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = Ui.cardBg(this@OnboardingActivity, Ui.SURFACE, 20)
-            setPadding(Ui.dp(this@OnboardingActivity, 18), Ui.dp(this@OnboardingActivity, 18), Ui.dp(this@OnboardingActivity, 18), Ui.dp(this@OnboardingActivity, 16))
-        }
-
-        val impactNum = TextView(this).apply {
-            typeface = Ui.SERIF
-            textSize = 40f
-            setTextColor(Ui.TEXT)
-            gravity = Gravity.CENTER
-        }
-
-        val impactCaption = TextView(this).apply {
-            text = "full days every year"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 13.5f
-            setTextColor(Ui.TEXT)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@OnboardingActivity, 2), 0, Ui.dp(this@OnboardingActivity, 2))
-        }
-
-        val impactSub = TextView(this).apply {
-            typeface = Ui.SANS
-            textSize = 12f
-            setTextColor(Ui.MUTED)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 14))
-        }
-
-        val grid = DayGridView(this)
-
-        val legendRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(this@OnboardingActivity, 10), 0, Ui.dp(this@OnboardingActivity, 8))
-        }
-        val legendLeft = TextView(this).apply {
-            text = "1 tile = 1 day"
-            typeface = Ui.SANS
-            textSize = 10.5f
-            setTextColor(Ui.DIM)
-        }
-        val legendRight = TextView(this).apply {
-            typeface = Ui.SANS
-            textSize = 10.5f
-            setTextColor(Ui.DIM)
-        }
-        legendRow.addView(legendLeft, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        legendRow.addView(legendRight)
-
-        val amberNote = TextView(this).apply {
-            text = "Awareness helps you get some of that time back."
+        val impactLine = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 12f
             setTextColor(Ui.AMBER)
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@OnboardingActivity, 4), 0, 0)
+            setPadding(0, Ui.dp(this@OnboardingActivity, 16), 0, Ui.dp(this@OnboardingActivity, 8))
         }
 
-        fun updateAudit(hrs: Float) {
-            val h = hrs.toInt()
-            val m = ((hrs - h) * 60f).roundToInt()
-            bigHours.text = String.format(Locale.US, "%dh %02dm", h, m)
-            val totalHoursYear = (hrs * 365f).roundToInt()
-            val fullDays = (totalHoursYear / 24f).roundToInt()
-            val pct = ((fullDays / 365f) * 100f).roundToInt()
-            impactNum.text = fullDays.toString()
-            impactSub.text = "That\u2019s ${String.format(Locale.US, "%,d", totalHoursYear)} hours."
-            legendRight.text = "About $pct% of the year"
+        val grid = DayGridView(this)
+
+        fun updateImpact(mins: Int) {
+            val fullDays = ((mins * 365f) / 1440f).roundToInt()
+            impactLine.text = "${Ui.formatDuration(mins)}/day adds up to $fullDays full days every year."
             grid.setLitDays(fullDays)
         }
 
-        val ruler = RulerSliderView(this, dailyHours) { hrs ->
-            dailyHours = hrs
-            updateAudit(hrs)
-        }
-
-        updateAudit(dailyHours)
-
-        body.addView(bigHours)
-        body.addView(perDay)
-        body.addView(ruler)
-
-        impactCard.addView(impactNum)
-        impactCard.addView(impactCaption)
-        impactCard.addView(impactSub)
-        impactCard.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        impactCard.addView(legendRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        impactCard.addView(amberNote)
-
         body.addView(
-            impactCard,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@OnboardingActivity, 12)
+            Ui.makeCustomGoalEditor(this, goalMinutes, todayFocusMinutes = null) { updated ->
+                goalMinutes = updated
+                updateImpact(updated)
             }
         )
 
-        bottom.addView(Ui.creamButton(this, "Start saving time") {
-            // الرقم اللي اختاره في الخطوة دي هو الهدف اليومي نفسه.
-            Prefs.setDailyGoalMinutes(this, (dailyHours * 60f).roundToInt())
+        val impactCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@OnboardingActivity, Ui.SURFACE, 20)
+            setPadding(Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 4), Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 16))
+            addView(impactLine)
+            addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        body.addView(
+            impactCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@OnboardingActivity, 16)
+            }
+        )
+
+        updateImpact(goalMinutes)
+
+        bottom.addView(Ui.creamButton(this, "Save goal & continue") {
+            Prefs.setDailyGoalMinutes(this, goalMinutes)
             step = 3
             renderStep()
         })
@@ -442,7 +363,7 @@ class OnboardingActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@OnboardingActivity, Ui.SURFACE, 20, if (granted) Ui.GREEN else Ui.LINE)
+            background = Ui.cardBg(this@OnboardingActivity, Ui.SURFACE, 22, if (granted) Ui.GREEN else Ui.LINE_STRONG)
             setPadding(Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20))
         }
 
@@ -525,7 +446,6 @@ class OnboardingActivity : Activity() {
             granted = Ui.canDrawOverlays(this),
             title = "Display over other apps",
             description = "Required so the Gatekeeper Check In appears immediately above blocked apps on modern Android.",
-            extraHint = null,
             actionLabel = "Allow Display Over Apps",
             onOpenSetting = {
                 startActivity(
@@ -546,7 +466,6 @@ class OnboardingActivity : Activity() {
             granted = Ui.isBatteryUnrestricted(this),
             title = "Unrestricted Battery",
             description = "Stops the system from pausing your timers in the background. Actual daily use stays under 1%.",
-            extraHint = null,
             actionLabel = "Set Battery Unrestricted",
             onOpenSetting = {
                 startActivity(
@@ -575,17 +494,16 @@ class OnboardingActivity : Activity() {
             setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 20))
         })
 
-        val existing = Prefs.getApiKey(this)
         val input = EditText(this).apply {
             hint = "Paste Gemini API key..."
-            setText(existing)
+            setText(Prefs.getApiKey(this@OnboardingActivity))
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
             typeface = Ui.SANS
             textSize = 13.5f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 16f), Ui.LINE, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 16f), Ui.LINE_STRONG, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 14), Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 14))
         }
         body.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)))
@@ -620,7 +538,7 @@ class OnboardingActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@OnboardingActivity, Ui.SURFACE, 20)
+            background = Ui.cardBg(this@OnboardingActivity, Ui.SURFACE, 22)
             setPadding(Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20))
         }
 
@@ -638,7 +556,7 @@ class OnboardingActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, Ui.dp(this@OnboardingActivity, 6), 0, Ui.dp(this@OnboardingActivity, 6))
             }
-            row.addView(Ui.iconChip(this, icon, sizeDp = 32, iconDp = 15, tint = tint, bg = bg, border = border, radiusDp = 10))
+            row.addView(Ui.iconChip(this, icon, sizeDp = 34, iconDp = 15, tint = tint, bg = bg, border = border, radiusDp = 10))
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@OnboardingActivity, 12), 0, 0, 0)
@@ -651,7 +569,7 @@ class OnboardingActivity : Activity() {
                 addView(TextView(this@OnboardingActivity).apply {
                     text = desc
                     typeface = Ui.SANS
-                    textSize = 11.5f
+                    textSize = 12f
                     setTextColor(Ui.MUTED)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -661,15 +579,9 @@ class OnboardingActivity : Activity() {
         val goalsSummary = if (selectedGoals.isEmpty()) "Deeper focus" else selectedGoals.joinToString(" \u00B7 ")
         val permsCount = Ui.countPermissionsGranted(this)
         val hasKey = Prefs.getApiKey(this).length >= 10
+        val savedGoal = Prefs.dailyGoalMinutes(this).let { if (it <= 0) goalMinutes else it }
 
-        summaryRow(
-            IconKind.SPARK,
-            Ui.SAGE,
-            Ui.SURFACE_2,
-            Ui.LINE,
-            display,
-            "$goalsSummary \u00B7 ${dailyHours.toInt()}h/day"
-        )
+        summaryRow(IconKind.SPARK, Ui.SAGE, Ui.SURFACE_2, Ui.LINE, display, "$goalsSummary \u00B7 Goal ${Ui.formatDuration(savedGoal)}/day")
         card.addView(Ui.divider(this, 8))
         summaryRow(
             IconKind.CHECK,
@@ -697,6 +609,7 @@ class OnboardingActivity : Activity() {
         )
 
         bottom.addView(Ui.creamButton(this, "Looks good") {
+            Prefs.setDailyGoalMinutes(this, savedGoal)
             Prefs.setOnboarded(this, true)
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

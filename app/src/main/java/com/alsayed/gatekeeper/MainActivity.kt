@@ -3,6 +3,7 @@ package com.alsayed.gatekeeper
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -20,10 +21,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
 
     private var currentTab = 0
+    private var selectedDayIdx = 6
     private val selectedPackages = mutableSetOf<String>()
     private var allApps: List<Pair<String, String>> = emptyList()
     private var searchQuery = ""
@@ -39,6 +42,7 @@ class MainActivity : Activity() {
 
     private var sessionCtaTextRef: TextView? = null
     private val openWindowTimerRefs = mutableMapOf<String, TextView>()
+    private val openWindowDrainRefs = mutableMapOf<String, View>()
     private var appsCountLabelRef: TextView? = null
     private var appsListContainerRef: LinearLayout? = null
     private var focusEndsRef: TextView? = null
@@ -47,7 +51,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (currentTab == 0) {
                 updateLiveTimers()
-            } else if (currentTab == 2) {
+            } else if (currentTab == 3) {
                 focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
             }
             if (hasAnyLiveTimer()) {
@@ -91,7 +95,7 @@ class MainActivity : Activity() {
     }
 
     private fun hasAnyLiveTimer(): Boolean {
-        if (Prefs.isSessionActive(this) || currentTab == 2) return true
+        if (Prefs.isSessionActive(this) || currentTab == 3) return true
         val now = System.currentTimeMillis()
         return selectedPackages.any { Prefs.getExpiry(this, it) > now }
     }
@@ -121,6 +125,16 @@ class MainActivity : Activity() {
                 needRefresh = true
             } else {
                 tv.text = Ui.formatClock(left)
+                val windowMin = Prefs.grantedMinutes(this, pkg).let { if (it <= 0) 15 else it }
+                openWindowDrainRefs[pkg]?.let { bar ->
+                    val frac = (left.toFloat() / (windowMin * 60_000f)).coerceIn(0.03f, 1f)
+                    val lp = bar.layoutParams as? FrameLayout.LayoutParams
+                    val parentW = (bar.parent as? View)?.width ?: 0
+                    if (lp != null && parentW > 0) {
+                        lp.width = (parentW * frac).roundToInt()
+                        bar.layoutParams = lp
+                    }
+                }
             }
         }
         if (needRefresh) {
@@ -151,30 +165,28 @@ class MainActivity : Activity() {
         contentHost = FrameLayout(this)
         root.addView(
             contentHost,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
         val tabBarWrap = FrameLayout(this).apply {
-            setPadding(Ui.dp(this@MainActivity, 14), 0, Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 14))
+            setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14))
         }
 
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.roundRect(
-                Color.parseColor("#E6131612"),
-                Ui.dpf(this@MainActivity, 33f),
-                Color.parseColor("#18F2F1E8"),
+                Color.parseColor("#EB121511"),
+                Ui.dpf(this@MainActivity, 32f),
+                Color.parseColor("#1AF2F1E8"),
                 Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
             )
-            setPadding(Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 6))
+            setPadding(Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 5))
         }
 
         val defs = listOf(
             "Today" to IconKind.TODAY,
+            "Stats" to IconKind.STATS,
             "Apps" to IconKind.APPS,
             "Focus" to IconKind.FOCUS,
             "Settings" to IconKind.SETTINGS
@@ -199,9 +211,7 @@ class MainActivity : Activity() {
                 addView(labelTv)
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    if (kind == IconKind.SETTINGS) {
-                        IconAnim.spinOnce(iconView)
-                    }
+                    iconView.playTabAnimation()
                     if (currentTab != idx) {
                         currentTab = idx
                         updateTabStyles()
@@ -216,18 +226,10 @@ class MainActivity : Activity() {
         tabContainers = built
         updateTabStyles()
 
-        tabBarWrap.addView(
-            tabBar,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 66))
-        )
-
+        tabBarWrap.addView(tabBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 64)))
         root.addView(
             tabBarWrap,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-            )
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         )
 
         setContentView(root)
@@ -235,19 +237,17 @@ class MainActivity : Activity() {
     }
 
     private fun updateTabStyles() {
-        val kinds = listOf(IconKind.TODAY, IconKind.APPS, IconKind.FOCUS, IconKind.SETTINGS)
+        val kinds = listOf(IconKind.TODAY, IconKind.STATS, IconKind.APPS, IconKind.FOCUS, IconKind.SETTINGS)
         tabContainers.forEachIndexed { idx, view ->
             val active = idx == currentTab
             view.background = if (active) {
                 Ui.roundRect(
                     Color.parseColor("#232A20"),
                     Ui.dpf(this, 26f),
-                    Color.parseColor("#20C6D5B0"),
+                    Color.parseColor("#26C6D5B0"),
                     Ui.dp(this, 1).coerceAtLeast(1)
                 )
-            } else {
-                null
-            }
+            } else null
             val iconView = view.getChildAt(0) as VectorIconView
             val labelTv = view.getChildAt(1) as TextView
             iconView.setState(
@@ -262,15 +262,17 @@ class MainActivity : Activity() {
 
     private fun renderCurrentTab() {
         openWindowTimerRefs.clear()
+        openWindowDrainRefs.clear()
         sessionCtaTextRef = null
         appsCountLabelRef = null
         appsListContainerRef = null
         focusEndsRef = null
         when (currentTab) {
             0 -> renderTodayTab()
-            1 -> renderAppsTab()
-            2 -> renderFocusTab()
-            3 -> renderSettingsTab()
+            1 -> renderStatsTab()
+            2 -> renderAppsTab()
+            3 -> renderFocusTab()
+            4 -> renderSettingsTab()
         }
     }
 
@@ -283,26 +285,40 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(
                 Ui.dp(this@MainActivity, 20),
+                Ui.dp(this@MainActivity, 14),
                 Ui.dp(this@MainActivity, 20),
-                Ui.dp(this@MainActivity, 20),
-                Ui.dp(this@MainActivity, 106)
+                Ui.dp(this@MainActivity, 108)
             )
         }
         scroll.addView(body)
         return scroll to body
     }
 
+    private fun cardLp(bottomDp: Int = 14): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = Ui.dp(this@MainActivity, bottomDp) }
+    }
+
     private fun renderTodayTab() {
         val (scroll, body) = newTabScroll()
+        val week = Prefs.last7Days(this)
+        val todayStats = week.lastOrNull()
+        val focusMin = Prefs.focusMinutesToday(this)
+        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+        val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).roundToInt()
+        val ratio = (focusMin.toFloat() / goalMin.toFloat()).coerceIn(0f, 1f)
+        val todayFocusFromWeek = todayStats?.focusMinutes ?: focusMin
+        val todayPassMinutes = todayStats?.passMinutes ?: 0
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
+            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 6))
         }
-
         val name = Prefs.getName(this).ifBlank { "friend" }
-        val headerTexts = LinearLayout(this).apply {
+        header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@MainActivity).apply {
                 text = Ui.formatEnglishDate()
@@ -317,57 +333,59 @@ class MainActivity : Activity() {
                 setTextColor(Ui.TEXT)
                 setPadding(0, Ui.dp(this@MainActivity, 1), 0, 0)
             })
-        }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        val markChip = FrameLayout(this).apply {
+        header.addView(FrameLayout(this).apply {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 12f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
             addView(
                 HourglassMarkView(this@MainActivity),
                 FrameLayout.LayoutParams(Ui.dp(this@MainActivity, 22), Ui.dp(this@MainActivity, 22), Gravity.CENTER)
             )
-        }
-
-        header.addView(headerTexts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(markChip, LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)))
+        }, LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)))
         body.addView(header)
 
-        val focusMin = Prefs.focusMinutesToday(this)
-        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
-        val ratio = (focusMin.toFloat() / goalMin.toFloat()).coerceIn(0f, 1f)
-        val goalDone = focusMin >= goalMin
-
-        val ringSize = Ui.dp(this, 228)
+        val ringSize = Ui.dp(this, 224)
         val ringFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ringSize, ringSize).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = Ui.dp(this@MainActivity, 4)
-                bottomMargin = Ui.dp(this@MainActivity, 18)
+                topMargin = Ui.dp(this@MainActivity, 8)
+                bottomMargin = Ui.dp(this@MainActivity, 12)
             }
         }
-
         val ring = RingMeterView(this)
         ring.setProgress(ratio, animate = true)
         ringFrame.addView(ring, FrameLayout.LayoutParams(ringSize, ringSize))
 
+        val pctRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            addView(TextView(this@MainActivity).apply {
+                text = pct.toString()
+                typeface = Ui.SERIF
+                textSize = 52f
+                setTextColor(Ui.TEXT)
+                includeFontPadding = false
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "%"
+                typeface = Ui.SERIF
+                textSize = 24f
+                setTextColor(Ui.SAGE)
+                setPadding(Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 6), 0, 0)
+            })
+        }
+
         val centerBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = Ui.roundRect(Color.argb(215, 11, 13, 10), Ui.dpf(this@MainActivity, 28f))
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 10))
+            addView(pctRow)
             addView(TextView(this@MainActivity).apply {
-                text = Ui.formatDuration(focusMin)
-                typeface = Ui.SERIF
-                textSize = 39f
-                setTextColor(Ui.TEXT)
-                gravity = Gravity.CENTER
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = if (goalDone) "Daily goal reached" else "of ${Ui.formatDuration(goalMin)} daily goal"
+                text = if (pct >= 100) "Goal reached" else "${Ui.formatDuration(focusMin)} of ${Ui.formatDuration(goalMin)}"
                 typeface = Ui.SANS_MEDIUM
-                textSize = 11.5f
-                setTextColor(if (goalDone) Ui.GREEN else Ui.MUTED)
+                textSize = 12.5f
+                setTextColor(if (pct >= 100) Ui.GREEN else Ui.MUTED)
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(this@MainActivity, 2), 0, 0)
+                setPadding(0, Ui.dp(this@MainActivity, 6), 0, 0)
             })
         }
         ringFrame.addView(
@@ -375,6 +393,19 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         )
         body.addView(ringFrame)
+
+        val splitRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(Ui.dotLabel(this@MainActivity, Ui.SAGE, "${Ui.formatDuration(todayFocusFromWeek)} focused", Ui.TEXT, 12.5f))
+            addView(TextView(this@MainActivity).apply {
+                text = "\u00B7"
+                setTextColor(Ui.DIM)
+                setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), 0)
+            })
+            addView(Ui.dotLabel(this@MainActivity, Ui.ALLOW, "${Ui.formatDuration(todayPassMinutes)} allowed", Ui.TEXT, 12.5f))
+        }
+        body.addView(splitRow, cardLp(16))
 
         val permsGranted = Ui.countPermissionsGranted(this)
         if (permsGranted < 3) {
@@ -386,7 +417,7 @@ class MainActivity : Activity() {
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    currentTab = 3
+                    currentTab = 4
                     updateTabStyles()
                     renderCurrentTab()
                 }
@@ -406,7 +437,7 @@ class MainActivity : Activity() {
                     }
                 )
                 addView(TextView(this@MainActivity).apply {
-                    text = "Permissions $permsGranted/3 — finish setup"
+                    text = "Permissions $permsGranted/3 \u2014 finish setup"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.AMBER)
@@ -416,12 +447,7 @@ class MainActivity : Activity() {
                     LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
                 )
             }
-            body.addView(
-                warnCard,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = Ui.dp(this@MainActivity, 12)
-                }
-            )
+            body.addView(warnCard, cardLp(14))
         }
 
         val sessionActive = Prefs.isSessionActive(this)
@@ -441,12 +467,9 @@ class MainActivity : Activity() {
             }
         }
         sessionCtaTextRef = sessionBtn.getChildAt(1) as? TextView
-        body.addView(
-            sessionBtn,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 14)
-            }
-        )
+        body.addView(sessionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)).apply {
+            bottomMargin = Ui.dp(this@MainActivity, 14)
+        })
 
         val now = System.currentTimeMillis()
         val activeUnlocks = selectedPackages
@@ -457,12 +480,12 @@ class MainActivity : Activity() {
         if (activeUnlocks.isNotEmpty()) {
             val unlockCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
-                setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
+                background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+                setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 14))
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, 0, 0, Ui.dp(this@MainActivity, 8))
+                    setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10))
                     addView(Ui.capsLabel(this@MainActivity, "Open Windows", Ui.SAGE), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     addView(TextView(this@MainActivity).apply {
                         text = "Auto-locks at 00:00"
@@ -478,20 +501,30 @@ class MainActivity : Activity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, Ui.dp(this@MainActivity, 4), 0, Ui.dp(this@MainActivity, 4))
                 }
-                val icon = ImageView(this).apply {
+                row.addView(ImageView(this).apply {
                     setImageDrawable(Ui.safeAppIcon(this@MainActivity, pkg))
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                }
-                val label = TextView(this).apply {
-                    text = Ui.safeAppLabel(this@MainActivity, pkg)
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 14f
-                    setTextColor(Ui.TEXT)
+                }, LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)))
+
+                row.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     setPadding(Ui.dp(this@MainActivity, 11), 0, Ui.dp(this@MainActivity, 8), 0)
-                    Ui.singleLineEllipsize(this)
-                }
+                    addView(TextView(this@MainActivity).apply {
+                        text = Ui.safeAppLabel(this@MainActivity, pkg)
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 14f
+                        setTextColor(Ui.TEXT)
+                        Ui.singleLineEllipsize(this)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = "Temporary pass"
+                        typeface = Ui.SANS
+                        textSize = 11f
+                        setTextColor(Ui.DIM)
+                    })
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
                 val timerTv = TextView(this).apply {
                     text = Ui.formatClock(leftMs)
                     typeface = Ui.SERIF
@@ -500,159 +533,385 @@ class MainActivity : Activity() {
                     setPadding(0, 0, Ui.dp(this@MainActivity, 10), 0)
                 }
                 openWindowTimerRefs[pkg] = timerTv
+                row.addView(timerTv)
 
-                val lockBtn = Ui.pillAction(this, "Lock", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE, IconKind.LOCK) {
+                row.addView(Ui.pillAction(this, "Lock", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE, IconKind.LOCK) {
                     Prefs.clearExpiry(this, pkg)
                     Toast.makeText(this, "${Ui.safeAppLabel(this, pkg)} locked", Toast.LENGTH_SHORT).show()
                     renderTodayTab()
-                }
-
-                row.addView(icon, LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)))
-                row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                row.addView(timerTv)
-                row.addView(lockBtn)
+                })
                 unlockCard.addView(row)
-            }
 
-            body.addView(
-                unlockCard,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = Ui.dp(this@MainActivity, 12)
+                val track = FrameLayout(this).apply {
+                    background = Ui.roundRect(Color.parseColor("#242A21"), Ui.dpf(this@MainActivity, 2f))
                 }
-            )
+                val drain = View(this).apply {
+                    background = Ui.gradientRect(
+                        intArrayOf(Ui.GREEN, Ui.CREAM),
+                        Ui.dpf(this@MainActivity, 2f),
+                        GradientDrawable.Orientation.LEFT_RIGHT
+                    )
+                }
+                openWindowDrainRefs[pkg] = drain
+                track.addView(drain, FrameLayout.LayoutParams(Ui.dp(this, 80), Ui.dp(this, 4)))
+                unlockCard.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 4)).apply {
+                    topMargin = Ui.dp(this@MainActivity, 10)
+                })
+            }
+            body.addView(unlockCard, cardLp(14))
         }
+
+        val safeSel = selectedDayIdx.coerceIn(0, (week.size - 1).coerceAtLeast(0))
+        val hasAnyFocus = week.any { it.focusMinutes > 0 }
+        val selDay = week.getOrNull(safeSel)
+
+        val weekCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 14))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
+                addView(Ui.capsLabel(this@MainActivity, "This Week", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = if (hasAnyFocus && selDay != null) {
+                        "${Ui.dayNameLabel(selDay.date)}: ${Ui.formatDuration(selDay.focusMinutes)}"
+                    } else {
+                        "Just getting started"
+                    }
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 11.5f
+                    setTextColor(if (hasAnyFocus) Ui.SAGE else Ui.DIM)
+                })
+            })
+            if (week.isNotEmpty()) {
+                addView(MiniWeekBarsView(this@MainActivity, week, goalMin, safeSel) { idx ->
+                    selectedDayIdx = idx
+                    renderTodayTab()
+                })
+            }
+        }
+        body.addView(weekCard, cardLp(14))
 
         val streak = Prefs.streakCount(this)
-        val streakCard = LinearLayout(this).apply {
+        val attemptsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 14))
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
+                addView(Ui.capsLabel(this@MainActivity, "Check-Ins Today", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = "${Ui.formatDuration(todayPassMinutes)} allowed"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 11.5f
+                    setTextColor(Ui.ALLOW)
+                })
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@MainActivity).apply {
+                        text = Prefs.blocksToday(this@MainActivity).toString()
+                        typeface = Ui.SERIF
+                        textSize = 34f
+                        setTextColor(Ui.TEXT)
+                    })
+                    addView(Ui.dotLabel(this@MainActivity, Ui.RED, "Held back", Ui.MUTED, 12f))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+                addView(View(this@MainActivity).apply {
+                    setBackgroundColor(Ui.LINE_STRONG)
+                }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 1).coerceAtLeast(1), Ui.dp(this@MainActivity, 44)))
+
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(Ui.dp(this@MainActivity, 18), 0, 0, 0)
+                    addView(TextView(this@MainActivity).apply {
+                        text = Prefs.passesToday(this@MainActivity).toString()
+                        typeface = Ui.SERIF
+                        textSize = 34f
+                        setTextColor(Ui.TEXT)
+                    })
+                    addView(Ui.dotLabel(this@MainActivity, Ui.SAGE, "Passes granted", Ui.MUTED, 12f))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            })
+            addView(Ui.divider(this@MainActivity, 12))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    VectorIconView(this@MainActivity, IconKind.FLAME, Ui.AMBER, strokeDp = 1.9f),
+                    LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16)).apply {
+                        marginEnd = Ui.dp(this@MainActivity, 7)
+                    }
+                )
+                addView(TextView(this@MainActivity).apply {
+                    text = "$streak-day streak"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13f
+                    setTextColor(Ui.TEXT)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = "See stats \u2192"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12f
+                    setTextColor(Ui.SAGE)
+                    isClickable = true
+                    setOnClickListener {
+                        currentTab = 1
+                        updateTabStyles()
+                        renderCurrentTab()
+                    }
+                })
+            })
         }
-        val streakHead = LinearLayout(this).apply {
+        body.addView(attemptsCard, cardLp(12))
+
+        body.addView(TextView(this).apply {
+            text = "\u201CMy experience is what I agree to attend to.\u201D"
+            typeface = Ui.SERIF_ITALIC
+            textSize = 13.5f
+            setTextColor(Ui.DIM)
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 12), 0)
+        })
+
+        contentHost.removeAllViews()
+        contentHost.addView(scroll)
+    }
+
+    private fun renderStatsTab() {
+        val (scroll, body) = newTabScroll()
+        val week = Prefs.last7Days(this)
+        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+        val totalFocus = week.sumOf { it.focusMinutes }
+        val totalPassMin = week.sumOf { it.passMinutes }
+        val totalBlocks = week.sumOf { it.blocks }
+        val totalPasses = week.sumOf { it.passes }
+        val avgFocus = if (week.isNotEmpty()) (totalFocus.toFloat() / week.size.toFloat()).roundToInt() else 0
+        val bestDay = week.maxByOrNull { it.focusMinutes }
+        val hasAnyData = totalFocus > 0 || totalPassMin > 0 || totalBlocks > 0
+        val safeSel = selectedDayIdx.coerceIn(0, (week.size - 1).coerceAtLeast(0))
+        val selDay = week.getOrNull(safeSel)
+
+        body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
-            addView(
-                VectorIconView(this@MainActivity, IconKind.FLAME, Ui.AMBER, strokeDp = 1.9f),
-                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 18)).apply {
-                    marginEnd = Ui.dp(this@MainActivity, 8)
-                }
-            )
+            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
             addView(TextView(this@MainActivity).apply {
-                text = "$streak-day streak"
+                text = "Stats"
                 typeface = Ui.SERIF
-                textSize = 19f
+                textSize = 29f
                 setTextColor(Ui.TEXT)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.capsLabel(this@MainActivity, "This Week", Ui.AMBER, 9.5f))
-        }
-        streakCard.addView(streakHead)
-        streakCard.addView(
-            StreakBarView(this, streak),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 10))
-        )
-        val daysRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, Ui.dp(this@MainActivity, 6), 0, 0)
-            listOf("M", "T", "W", "T", "F", "S", "S").forEachIndexed { idx, d ->
-                addView(TextView(this@MainActivity).apply {
-                    text = d
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(if (idx < streak.coerceIn(0, 7)) Ui.MUTED else Ui.DIM)
+            addView(Ui.capsLabel(this@MainActivity, "Last 7 Days", Ui.MUTED, 10.5f))
+        })
+
+        if (!hasAnyData) {
+            body.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.cardBg(this@MainActivity, Color.parseColor("#182017"), 20, Color.parseColor("#33C6D5B0"))
+                setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+                addView(FrameLayout(this@MainActivity).apply {
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 12f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
+                    addView(HourglassMarkView(this@MainActivity), FrameLayout.LayoutParams(Ui.dp(this@MainActivity, 22), Ui.dp(this@MainActivity, 22), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 40), Ui.dp(this@MainActivity, 40)).apply {
+                    marginEnd = Ui.dp(this@MainActivity, 12)
+                })
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@MainActivity).apply {
+                        text = "Just getting started"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 14f
+                        setTextColor(Ui.TEXT)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = "Complete your first focus session \u2014 your weekly rhythm will appear right here."
+                        typeface = Ui.SANS
+                        textSize = 12f
+                        setTextColor(Ui.MUTED)
+                        setPadding(0, Ui.dp(this@MainActivity, 2), 0, 0)
+                    })
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            }
-        }
-        streakCard.addView(daysRow)
-        body.addView(
-            streakCard,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
-
-        val statsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            }, cardLp(14))
         }
 
-        fun statCard(label: String, value: Int, accent: Int): LinearLayout {
+        val chartCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
+                addView(Ui.capsLabel(this@MainActivity, "Focus vs Allowed", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.dotLabel(this@MainActivity, Ui.SAGE, "Focus", Ui.MUTED, 11.5f))
+                addView(View(this@MainActivity), LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 12), 1))
+                addView(Ui.dotLabel(this@MainActivity, Ui.ALLOW, "Allowed", Ui.MUTED, 11.5f))
+            })
+            if (week.isNotEmpty()) {
+                addView(GroupedWeekChartView(this@MainActivity, week, goalMin, safeSel) { idx ->
+                    selectedDayIdx = idx
+                    renderStatsTab()
+                })
+            }
+            if (selDay != null) {
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f))
+                    setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 10))
+                    val dayTitle = Ui.dayNameLabel(selDay.date) + if (safeSel == week.lastIndex) " (Today)" else ""
+                    addView(TextView(this@MainActivity).apply {
+                        text = dayTitle
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 12f
+                        setTextColor(Ui.TEXT)
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(TextView(this@MainActivity).apply {
+                        text = "${Ui.formatDuration(selDay.focusMinutes)} focused"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 11.5f
+                        setTextColor(Ui.SAGE)
+                        setPadding(0, 0, Ui.dp(this@MainActivity, 12), 0)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = "${Ui.formatDuration(selDay.passMinutes)} allowed"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 11.5f
+                        setTextColor(Ui.ALLOW)
+                    })
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@MainActivity, 10)
+                })
+            }
+        }
+        body.addView(chartCard, cardLp(14))
+
+        fun totalTile(value: String, label: String, valueColor: Int): LinearLayout {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
                 setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
                 addView(TextView(this@MainActivity).apply {
-                    text = value.toString()
+                    text = value
                     typeface = Ui.SERIF
-                    textSize = 34f
-                    setTextColor(Ui.TEXT)
+                    textSize = 30f
+                    setTextColor(valueColor)
                 })
-                addView(LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, Ui.dp(this@MainActivity, 6), 0, 0)
-                    addView(View(this@MainActivity).apply {
-                        background = Ui.roundRect(accent, Ui.dpf(this@MainActivity, 4f))
-                    }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 7)).apply {
-                        marginEnd = Ui.dp(this@MainActivity, 6)
-                    })
-                    addView(TextView(this@MainActivity).apply {
-                        text = label
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 12f
-                        setTextColor(Ui.MUTED)
-                    })
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    typeface = Ui.SANS
+                    textSize = 12f
+                    setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(this@MainActivity, 5), 0, 0)
                 })
             }
         }
 
-        statsRow.addView(
-            statCard("Held today", Prefs.blocksToday(this), Ui.RED),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = Ui.dp(this@MainActivity, 6)
-            }
-        )
-        statsRow.addView(
-            statCard("Passes granted", Prefs.passesToday(this), Ui.SAGE),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = Ui.dp(this@MainActivity, 6)
-            }
-        )
-        body.addView(
-            statsRow,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
-
-        val quoteCard = LinearLayout(this).apply {
+        body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE_2, 20)
-            setPadding(0, Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
-            addView(View(this@MainActivity).apply {
-                setBackgroundColor(Ui.SAGE)
-            }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 2).coerceAtLeast(2), LinearLayout.LayoutParams.MATCH_PARENT).apply {
-                marginEnd = Ui.dp(this@MainActivity, 16)
-            })
+            addView(totalTile(Ui.formatDuration(totalFocus), "Total focus", Ui.SAGE), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 6) })
+            addView(totalTile(Ui.formatDuration(totalPassMin), "Total allowed", Ui.ALLOW), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@MainActivity, 6) })
+        }, cardLp(12))
+
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(totalTile(totalBlocks.toString(), "Total held", Ui.TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 6) })
+            addView(totalTile(totalPasses.toString(), "Total passes", Ui.TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@MainActivity, 6) })
+        }, cardLp(14))
+
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
+            addView(
+                Ui.iconChip(this@MainActivity, IconKind.STAR, tint = Ui.AMBER, bg = Color.parseColor("#231E14"), border = Color.parseColor("#3E331F")),
+                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38), Ui.dp(this@MainActivity, 38)).apply { marginEnd = Ui.dp(this@MainActivity, 14) }
+            )
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
+                addView(Ui.capsLabel(this@MainActivity, "Best Day", Ui.DIM, 10f))
                 addView(TextView(this@MainActivity).apply {
-                    text = "\u201CMy experience is what I agree to attend to.\u201D"
-                    typeface = Ui.SERIF_ITALIC
-                    textSize = 15.5f
+                    text = if (bestDay != null && bestDay.focusMinutes > 0) {
+                        "${Ui.dayNameLabel(bestDay.date)} \u00B7 ${Ui.formatDuration(bestDay.focusMinutes)}"
+                    } else {
+                        "No peak day yet"
+                    }
+                    typeface = Ui.SERIF
+                    textSize = 21f
                     setTextColor(Ui.TEXT)
-                    setLineSpacing(Ui.dpf(this@MainActivity, 3f), 1.15f)
-                })
-                addView(TextView(this@MainActivity).apply {
-                    text = "William James \u00B7 The Principles of Psychology"
-                    typeface = Ui.SANS
-                    textSize = 11f
-                    setTextColor(Ui.DIM)
-                    setPadding(0, Ui.dp(this@MainActivity, 7), 0, 0)
+                    setPadding(0, Ui.dp(this@MainActivity, 2), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, cardLp(14))
+
+        val avgRatio = (avgFocus.toFloat() / goalMin.toFloat()).coerceIn(0f, 1f)
+        val goalTrack = FrameLayout(this).apply {
+            background = Ui.roundRect(Color.parseColor("#242A21"), Ui.dpf(this@MainActivity, 3f))
         }
-        body.addView(quoteCard)
+        val goalFill = View(this).apply {
+            background = Ui.gradientRect(
+                intArrayOf(Ui.GREEN, Ui.CREAM),
+                Ui.dpf(this@MainActivity, 3f),
+                GradientDrawable.Orientation.LEFT_RIGHT
+            )
+        }
+        goalTrack.post {
+            val lp = goalFill.layoutParams
+            lp.width = (goalTrack.width * avgRatio).roundToInt()
+            goalFill.layoutParams = lp
+        }
+        goalTrack.addView(goalFill, FrameLayout.LayoutParams(0, Ui.dp(this, 6)))
+
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.capsLabel(this@MainActivity, "Goal & Average", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.pillAction(this@MainActivity, "Edit Goal") {
+                    Ui.showGoalEditorDialog(this@MainActivity) { renderStatsTab() }
+                })
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.BOTTOM
+                setPadding(0, Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 10))
+                addView(TextView(this@MainActivity).apply {
+                    text = Ui.formatDuration(avgFocus)
+                    typeface = Ui.SERIF
+                    textSize = 30f
+                    setTextColor(Ui.TEXT)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = " / day avg"
+                    typeface = Ui.SANS
+                    textSize = 12f
+                    setTextColor(Ui.MUTED)
+                    setPadding(Ui.dp(this@MainActivity, 2), 0, 0, Ui.dp(this@MainActivity, 4))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = "Goal: ${Ui.formatDuration(goalMin)}"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12.5f
+                    setTextColor(Ui.SAGE)
+                    setPadding(0, 0, 0, Ui.dp(this@MainActivity, 4))
+                })
+            })
+            addView(goalTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 6)))
+        }, cardLp(12))
 
         contentHost.removeAllViews()
         contentHost.addView(scroll)
@@ -661,29 +920,28 @@ class MainActivity : Activity() {
     private fun renderAppsTab() {
         val (scroll, body) = newTabScroll()
 
-        val headRow = LinearLayout(this).apply {
+        body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
-        }
-        headRow.addView(TextView(this).apply {
-            text = "Apps"
-            typeface = Ui.SERIF
-            textSize = 29f
-            setTextColor(Ui.TEXT)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(this@MainActivity).apply {
+                text = "Apps"
+                typeface = Ui.SERIF
+                textSize = 29f
+                setTextColor(Ui.TEXT)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        val countBadge = TextView(this).apply {
-            text = "${selectedPackages.size} protected"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 11.5f
-            setTextColor(Ui.SAGE)
-            background = Ui.roundRect(Color.parseColor("#1F281C"), Ui.dpf(this@MainActivity, 99f), Color.parseColor("#303D2B"), Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5))
-        }
-        appsCountLabelRef = countBadge
-        headRow.addView(countBadge)
-        body.addView(headRow)
+            val countBadge = TextView(this@MainActivity).apply {
+                text = "${selectedPackages.size} protected"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11.5f
+                setTextColor(Ui.SAGE)
+                background = Ui.roundRect(Color.parseColor("#1F281C"), Ui.dpf(this@MainActivity, 99f), Color.parseColor("#303D2B"), Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5))
+            }
+            appsCountLabelRef = countBadge
+            addView(countBadge)
+        })
 
         val searchFrame = FrameLayout(this).apply {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 24f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
@@ -706,12 +964,9 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(this@MainActivity, 42), 0, Ui.dp(this@MainActivity, 16), 0)
         }
         searchFrame.addView(searchBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)))
-        body.addView(
-            searchFrame,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
+        body.addView(searchFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)).apply {
+            bottomMargin = Ui.dp(this@MainActivity, 12)
+        })
 
         val segWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -719,17 +974,17 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3))
         }
         val allSeg = TextView(this).apply {
-            text = "All Apps"
+            text = "All"
             typeface = Ui.SANS_MEDIUM
             textSize = 12f
-            setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 6))
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6))
             isClickable = true
         }
         val protSeg = TextView(this).apply {
             text = "Protected"
             typeface = Ui.SANS_MEDIUM
             textSize = 12f
-            setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 6))
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6))
             isClickable = true
         }
         fun refreshSeg() {
@@ -738,37 +993,20 @@ class MainActivity : Activity() {
             protSeg.background = if (appFilterProtectedOnly) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(this, 99f)) else null
             protSeg.setTextColor(if (appFilterProtectedOnly) Ui.TEXT else Ui.MUTED)
         }
-        allSeg.setOnClickListener {
-            appFilterProtectedOnly = false
-            refreshSeg()
-            populateAppsList()
-        }
-        protSeg.setOnClickListener {
-            appFilterProtectedOnly = true
-            refreshSeg()
-            populateAppsList()
-        }
+        allSeg.setOnClickListener { appFilterProtectedOnly = false; refreshSeg(); populateAppsList() }
+        protSeg.setOnClickListener { appFilterProtectedOnly = true; refreshSeg(); populateAppsList() }
         refreshSeg()
         segWrap.addView(allSeg)
         segWrap.addView(protSeg)
-        body.addView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(segWrap)
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
+        body.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; addView(segWrap) }, cardLp(12))
 
         val listCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
             setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 4))
         }
         appsListContainerRef = listCard
         body.addView(listCard)
-
         populateAppsList()
 
         searchBox.addTextChangedListener(object : TextWatcher {
@@ -812,13 +1050,11 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 12))
             }
-
-            val icon = ImageView(this).apply {
+            row.addView(ImageView(this).apply {
                 setImageDrawable(Ui.safeAppIcon(this@MainActivity, pkg))
                 scaleType = ImageView.ScaleType.FIT_CENTER
-            }
-
-            val info = LinearLayout(this).apply {
+            }, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)))
+            row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), 0)
                 addView(TextView(this@MainActivity).apply {
@@ -831,24 +1067,25 @@ class MainActivity : Activity() {
                 addView(TextView(this@MainActivity).apply {
                     text = pkg
                     typeface = Ui.SANS
-                    textSize = 10.5f
+                    textSize = 11f
                     setTextColor(Ui.DIM)
                     Ui.singleLineEllipsize(this)
                 })
-            }
-
-            val toggle = Ui.toggleSwitch(this, selectedPackages.contains(pkg)) { checked ->
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Ui.toggleSwitch(this, selectedPackages.contains(pkg)) { checked ->
                 if (checked) {
                     selectedPackages.add(pkg)
                     persistBlockedApps()
                 } else {
-                    UnblockChallenge.request(this, label, onPassed = { selectedPackages.remove(pkg); persistBlockedApps() }, onClosed = { populateAppsList() })
+                    // شيل الحجب مش بيفتح بمجرد ضغطة: لازم تحدي الشيل (كود طويل بيتكتب بالإيد).
+                    UnblockChallenge.request(
+                        this,
+                        label,
+                        onPassed = { selectedPackages.remove(pkg); persistBlockedApps() },
+                        onClosed = { populateAppsList() }
+                    )
                 }
-            }
-
-            row.addView(icon, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)))
-            row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(toggle)
+            })
             container.addView(row)
         }
     }
@@ -870,7 +1107,7 @@ class MainActivity : Activity() {
             setTextColor(Ui.TEXT)
         })
         body.addView(TextView(this).apply {
-            text = "Keep distracting apps strictly closed until your session ends."
+            text = "Keep distracting apps strictly closed until your timer ends."
             typeface = Ui.SANS
             textSize = 13.5f
             setTextColor(Ui.MUTED)
@@ -880,12 +1117,11 @@ class MainActivity : Activity() {
         val centerBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, Ui.dp(this@MainActivity, 38), 0, Ui.dp(this@MainActivity, 8))
+            setPadding(0, Ui.dp(this@MainActivity, 36), 0, Ui.dp(this@MainActivity, 8))
         }
         centerBlock.addView(Ui.capsLabel(this, "Session Length", Ui.SAGE))
-
         val heroTv = TextView(this).apply {
-            text = if (focusDurationMin % 60 == 0 && focusDurationMin >= 60) "${focusDurationMin / 60}h" else "${focusDurationMin}m"
+            text = Ui.formatDuration(focusDurationMin)
             typeface = Ui.SERIF
             textSize = 66f
             setTextColor(Ui.TEXT)
@@ -943,10 +1179,10 @@ class MainActivity : Activity() {
 
         presets.forEach { m ->
             val tv = TextView(this).apply {
-                text = if (m == -1) "Custom" else "${m}m"
+                text = if (m == -1) "Custom" else Ui.formatDuration(m)
                 typeface = Ui.SANS_MEDIUM
                 textSize = 13.5f
-                setPadding(Ui.dp(this@MainActivity, 17), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 17), Ui.dp(this@MainActivity, 10))
+                setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
@@ -955,7 +1191,7 @@ class MainActivity : Activity() {
                     } else {
                         customOpen = false
                         focusDurationMin = m
-                        heroTv.text = "${m}m"
+                        heroTv.text = Ui.formatDuration(m)
                         endsTv.text = "Ends around ${Ui.formatEndTime(m * 60_000L)}"
                     }
                     refreshChips()
@@ -969,79 +1205,69 @@ class MainActivity : Activity() {
         }
         refreshChips()
         body.addView(chipsRow)
-        body.addView(
-            customInput,
-            LinearLayout.LayoutParams(Ui.dp(this, 180), Ui.dp(this, 46)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
+        body.addView(customInput, LinearLayout.LayoutParams(Ui.dp(this, 180), Ui.dp(this, 46)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = Ui.dp(this@MainActivity, 12)
+        })
 
         val blocked = selectedPackages.toList()
-        val appsCard = LinearLayout(this).apply {
+        body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
-        }
-        val stack = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            blocked.take(3).forEachIndexed { idx, pkg ->
-                val iv = ImageView(this@MainActivity).apply {
-                    setImageDrawable(Ui.safeAppIcon(this@MainActivity, pkg))
-                    scaleType = ImageView.ScaleType.FIT_CENTER
+            val stack = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                blocked.take(3).forEachIndexed { idx, pkg ->
+                    val iv = ImageView(this@MainActivity).apply {
+                        setImageDrawable(Ui.safeAppIcon(this@MainActivity, pkg))
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    addView(iv, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 24), Ui.dp(this@MainActivity, 24)).apply {
+                        if (idx > 0) marginStart = Ui.dp(this@MainActivity, -6)
+                    })
                 }
-                addView(iv, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 24), Ui.dp(this@MainActivity, 24)).apply {
-                    if (idx > 0) marginStart = Ui.dp(this@MainActivity, -6)
+            }
+            addView(stack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@MainActivity, 10)
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = if (blocked.isEmpty()) "No apps blocked" else "${blocked.size} apps blocked"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(Ui.TEXT)
                 })
-            }
-        }
-        appsCard.addView(stack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = Ui.dp(this@MainActivity, 10)
-        })
-        appsCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(this@MainActivity).apply {
-                text = if (blocked.isEmpty()) "No apps blocked" else "${blocked.size} apps blocked"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 13.5f
-                setTextColor(Ui.TEXT)
+                addView(TextView(this@MainActivity).apply {
+                    text = "No Gatekeeper passes allowed"
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.DIM)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.pillAction(this@MainActivity, "Edit") {
+                currentTab = 2
+                updateTabStyles()
+                renderCurrentTab()
             })
-            addView(TextView(this@MainActivity).apply {
-                text = "No Gatekeeper passes allowed"
-                typeface = Ui.SANS
-                textSize = 11.5f
-                setTextColor(Ui.DIM)
-            })
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        appsCard.addView(Ui.pillAction(this, "Edit") {
-            currentTab = 1
-            updateTabStyles()
-            renderCurrentTab()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@MainActivity, 26)
+            bottomMargin = Ui.dp(this@MainActivity, 16)
         })
-        body.addView(
-            appsCard,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@MainActivity, 28)
-                bottomMargin = Ui.dp(this@MainActivity, 16)
-            }
-        )
 
-        val btnLabel = if (sessionLive) "Open Active Session" else "Start Focus Session"
-        body.addView(Ui.creamButton(this, btnLabel, IconKind.PLAY) {
+        body.addView(Ui.creamButton(this, if (sessionLive) "Open Active Session" else "Start Focus Session", IconKind.PLAY) {
             if (!sessionLive) {
-                val minutes = if (customOpen) {
+                val mins = if (customOpen) {
                     val p = customInput.text.toString().trim().toIntOrNull()
                     if (p == null || p !in 1..600) {
                         Toast.makeText(this, "Enter a number from 1 to 600", Toast.LENGTH_SHORT).show()
                         return@creamButton
                     }
                     p
-                } else {
-                    focusDurationMin
-                }
-                Prefs.startSession(this, minutes)
+                } else focusDurationMin
+                Prefs.startSession(this, mins)
             }
             startActivity(Intent(this, SessionActivity::class.java))
         })
@@ -1053,9 +1279,9 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun renderSettingsTab() {
         val (scroll, body) = newTabScroll()
-
         val permsGranted = Ui.countPermissionsGranted(this)
-        val headRow = LinearLayout(this).apply {
+
+        body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
@@ -1066,12 +1292,11 @@ class MainActivity : Activity() {
                 setTextColor(Ui.TEXT)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.statusBadge(this@MainActivity, "$permsGranted/3 Ready", permsGranted == 3))
-        }
-        body.addView(headRow)
+        })
 
         val permsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
             addView(Ui.capsLabel(this@MainActivity, "Permissions", Ui.MUTED).apply {
                 setPadding(0, 0, 0, Ui.dp(this@MainActivity, 8))
@@ -1087,23 +1312,17 @@ class MainActivity : Activity() {
                 setPadding(0, Ui.dp(this@MainActivity, 9), 0, Ui.dp(this@MainActivity, 9))
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    try {
-                        onTap()
-                    } catch (_: Exception) {
-                    }
+                    try { onTap() } catch (_: Exception) {}
                 }
             }
             row.addView(
                 Ui.iconChip(
-                    this,
-                    icon,
+                    this, icon,
                     tint = if (ok) Ui.GREEN else Ui.AMBER,
                     bg = if (ok) Color.parseColor("#182317") else Color.parseColor("#231E14"),
                     border = if (ok) Color.parseColor("#2B3E28") else Color.parseColor("#3E331F")
                 ),
-                LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)).apply {
-                    marginEnd = Ui.dp(this@MainActivity, 12)
-                }
+                LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) }
             )
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1119,53 +1338,62 @@ class MainActivity : Activity() {
                     typeface = Ui.SANS
                     textSize = 11.5f
                     setTextColor(Ui.MUTED)
-                    setPadding(0, Ui.dp(this@MainActivity, 1), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(Ui.statusBadge(this, if (ok) "On" else "Enable", ok))
             permsCard.addView(row)
         }
 
-        permRow(
-            IconKind.SHIELD,
-            "Accessibility Service",
-            "Detects blocked apps & locks them",
-            Ui.isAccessibilityEnabled(this)
-        ) {
+        permRow(IconKind.SHIELD, "Accessibility Service", "Detects & closes blocked apps", Ui.isAccessibilityEnabled(this)) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         permsCard.addView(Ui.divider(this, 2))
-        permRow(
-            IconKind.LAYERS,
-            "Display over other apps",
-            "Opens Check In reliably above apps",
-            Ui.canDrawOverlays(this)
-        ) {
+        permRow(IconKind.LAYERS, "Display over other apps", "Opens Check In reliably", Ui.canDrawOverlays(this)) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
         permsCard.addView(Ui.divider(this, 2))
-        permRow(
-            IconKind.BATTERY,
-            "Unrestricted Battery",
-            "Prevents timer delays \u00B7 <1% / day",
-            Ui.isBatteryUnrestricted(this)
-        ) {
+        permRow(IconKind.BATTERY, "Unrestricted Battery", "Stops timer delays \u00B7 <1%/day", Ui.isBatteryUnrestricted(this)) {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         }
+        body.addView(permsCard, cardLp(14))
 
-        body.addView(
-            permsCard,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
+        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.capsLabel(this@MainActivity, "Daily Goal", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = Ui.formatDuration(goalMin)
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13f
+                    setTextColor(Ui.SAGE)
+                })
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Synced with Today ring & Stats chart"
+                    typeface = Ui.SANS
+                    textSize = 12.5f
+                    setTextColor(Ui.MUTED)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.pillAction(this@MainActivity, "Customize") {
+                    Ui.showGoalEditorDialog(this@MainActivity) { renderSettingsTab() }
+                })
+            })
+        }, cardLp(14))
 
         val apiCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
         }
-
         val currentKey = Prefs.getApiKey(this)
         val hasKey = currentKey.length >= 10
         apiCard.addView(LinearLayout(this).apply {
@@ -1181,16 +1409,13 @@ class MainActivity : Activity() {
         })
 
         if (!editingApiKey && hasKey) {
-            val masked = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${currentKey.takeLast(4)}"
             apiCard.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
-                addView(Ui.iconChip(this@MainActivity, IconKind.KEY), LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36), Ui.dp(this@MainActivity, 36)).apply {
-                    marginEnd = Ui.dp(this@MainActivity, 12)
-                })
+                addView(Ui.iconChip(this@MainActivity, IconKind.KEY), LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36), Ui.dp(this@MainActivity, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) })
                 addView(TextView(this@MainActivity).apply {
-                    text = masked
+                    text = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${currentKey.takeLast(4)}"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     letterSpacing = 0.08f
@@ -1211,16 +1436,13 @@ class MainActivity : Activity() {
                 textSize = 13f
                 isSingleLine = true
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f), Ui.LINE_STRONG, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
                 setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12))
             }
-            apiCard.addView(
-                keyInput,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = Ui.dp(this@MainActivity, 12)
-                    bottomMargin = Ui.dp(this@MainActivity, 10)
-                }
-            )
+            apiCard.addView(keyInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@MainActivity, 12)
+                bottomMargin = Ui.dp(this@MainActivity, 10)
+            })
             apiCard.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
@@ -1244,57 +1466,38 @@ class MainActivity : Activity() {
             })
         }
 
-        val langChip = LinearLayout(this).apply {
+        apiCard.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 99f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 5))
-            addView(
-                VectorIconView(this@MainActivity, IconKind.GLOBE, Ui.MUTED, strokeDp = 1.8f),
-                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 12)).apply {
-                    marginEnd = Ui.dp(this@MainActivity, 6)
-                }
-            )
+            addView(VectorIconView(this@MainActivity, IconKind.GLOBE, Ui.MUTED, strokeDp = 1.8f), LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 12)).apply { marginEnd = Ui.dp(this@MainActivity, 6) })
             addView(TextView(this@MainActivity).apply {
                 text = "UI: English \u00B7 Gatekeeper: Egyptian Arabic"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11f
                 setTextColor(Ui.MUTED)
             })
-        }
-        apiCard.addView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(langChip)
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
-
-        body.addView(
-            apiCard,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 12)
-            }
-        )
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@MainActivity, 12)
+        })
+        body.addView(apiCard, cardLp(14))
 
         val versionName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1"
         } catch (_: Exception) {
-            "1.0"
+            "2.1"
         }
-
-        val aboutCard = LinearLayout(this).apply {
+        body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.capsLabel(this@MainActivity, "Awareness", Ui.MUTED))
                 addView(TextView(this@MainActivity).apply {
-                    text = "Version $versionName \u00B7 Local-only storage"
+                    text = "Version $versionName \u00B7 Local-only data"
                     typeface = Ui.SANS
                     textSize = 12f
                     setTextColor(Ui.DIM)
@@ -1304,8 +1507,7 @@ class MainActivity : Activity() {
             addView(Ui.pillAction(this@MainActivity, "Setup", Ui.SURFACE_2, Ui.TEXT, Ui.LINE, IconKind.ROTATE) {
                 startActivity(Intent(this@MainActivity, OnboardingActivity::class.java))
             })
-        }
-        body.addView(aboutCard)
+        }, cardLp(12))
 
         contentHost.removeAllViews()
         contentHost.addView(scroll)

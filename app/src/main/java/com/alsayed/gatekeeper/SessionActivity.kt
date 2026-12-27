@@ -53,7 +53,7 @@ class SessionActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Ui.applyDarkWindow(this, Color.parseColor("#131C16"), Color.parseColor("#0F1714"))
+        Ui.applyDarkWindow(this, Color.parseColor("#131C16"))
         if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)) {
             renderActive()
         } else {
@@ -80,7 +80,7 @@ class SessionActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = SessionBackdropDrawable()
-            setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 20), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 28))
+            setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 28))
         }
 
         val topBar = LinearLayout(this).apply {
@@ -105,11 +105,10 @@ class SessionActivity : Activity() {
             )
         }
         root.addView(topBar)
-
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val heroTv = TextView(this).apply {
-            text = "${chosenMinutes}m"
+            text = Ui.formatDuration(chosenMinutes)
             typeface = Ui.SERIF
             textSize = 66f
             setTextColor(Ui.TEXT)
@@ -149,7 +148,7 @@ class SessionActivity : Activity() {
             setPadding(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 12))
         }
 
-        val presets = listOf(25, 50, 90)
+        val presets = listOf(25, 50, 90, -1)
         val chipButtons = mutableListOf<Pair<Int, TextView>>()
         fun refreshChips() {
             chipButtons.forEach { (v, tv) ->
@@ -167,17 +166,21 @@ class SessionActivity : Activity() {
 
         for (m in presets) {
             val tv = TextView(this).apply {
-                text = "${m}m"
+                text = if (m == -1) "Custom" else Ui.formatDuration(m)
                 typeface = Ui.SANS_MEDIUM
                 textSize = 14f
                 gravity = Gravity.CENTER
-                setPadding(Ui.dp(this@SessionActivity, 18), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 18), Ui.dp(this@SessionActivity, 10))
+                setPadding(Ui.dp(this@SessionActivity, 17), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 17), Ui.dp(this@SessionActivity, 10))
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    showCustomInput = false
-                    chosenMinutes = m
-                    heroTv.text = "${m}m"
+                    if (m == -1) {
+                        showCustomInput = true
+                    } else {
+                        showCustomInput = false
+                        chosenMinutes = m
+                        heroTv.text = Ui.formatDuration(m)
+                    }
                     refreshChips()
                 }
             }
@@ -187,46 +190,18 @@ class SessionActivity : Activity() {
                 marginEnd = Ui.dp(this@SessionActivity, 4)
             })
         }
-
-        val customChip = TextView(this).apply {
-            text = "Custom"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10))
-            isClickable = true
-            setOnClickListener {
-                IconAnim.tapBounce(this)
-                showCustomInput = true
-                refreshChips()
-            }
-        }
-        chipButtons.add(-1 to customChip)
-        chipsRow.addView(customChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = Ui.dp(this@SessionActivity, 4)
-            marginEnd = Ui.dp(this@SessionActivity, 4)
-        })
         refreshChips()
 
         root.addView(chipsRow)
-        root.addView(
-            customInput,
-            LinearLayout.LayoutParams(Ui.dp(this, 190), Ui.dp(this, 48)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = Ui.dp(this@SessionActivity, 14)
-            }
-        )
-
+        root.addView(customInput, LinearLayout.LayoutParams(Ui.dp(this, 190), Ui.dp(this, 48)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = Ui.dp(this@SessionActivity, 14)
+        })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-
-        root.addView(
-            buildAppsPill(),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = Ui.dp(this@SessionActivity, 18)
-            }
-        )
-
+        root.addView(buildAppsPill(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = Ui.dp(this@SessionActivity, 18)
+        })
         root.addView(Ui.creamButton(this, "Start Session", IconKind.PLAY) {
             val minutes = if (showCustomInput) {
                 val parsed = customInput.text.toString().trim().toIntOrNull()
@@ -235,9 +210,7 @@ class SessionActivity : Activity() {
                     return@creamButton
                 }
                 parsed
-            } else {
-                chosenMinutes
-            }
+            } else chosenMinutes
             Prefs.startSession(this, minutes)
             renderActive()
         })
@@ -252,11 +225,11 @@ class SessionActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = SessionBackdropDrawable()
-            setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 20), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 30))
+            setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 30))
         }
 
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
-        val topRow = LinearLayout(this).apply {
+        root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(LinearLayout(this@SessionActivity).apply {
@@ -268,13 +241,12 @@ class SessionActivity : Activity() {
                     setTextColor(Ui.TEXT)
                 })
                 addView(TextView(this@SessionActivity).apply {
-                    text = "Regular \u00B7 ${totalMin}m"
+                    text = "Regular \u00B7 ${Ui.formatDuration(totalMin)}"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12.5f
                     setTextColor(Color.parseColor("#C2CABA"))
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
             addView(
                 Ui.circleIconButton(
                     this@SessionActivity,
@@ -286,8 +258,7 @@ class SessionActivity : Activity() {
                     tintColor = Ui.TEXT
                 ) { finish() }
             )
-        }
-        root.addView(topRow)
+        })
 
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
@@ -318,21 +289,11 @@ class SessionActivity : Activity() {
         root.addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })
-
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-
-        root.addView(
-            buildAppsPill(),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = Ui.dp(this@SessionActivity, 18)
-            }
-        )
-
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        root.addView(buildAppsPill(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = Ui.dp(this@SessionActivity, 18)
+        })
 
         val pauseIcon = VectorIconView(
             this,
@@ -399,11 +360,14 @@ class SessionActivity : Activity() {
             }
         }
 
-        controls.addView(pauseBtn, LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 52)).apply {
-            marginEnd = Ui.dp(this@SessionActivity, 12)
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(pauseBtn, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 12)
+            })
+            addView(endEarlyBtn, LinearLayout.LayoutParams(0, Ui.dp(this@SessionActivity, 52), 1f))
         })
-        controls.addView(endEarlyBtn, LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f))
-        root.addView(controls)
 
         setContentView(root)
         Ui.applyStatusBarInset(root)
@@ -419,11 +383,7 @@ class SessionActivity : Activity() {
 
     private fun updateActiveDisplay(leftMs: Long, active: Boolean) {
         countdownTv?.text = Ui.formatClock(leftMs)
-        subtitleTv?.text = if (active) {
-            "left \u00B7 ends ${Ui.formatEndTime(leftMs)}"
-        } else {
-            "Session paused"
-        }
+        subtitleTv?.text = if (active) "left \u00B7 ends ${Ui.formatEndTime(leftMs)}" else "Session paused"
 
         val totalMs = Prefs.getSessionMinutes(this).coerceAtLeast(1) * 60_000L
         val frac = ((totalMs - leftMs).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)

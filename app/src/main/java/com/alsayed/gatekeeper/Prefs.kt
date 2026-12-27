@@ -3,6 +3,7 @@ package com.alsayed.gatekeeper
 import android.content.Context
 import android.content.SharedPreferences
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -19,6 +20,10 @@ object Prefs {
     private const val KEY_API = "gemini_api_key"
     private const val KEY_BLOCKED = "blocked_packages"
     private const val KEY_EXPIRY_PREFIX = "expiry_"
+
+    /** امتى النافذة اتفتحت، والدقايق اللي اتفتحت بيها — للنافذة نفسها وللشريط اللي بيعدّي. */
+    private const val KEY_EXPIRY_SET_PREFIX = "expiry_set_"
+    private const val KEY_EXPIRY_MIN_PREFIX = "expiry_min_"
     private const val KEY_SESSION_END = "session_end_at"
     private const val KEY_SESSION_MINUTES = "session_minutes"
     private const val KEY_SESSION_PAUSED_LEFT = "session_paused_left"
@@ -117,14 +122,25 @@ object Prefs {
     fun setExpiry(c: Context, pkg: String, minutes: Int) {
         if (pkg.isEmpty() || minutes <= 0) return
         val safe = minutes.coerceIn(1, MAX_UNLOCK_MINUTES)
+        val now = System.currentTimeMillis()
         sp(c).edit()
-            .putLong(KEY_EXPIRY_PREFIX + pkg, System.currentTimeMillis() + safe * 60_000L)
+            .putLong(KEY_EXPIRY_PREFIX + pkg, now + safe * 60_000L)
+            .putLong(KEY_EXPIRY_SET_PREFIX + pkg, now)
+            .putInt(KEY_EXPIRY_MIN_PREFIX + pkg, safe)
             .apply()
     }
 
     fun clearExpiry(c: Context, pkg: String) {
-        sp(c).edit().remove(KEY_EXPIRY_PREFIX + pkg).apply()
+        sp(c).edit()
+            .remove(KEY_EXPIRY_PREFIX + pkg)
+            .remove(KEY_EXPIRY_SET_PREFIX + pkg)
+            .remove(KEY_EXPIRY_MIN_PREFIX + pkg)
+            .apply()
     }
+
+    /** الدقايق اللي النافذة المفتوحة اتفتحت بيها (0 لو مفيش نافذة). */
+    fun grantedMinutes(c: Context, pkg: String): Int =
+        sp(c).getInt(KEY_EXPIRY_MIN_PREFIX + pkg, 0)
 
     fun isUnlocked(c: Context, pkg: String): Boolean =
         getExpiry(c, pkg) > System.currentTimeMillis()
@@ -161,6 +177,8 @@ object Prefs {
         val editor = sp(c).edit()
         for (pkg in getBlockedPackages(c)) {
             editor.remove(KEY_EXPIRY_PREFIX + pkg)
+            editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
+            editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
         }
         editor.remove(KEY_SESSION_PAUSED_LEFT)
         editor.putLong(KEY_SESSION_END, end)
@@ -219,6 +237,16 @@ object Prefs {
         sp(c).edit().putInt(KEY_DAILY_GOAL, minutes).apply()
     }
 
+    /** أول لحظة في اليوم (بالتوقيت المحلي) بالميلي ثانية. */
+    private fun dayStartMs(): Long {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
     private fun rollDay(c: Context) {
         val s = sp(c)
         if (s.getString(KEY_STAT_DAY, "") != dayKey()) {
@@ -232,6 +260,17 @@ object Prefs {
             val stale = dayKey(-HISTORY_DAYS - 1)
             for (field in listOf(DAY_FOCUS, DAY_BLOCKS, DAY_PASSES, DAY_PASS_MINUTES)) {
                 editor.remove(dayStatKey(stale, field))
+            }
+            // نافذة الفتح مبتعديش نص الليل: أي نافذة اتفتحت قبل أول اليوم بتتقفل
+            // (اللي اتفتحت النهاردة نفسه بتفضل شغالة عادي).
+            val todayStart = dayStartMs()
+            for (pkg in getBlockedPackages(c)) {
+                val grantedAt = s.getLong(KEY_EXPIRY_SET_PREFIX + pkg, 0L)
+                if (grantedAt in 1 until todayStart) {
+                    editor.remove(KEY_EXPIRY_PREFIX + pkg)
+                    editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
+                    editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
+                }
             }
             editor.apply()
         }

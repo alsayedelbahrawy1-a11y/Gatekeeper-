@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='12' versionName='2.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='13' versionName='2.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "--- icon resources"
@@ -80,13 +80,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
-          name: Awareness 2.1.0
+          tag_name: v2.2.0
+          name: Awareness 2.2.0
           body: |
-            نسخة 2.1 — الهيدر بقى تحت شريط الحالة، وأرقام آخر ٧ أيام بقت بتتسجل:
-            - **شريط الحالة:** كل الشاشات (النهاردة، التطبيقات، التركيز، الإعدادات، الإعداد الأول، شاشة الحجب، وشاشة الجلسة) بقت بتضيف inset شريط الحالة فوق الجذر، فالسطر الأول مش بيتغطى بالساعة وأيقونات الحالة. المسافات والألوان وباقي التصميم زي ما هما بالحرف.
-            - **سجل آخر ٧ أيام:** لكل يوم بالتوقيت المحلي: دقايق التركيز، محاولات الحجب، التصاريح اللي اتفتحت، والدقايق اللي اتفتحت بيها. بيتكتبوا مع نفس العدادات اللي بتتكتب دلوقتي (`addFocusMinutes` / `noteBlock` / `notePass`)، فالأرقام حقيقية من أول تشغيل، والعدادات القديمة بتاعت النهاردة زي ما هي.
-            - **الهدف اليومي:** بقى متخزن في الإعدادات (`setDailyGoalMinutes` / `dailyGoalMinutes`) والافتراضي 120 دقيقة زي الأول، وخطوة وقت الشاشة في الإعداد الأول بقت بتحفظ الرقم اللي بتختاره كهدف يومي.
-            - **مفيش شاشة جديدة للأرقام في النسخة دي:** الأرقام بتتسجل وبتتقرأ بس، وتصميم عرضها جاي بعد كده.
-            - **اللي متغيّرش:** الباكدج `com.alsayed.gatekeeper` ونفس مفتاح التوقيع، فبتتنزّل فوق 2.0 من غير ما تمسح التطبيق. الحجب، شاشة الحجب، تحدي الشيل، والخدمة زي ما هما.
+            نسخة 2.2 — تصميم الأرقام الجديد (تاب Stats + حلقة النهاردة + شارت آخر ٧ أيام) فوق نفس الوظايف:
+            - **تاب Stats جديد:** شارت Focus vs Allowed لآخر ٧ أيام، إجماليات الأسبوع، أحسن يوم، ومتوسط اليوم مع تعديل الهدف.
+            - **النهاردة:** حلقة الهدف اليومي بالنسبة المئوية، سطر "focused / allowed"، بطاقة الأسبوع، وبطاقة Check-Ins Today — كلها من `Prefs.last7Days` والعدادات الحقيقية.
+            - **نوافذ الفتح:** شريط العدّاد بقى بنسبة الدقايق اللي اتفتحت بيها فعلًا، مش ١٥ دقيقة ثابتة.
+            - **نص الليل:** نافذة الفتح اللي اتفتحت قبل نص الليل بتتقفل مع بداية اليوم الجديد (`Auto-locks at 00:00`).
+            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD ٥ دقايق لكل تطبيق، نافذة الفتح، جلسة التركيز، الإعداد الأول بالخطوات التمانية، وتحدي الشيل بالكود الطويل. الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.1.
           files: app/build/outputs/apk/debug/app-debug.apk

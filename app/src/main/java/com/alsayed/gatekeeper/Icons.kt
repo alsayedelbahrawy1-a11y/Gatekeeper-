@@ -2,6 +2,7 @@ package com.alsayed.gatekeeper
 
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -17,6 +18,7 @@ import android.view.animation.OvershootInterpolator
 
 enum class IconKind {
     TODAY,
+    STATS,
     APPS,
     FOCUS,
     SETTINGS,
@@ -34,11 +36,11 @@ enum class IconKind {
     KEY,
     FLAME,
     SPARK,
+    STAR,
     ROTATE,
     CHEVRON_RIGHT,
     GLOBE,
     CHAT,
-    WIFI_BAR,
     STOPWATCH
 }
 
@@ -46,22 +48,14 @@ object IconAnim {
     fun tapBounce(view: View) {
         view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         view.animate().cancel()
-        val sx = ObjectAnimator.ofFloat(view, View.SCALE_X, 0.84f, 1.08f, 1f)
-        val sy = ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.84f, 1.08f, 1f)
+        val sx = ObjectAnimator.ofFloat(view, View.SCALE_X, 0.85f, 1.07f, 1f)
+        val sy = ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.85f, 1.07f, 1f)
         AnimatorSet().apply {
             playTogether(sx, sy)
             duration = 320L
-            interpolator = OvershootInterpolator(1.6f)
+            interpolator = OvershootInterpolator(1.5f)
             start()
         }
-    }
-
-    fun spinOnce(view: View) {
-        view.animate().cancel()
-        val rot = ObjectAnimator.ofFloat(view, View.ROTATION, 0f, 60f)
-        rot.duration = 420L
-        rot.interpolator = DecelerateInterpolator()
-        rot.start()
     }
 }
 
@@ -144,8 +138,11 @@ class VectorIconView(
     private var kind: IconKind,
     private var tintColor: Int = Ui.TEXT,
     private var filled: Boolean = false,
-    private var strokeDp: Float = 1.85f
+    private var strokeDp: Float = 1.8f
 ) : View(context) {
+
+    private var animProgress = 1f
+    private var tabAnimator: ValueAnimator? = null
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -161,12 +158,63 @@ class VectorIconView(
     private val path = Path()
     private val rect = RectF()
 
-    fun setState(kind: IconKind = this.kind, tintColor: Int = this.tintColor, filled: Boolean = this.filled, strokeDp: Float = this.strokeDp) {
+    fun setState(
+        kind: IconKind = this.kind,
+        tintColor: Int = this.tintColor,
+        filled: Boolean = this.filled,
+        strokeDp: Float = this.strokeDp
+    ) {
         this.kind = kind
         this.tintColor = tintColor
         this.filled = filled
         this.strokeDp = strokeDp
         invalidate()
+    }
+
+    fun playTabAnimation() {
+        tabAnimator?.cancel()
+        val durationMs = when (kind) {
+            IconKind.TODAY -> 580L
+            IconKind.STATS -> 540L
+            IconKind.APPS -> 440L
+            IconKind.FOCUS -> 620L
+            IconKind.SETTINGS -> 520L
+            else -> 320L
+        }
+        tabAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                animProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        tabAnimator?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    private fun barWaveScale(t: Float, delayFrac: Float): Float {
+        val local = ((t - delayFrac) / (1f - delayFrac)).coerceIn(0f, 1f)
+        return when {
+            local <= 0f || local >= 1f -> 1f
+            local < 0.34f -> 1f - (local / 0.34f) * 0.68f
+            local < 0.70f -> 0.32f + ((local - 0.34f) / 0.36f) * 0.90f
+            else -> 1.22f - ((local - 0.70f) / 0.30f) * 0.22f
+        }
+    }
+
+    private fun tilePopScale(t: Float, delayFrac: Float): Float {
+        val local = ((t - delayFrac) / (1f - delayFrac)).coerceIn(0f, 1f)
+        return when {
+            local <= 0f || local >= 1f -> 1f
+            local < 0.38f -> 1f - (local / 0.38f) * 0.42f
+            local < 0.74f -> 0.58f + ((local - 0.38f) / 0.36f) * 0.58f
+            else -> 1.16f - ((local - 0.74f) / 0.26f) * 0.16f
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -179,11 +227,12 @@ class VectorIconView(
         val s = size / 24f
         val ox = (w - size) * 0.5f
         val oy = (h - size) * 0.5f
+        val t = animProgress
 
         strokePaint.color = tintColor
         strokePaint.strokeWidth = strokeDp
         fillPaint.color = tintColor
-        softFillPaint.color = Color.argb(52, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor))
+        softFillPaint.color = Color.argb(56, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor))
 
         canvas.save()
         canvas.translate(ox, oy)
@@ -191,12 +240,39 @@ class VectorIconView(
 
         when (kind) {
             IconKind.TODAY -> {
+                val angle = if (t < 1f) {
+                    val overshoot = if (t < 0.65f) (t / 0.65f) * 382f else 382f - ((t - 0.65f) / 0.35f) * 22f
+                    overshoot
+                } else 0f
+                val scl = if (t < 1f) {
+                    if (t < 0.55f) 0.90f + (t / 0.55f) * 0.16f else 1.06f - ((t - 0.55f) / 0.45f) * 0.06f
+                } else 1f
+                canvas.save()
+                canvas.scale(scl, scl, 12f, 12f)
+                canvas.rotate(angle, 12f, 12f)
                 if (filled) canvas.drawCircle(12f, 12f, 8.5f, softFillPaint)
                 canvas.drawCircle(12f, 12f, 8.5f, strokePaint)
                 canvas.drawLine(12f, 3.5f, 12f, 20.5f, strokePaint)
                 if (filled) {
                     rect.set(3.5f, 3.5f, 20.5f, 20.5f)
                     canvas.drawArc(rect, 90f, 180f, true, fillPaint)
+                }
+                canvas.restore()
+            }
+            IconKind.STATS -> {
+                val bars = arrayOf(
+                    Triple(4f, 10.5f, 8.5f),
+                    Triple(10.4f, 4.5f, 14.5f),
+                    Triple(16.8f, 13f, 6f)
+                )
+                val delays = floatArrayOf(0f, 0.14f, 0.27f)
+                for (i in bars.indices) {
+                    val (bx, by, bh) = bars[i]
+                    val sy = if (t < 1f) barWaveScale(t, delays[i]) else 1f
+                    val drawH = (bh * sy).coerceAtLeast(2.2f)
+                    val top = 19f - drawH
+                    rect.set(bx, top, bx + 3.2f, 19f)
+                    canvas.drawRoundRect(rect, 1.6f, 1.6f, fillPaint)
                 }
             }
             IconKind.APPS -> {
@@ -206,20 +282,41 @@ class VectorIconView(
                     floatArrayOf(4f, 13.5f, 10.5f, 20f),
                     floatArrayOf(13.5f, 13.5f, 20f, 20f)
                 )
-                for (b in boxes) {
+                val delays = floatArrayOf(0f, 0.10f, 0.20f, 0.30f)
+                for (i in boxes.indices) {
+                    val b = boxes[i]
+                    val cx = (b[0] + b[2]) * 0.5f
+                    val cy = (b[1] + b[3]) * 0.5f
+                    val sc = if (t < 1f) tilePopScale(t, delays[i]) else 1f
+                    canvas.save()
+                    canvas.scale(sc, sc, cx, cy)
                     rect.set(b[0], b[1], b[2], b[3])
                     if (filled) canvas.drawRoundRect(rect, 2f, 2f, softFillPaint)
                     canvas.drawRoundRect(rect, 2f, 2f, strokePaint)
+                    canvas.restore()
                 }
             }
             IconKind.FOCUS, IconKind.STOPWATCH -> {
+                val crownY = if (t < 1f) {
+                    if (t < 0.25f) (t / 0.25f) * 1.8f else if (t < 0.5f) (1f - (t - 0.25f) / 0.25f) * 1.8f else 0f
+                } else 0f
+                val handAngle = if (t < 1f) {
+                    if (t < 0.78f) (t / 0.78f) * 380f else 380f - ((t - 0.78f) / 0.22f) * 20f
+                } else 0f
+                canvas.drawLine(9.5f, 2.5f + crownY, 14.5f, 2.5f + crownY, strokePaint)
                 if (filled) canvas.drawCircle(12f, 13f, 7.5f, softFillPaint)
                 canvas.drawCircle(12f, 13f, 7.5f, strokePaint)
-                canvas.drawLine(12f, 9.5f, 12f, 13f, strokePaint)
-                canvas.drawLine(12f, 13f, 14.5f, 14.5f, strokePaint)
-                canvas.drawLine(9.5f, 2.5f, 14.5f, 2.5f, strokePaint)
+                canvas.save()
+                canvas.rotate(handAngle, 12f, 13f)
+                canvas.drawLine(12f, 13f, 12f, 9.1f, strokePaint)
+                canvas.drawLine(12f, 13f, 14.6f, 14.5f, strokePaint)
+                canvas.restore()
+                canvas.drawCircle(12f, 13f, 1.1f, fillPaint)
             }
             IconKind.SETTINGS -> {
+                val angle = if (t < 1f) t * 60f else 0f
+                canvas.save()
+                canvas.rotate(angle, 12f, 12f)
                 path.reset()
                 path.moveTo(19.4f, 15f)
                 path.cubicTo(19.6f, 15.6f, 19.7f, 16.3f, 19.9f, 16.9f)
@@ -250,6 +347,7 @@ class VectorIconView(
                 if (filled) canvas.drawPath(path, softFillPaint)
                 canvas.drawPath(path, strokePaint)
                 canvas.drawCircle(12f, 11.8f, 3.2f, strokePaint)
+                canvas.restore()
             }
             IconKind.LOCK -> {
                 rect.set(4.5f, 11f, 19.5f, 20.5f)
@@ -362,6 +460,21 @@ class VectorIconView(
                 path.close()
                 canvas.drawPath(path, strokePaint)
             }
+            IconKind.STAR -> {
+                path.reset()
+                path.moveTo(12f, 3.5f)
+                path.lineTo(14.5f, 9f)
+                path.lineTo(20.5f, 9.6f)
+                path.lineTo(16f, 13.7f)
+                path.lineTo(17.3f, 19.6f)
+                path.lineTo(12f, 16.5f)
+                path.lineTo(6.7f, 19.6f)
+                path.lineTo(8f, 13.7f)
+                path.lineTo(3.5f, 9.6f)
+                path.lineTo(9.5f, 9f)
+                path.close()
+                canvas.drawPath(path, strokePaint)
+            }
             IconKind.ROTATE -> {
                 rect.set(4.5f, 4.5f, 19.5f, 19.5f)
                 canvas.drawArc(rect, -60f, 300f, false, strokePaint)
@@ -393,17 +506,6 @@ class VectorIconView(
                 path.lineTo(4f, 20f)
                 path.close()
                 canvas.drawPath(path, strokePaint)
-            }
-            IconKind.WIFI_BAR -> {
-                path.reset()
-                path.moveTo(5f, 12.5f)
-                path.quadTo(12f, 6f, 19f, 12.5f)
-                canvas.drawPath(path, strokePaint)
-                path.reset()
-                path.moveTo(8.5f, 16f)
-                path.quadTo(12f, 12.5f, 15.5f, 16f)
-                canvas.drawPath(path, strokePaint)
-                canvas.drawCircle(12f, 19.2f, 1.1f, fillPaint)
             }
         }
 

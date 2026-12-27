@@ -3,6 +3,7 @@ package com.alsayed.gatekeeper
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -20,16 +21,23 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -40,16 +48,17 @@ object Ui {
     val SURFACE = Color.parseColor("#141713")
     val SURFACE_2 = Color.parseColor("#1B1F19")
     val SURFACE_3 = Color.parseColor("#22271F")
-    val LINE = Color.parseColor("#272C24")
-    val HIGHLIGHT = Color.parseColor("#10F2F1E8")
+    val LINE = Color.parseColor("#14F2F1E8")
+    val LINE_STRONG = Color.parseColor("#24F2F1E8")
     val TEXT = Color.parseColor("#F2F1E8")
-    val MUTED = Color.parseColor("#9BA194")
-    val DIM = Color.parseColor("#6C7268")
+    val MUTED = Color.parseColor("#A8AEA2")
+    val DIM = Color.parseColor("#82897D")
     val CREAM = Color.parseColor("#F3EFE2")
     val CREAM_2 = Color.parseColor("#E7E1CF")
     val INK = Color.parseColor("#16180F")
     val SAGE = Color.parseColor("#C6D5B0")
     val GREEN = Color.parseColor("#8FB56A")
+    val ALLOW = Color.parseColor("#D99B66")
     val AMBER = Color.parseColor("#DDB06A")
     val RED = Color.parseColor("#D9756B")
     val ERROR_BG = Color.parseColor("#251715")
@@ -65,35 +74,41 @@ object Ui {
     fun dpf(ctx: Context, value: Float): Float = value * ctx.resources.displayMetrics.density
 
     @Suppress("DEPRECATION")
-    fun applyDarkWindow(activity: Activity, navColor: Int = BG, statusColor: Int = BG) {
+    fun applyDarkWindow(activity: Activity, navColor: Int = BG) {
         val w = activity.window
-        w.statusBarColor = statusColor
+        w.statusBarColor = Color.TRANSPARENT
         w.navigationBarColor = navColor
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.setDecorFitsSystemWindows(false)
+        } else {
+            w.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             w.isNavigationBarContrastEnforced = false
         }
         w.setBackgroundDrawable(ColorDrawable(BG))
     }
 
-    /**
-     * بيدي جذر الشاشة padding من فوق بمقدار شريط الحالة (وزيادة لو الجهاز فيه نوتش).
-     * من أندرويد 15 والتطبيقات اللي بتستهدف 35 بتترسم edge-to-edge غصب عنها،
-     * فمن غير الـinset ده أول سطر في الهيدر بيقعد تحت الساعة وأيقونات الحالة.
-     * الـpadding الأصلي بتاع الجذر بيتحفظ وبيتضاف عليه، مش بيتلغي.
-     */
-    @Suppress("DEPRECATION")
     fun applyStatusBarInset(view: View) {
-        val baseTop = view.paddingTop
+        val initL = view.paddingLeft
+        val initT = view.paddingTop
+        val initR = view.paddingRight
+        val initB = view.paddingBottom
         view.setOnApplyWindowInsetsListener { v, insets ->
             val top = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                insets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+                insets.getInsets(WindowInsets.Type.statusBars()).top
             } else {
+                @Suppress("DEPRECATION")
                 insets.systemWindowInsetTop
             }
-            val target = baseTop + top
-            if (v.paddingTop != target) {
-                v.setPadding(v.paddingLeft, target, v.paddingRight, v.paddingBottom)
+            val bottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom
             }
+            v.setPadding(initL, initT + top, initR, initB + bottom)
             insets
         }
         view.requestApplyInsets()
@@ -115,14 +130,25 @@ object Ui {
         }
     }
 
-    fun cardBg(ctx: Context, color: Int = SURFACE, radiusDp: Int = 20, border: Int = LINE): GradientDrawable {
+    fun gradientRect(
+        colors: IntArray,
+        radiusPx: Float,
+        orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    ): GradientDrawable {
+        return GradientDrawable(orientation, colors).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+        }
+    }
+
+    fun cardBg(ctx: Context, color: Int = SURFACE, radiusDp: Int = 22, border: Int = LINE): GradientDrawable {
         return roundRect(color, dpf(ctx, radiusDp.toFloat()), border, dp(ctx, 1).coerceAtLeast(1))
     }
 
     fun iconChip(
         ctx: Context,
         kind: IconKind,
-        sizeDp: Int = 36,
+        sizeDp: Int = 38,
         iconDp: Int = 17,
         tint: Int = SAGE,
         bg: Int = SURFACE_2,
@@ -237,7 +263,7 @@ object Ui {
                 borderColor,
                 if (borderColor != null) dp(ctx, 1).coerceAtLeast(1) else 0
             )
-            setPadding(dp(ctx, 13), dp(ctx, 7), dp(ctx, 13), dp(ctx, 7))
+            setPadding(dp(ctx, 13), dp(ctx, 8), dp(ctx, 13), dp(ctx, 8))
             isClickable = true
             isFocusable = true
             if (leadingIcon != null) {
@@ -264,7 +290,7 @@ object Ui {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = roundRect(
-                if (ok) Color.parseColor("#1B2819") else AMBER,
+                if (ok) Color.parseColor("#1A2719") else AMBER,
                 dpf(ctx, 99f),
                 if (ok) Color.parseColor("#2C3F28") else null,
                 if (ok) dp(ctx, 1).coerceAtLeast(1) else 0
@@ -279,7 +305,7 @@ object Ui {
             addView(TextView(ctx).apply {
                 text = label
                 typeface = SANS_MEDIUM
-                textSize = 11.5f
+                textSize = 11f
                 setTextColor(if (ok) GREEN else INK)
             })
         }
@@ -288,7 +314,7 @@ object Ui {
     fun circleIconButton(
         ctx: Context,
         kind: IconKind,
-        sizeDp: Int = 38,
+        sizeDp: Int = 40,
         iconDp: Int = 17,
         bgColor: Int = SURFACE_2,
         borderColor: Int? = LINE,
@@ -316,13 +342,29 @@ object Ui {
         }
     }
 
-    fun capsLabel(ctx: Context, label: String, color: Int = DIM, sizeSp: Float = 10f): TextView {
+    fun capsLabel(ctx: Context, label: String, color: Int = DIM, sizeSp: Float = 11f): TextView {
         return TextView(ctx).apply {
             text = label.uppercase(Locale.US)
             typeface = SANS_MEDIUM
             textSize = sizeSp
-            letterSpacing = 0.22f
+            letterSpacing = 0.16f
             setTextColor(color)
+        }
+    }
+
+    fun dotLabel(ctx: Context, dotColor: Int, label: String, textColor: Int = MUTED, sizeSp: Float = 12f): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(View(ctx).apply {
+                background = roundRect(dotColor, dpf(ctx, 4f))
+            }, LinearLayout.LayoutParams(dp(ctx, 7), dp(ctx, 7)).apply { marginEnd = dp(ctx, 6) })
+            addView(TextView(ctx).apply {
+                text = label
+                typeface = SANS_MEDIUM
+                textSize = sizeSp
+                setTextColor(textColor)
+            })
         }
     }
 
@@ -360,6 +402,293 @@ object Ui {
 
     fun toggleSwitch(ctx: Context, checked: Boolean, onToggle: (Boolean) -> Unit): PillToggleView {
         return PillToggleView(ctx, checked, onToggle)
+    }
+
+    fun makeCustomGoalEditor(
+        ctx: Context,
+        initialMinutes: Int,
+        todayFocusMinutes: Int? = null,
+        onMinutesChanged: (Int) -> Unit
+    ): LinearLayout {
+        var goalMinutes = initialMinutes.coerceIn(5, 960)
+        var customOpen = false
+        val presets = listOf(45, 90, 120, 180)
+        var updatingInputs = false
+
+        val wrap = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+
+        val bigVal = TextView(ctx).apply {
+            text = formatDuration(goalMinutes)
+            typeface = SERIF
+            textSize = 50f
+            setTextColor(TEXT)
+            gravity = Gravity.CENTER
+        }
+
+        val subLbl = TextView(ctx).apply {
+            text = "every day"
+            typeface = SANS
+            textSize = 12f
+            setTextColor(MUTED)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(ctx, 4), 0, 0)
+        }
+
+        val previewTv = TextView(ctx).apply {
+            typeface = SANS
+            textSize = 12.5f
+            setTextColor(MUTED)
+            gravity = Gravity.CENTER
+            background = cardBg(ctx, Color.parseColor("#0AFFFFFF"), 16, LINE)
+            setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12))
+            visibility = if (todayFocusMinutes != null) View.VISIBLE else View.GONE
+        }
+
+        val hrsIn = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((goalMinutes / 60).toString())
+            setTextColor(TEXT)
+            typeface = SERIF
+            textSize = 24f
+            background = null
+            isSingleLine = true
+        }
+
+        val minsIn = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((goalMinutes % 60).toString())
+            setTextColor(TEXT)
+            typeface = SERIF
+            textSize = 24f
+            background = null
+            isSingleLine = true
+        }
+
+        val customRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            fun box(lbl: String, field: EditText): LinearLayout {
+                return LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = cardBg(ctx, SURFACE, 16, LINE_STRONG)
+                    setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 14), dp(ctx, 10))
+                    addView(capsLabel(ctx, lbl, DIM, 10f))
+                    addView(field)
+                }
+            }
+            addView(box("Hours", hrsIn), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(ctx, 5) })
+            addView(box("Minutes", minsIn), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(ctx, 5) })
+        }
+
+        val slider = SeekBar(ctx).apply {
+            max = 93 // (480 - 15) / 5
+            progress = ((goalMinutes.coerceIn(15, 480) - 15) / 5)
+            progressDrawable = roundRect(Color.parseColor("#232A20"), dpf(ctx, 4f))
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setSize(dp(ctx, 22), dp(ctx, 22))
+                setColor(CREAM)
+                setStroke(dp(ctx, 3), SAGE)
+            }
+            splitTrack = false
+        }
+
+        val chipButtons = mutableListOf<Pair<Int, TextView>>()
+
+        fun syncUi(skipInputs: Boolean = false) {
+            bigVal.text = formatDuration(goalMinutes)
+            val p = ((goalMinutes.coerceIn(15, 480) - 15) / 5)
+            if (slider.progress != p) slider.progress = p
+            if (!skipInputs) {
+                updatingInputs = true
+                hrsIn.setText((goalMinutes / 60).toString())
+                minsIn.setText((goalMinutes % 60).toString())
+                updatingInputs = false
+            }
+            customRow.visibility = if (customOpen) View.VISIBLE else View.GONE
+            chipButtons.forEach { (preset, tv) ->
+                val active = if (preset == -1) (customOpen || !presets.contains(goalMinutes)) else (!customOpen && goalMinutes == preset)
+                tv.background = roundRect(
+                    if (active) CREAM else SURFACE,
+                    dpf(ctx, 99f),
+                    if (active) CREAM else LINE,
+                    dp(ctx, 1).coerceAtLeast(1)
+                )
+                tv.setTextColor(if (active) INK else TEXT)
+            }
+            if (todayFocusMinutes != null) {
+                val pct = ((todayFocusMinutes.toFloat() / goalMinutes.toFloat()) * 100f).roundToInt()
+                previewTv.text = "With today\u2019s ${formatDuration(todayFocusMinutes)} focused, your ring shows $pct%."
+            }
+            onMinutesChanged(goalMinutes)
+        }
+
+        val stepperRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(ctx, 16), 0, dp(ctx, 18))
+            fun stepBtn(symbol: String, delta: Int): TextView {
+                return TextView(ctx).apply {
+                    text = symbol
+                    typeface = SANS_MEDIUM
+                    textSize = 22f
+                    gravity = Gravity.CENTER
+                    setTextColor(TEXT)
+                    background = roundRect(SURFACE, dpf(ctx, 23f), LINE_STRONG, dp(ctx, 1).coerceAtLeast(1))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        IconAnim.tapBounce(this)
+                        goalMinutes = (goalMinutes + delta).coerceIn(5, 960)
+                        syncUi()
+                    }
+                }
+            }
+            addView(stepBtn("\u2212", -15), LinearLayout.LayoutParams(dp(ctx, 46), dp(ctx, 46)))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(bigVal)
+                addView(subLbl)
+            }, LinearLayout.LayoutParams(dp(ctx, 150), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(ctx, 12)
+                marginEnd = dp(ctx, 12)
+            })
+            addView(stepBtn("+", 15), LinearLayout.LayoutParams(dp(ctx, 46), dp(ctx, 46)))
+        }
+        wrap.addView(stepperRow)
+
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                goalMinutes = 15 + prog * 5
+                syncUi()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        wrap.addView(slider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 32)))
+
+        val rangeLbls = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(ctx, 2), 0, dp(ctx, 16))
+            listOf("15m", "2h", "4h", "6h", "8h").forEachIndexed { idx, txt ->
+                addView(TextView(ctx).apply {
+                    text = txt
+                    typeface = SANS
+                    textSize = 11f
+                    setTextColor(DIM)
+                    gravity = when (idx) {
+                        0 -> Gravity.START
+                        4 -> Gravity.END
+                        else -> Gravity.CENTER
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+        }
+        wrap.addView(rangeLbls)
+
+        val chipsWrap = WrapLayout(ctx, dp(ctx, 7), dp(ctx, 7))
+        (presets + -1).forEach { m ->
+            val tv = TextView(ctx).apply {
+                text = if (m == -1) "Custom" else formatDuration(m)
+                typeface = SANS_MEDIUM
+                textSize = 12.5f
+                setPadding(dp(ctx, 15), dp(ctx, 9), dp(ctx, 15), dp(ctx, 9))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    if (m == -1) {
+                        customOpen = !customOpen
+                    } else {
+                        customOpen = false
+                        goalMinutes = m
+                    }
+                    syncUi()
+                }
+            }
+            chipButtons.add(m to tv)
+            chipsWrap.addView(tv)
+        }
+        wrap.addView(chipsWrap)
+
+        val customWatcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (updatingInputs) return
+                val h = (hrsIn.text.toString().toIntOrNull() ?: 0).coerceIn(0, 16)
+                val m = (minsIn.text.toString().toIntOrNull() ?: 0).coerceIn(0, 59)
+                val total = h * 60 + m
+                if (total >= 5) {
+                    goalMinutes = total
+                    syncUi(skipInputs = true)
+                }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        }
+        hrsIn.addTextChangedListener(customWatcher)
+        minsIn.addTextChangedListener(customWatcher)
+
+        wrap.addView(customRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(ctx, 14)
+        })
+        wrap.addView(previewTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(ctx, 16)
+        })
+
+        syncUi()
+        return wrap
+    }
+
+    fun showGoalEditorDialog(activity: Activity, onSaved: (Int) -> Unit) {
+        val current = Prefs.dailyGoalMinutes(activity).let { if (it <= 0) 120 else it }
+        var picked = current
+        val dialog = Dialog(activity)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = cardBg(activity, BG, 24, LINE_STRONG)
+            setPadding(dp(activity, 20), dp(activity, 20), dp(activity, 20), dp(activity, 18))
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(activity).apply {
+                    text = "Daily Focus Goal"
+                    typeface = SERIF
+                    textSize = 23f
+                    setTextColor(TEXT)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(circleIconButton(activity, IconKind.CLOSE, 34, 16) { dialog.dismiss() })
+            })
+            addView(makeCustomGoalEditor(activity, current, Prefs.focusMinutesToday(activity)) {
+                picked = it
+            })
+            addView(
+                creamButton(activity, "Save Goal") {
+                    Prefs.setDailyGoalMinutes(activity, picked)
+                    dialog.dismiss()
+                    onSaved(picked)
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 52)).apply {
+                    topMargin = dp(activity, 16)
+                }
+            )
+        }
+
+        val frame = FrameLayout(activity).apply {
+            setPadding(dp(activity, 18), 0, dp(activity, 18), 0)
+            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        dialog.setContentView(frame)
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
     }
 
     fun containsArabic(text: String): Boolean {
@@ -423,10 +752,25 @@ object Ui {
             "January", "February", "March", "April", "May", "June",
             "July", "August", "September", "October", "November", "December"
         )
-        val d = days[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
-        val m = months[cal.get(Calendar.MONTH).coerceIn(0, 11)]
-        val n = cal.get(Calendar.DAY_OF_MONTH)
-        return "$d, $m $n"
+        return "${days[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]}, ${months[cal.get(Calendar.MONTH).coerceIn(0, 11)]} ${cal.get(Calendar.DAY_OF_MONTH)}"
+    }
+
+    fun dayShortLabel(dateStr: String): String {
+        return try {
+            val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr) ?: return ""
+            SimpleDateFormat("E", Locale.US).format(d).take(1).uppercase(Locale.US)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun dayNameLabel(dateStr: String): String {
+        return try {
+            val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr) ?: return dateStr
+            SimpleDateFormat("EEE", Locale.US).format(d)
+        } catch (_: Exception) {
+            dateStr
+        }
     }
 
     fun timeGreeting(name: String): String {
@@ -487,9 +831,9 @@ object Ui {
 }
 
 class AmbientBackgroundDrawable(
-    private val topGlowColor: Int = Color.parseColor("#1C271B"),
+    private val topGlowColor: Int = Color.parseColor("#1B261A"),
     private val baseColor: Int = Ui.BG,
-    private val centerYRatio: Float = 0.40f
+    private val centerYRatio: Float = 0.34f
 ) : Drawable() {
 
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = baseColor }
@@ -510,13 +854,13 @@ class AmbientBackgroundDrawable(
             glowPaint.shader = RadialGradient(
                 b.exactCenterX(),
                 b.top + h * centerYRatio,
-                w.coerceAtLeast(h) * 0.62f,
+                w.coerceAtLeast(h) * 0.60f,
                 intArrayOf(
                     topGlowColor,
-                    Color.argb(54, Color.red(topGlowColor), Color.green(topGlowColor), Color.blue(topGlowColor)),
+                    Color.argb(46, Color.red(topGlowColor), Color.green(topGlowColor), Color.blue(topGlowColor)),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.56f, 1f),
+                floatArrayOf(0f, 0.58f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
@@ -593,7 +937,7 @@ class SessionBackdropDrawable : Drawable() {
 
         canvas.drawRect(b, bgPaint)
         canvas.drawRect(b, mistPaint)
-        canvas.drawCircle(w * 0.26f, h * 0.56f, w * 0.14f, sunPaint)
+        canvas.drawCircle(w * 0.24f, h * 0.56f, w * 0.14f, sunPaint)
         canvas.drawPath(ridge1, ridgePaint1)
         canvas.drawPath(ridge2, ridgePaint2)
     }
@@ -676,18 +1020,26 @@ class RingMeterView(context: Context) : View(context) {
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.parseColor("#2B3228")
+        color = Color.parseColor("#1C221A")
+    }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.parseColor("#0DF2F1E8")
+    }
+    private val glowPaintOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val glowPaintInner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
     }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Ui.SAGE
-    }
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.parseColor("#222820")
     }
     private val oval = RectF()
+    private var lastShaderSize = 0f
 
     fun setProgress(progress: Float, animate: Boolean = true) {
         val clamped = progress.coerceIn(0f, 1f)
@@ -698,7 +1050,7 @@ class RingMeterView(context: Context) : View(context) {
         }
         animator?.cancel()
         animator = ValueAnimator.ofFloat(displayProgress, clamped).apply {
-            duration = 650L
+            duration = 680L
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 displayProgress = it.animatedValue as Float
@@ -721,23 +1073,45 @@ class RingMeterView(context: Context) : View(context) {
         if (size <= 0f) return
 
         val arcWidth = Ui.dpf(context, 14f)
-        val trackWidth = Ui.dpf(context, 2.5f)
-        val pad = arcWidth * 0.6f + Ui.dpf(context, 2f)
+        val pad = arcWidth * 0.9f + Ui.dpf(context, 2f)
         val cx = w * 0.5f
         val cy = h * 0.5f
         val r = size * 0.5f - pad
-
         oval.set(cx - r, cy - r, cx + r, cy + r)
 
-        linePaint.strokeWidth = Ui.dpf(context, 1.3f)
-        canvas.drawLine(cx, cy - r + arcWidth * 0.65f, cx, cy + r - arcWidth * 0.65f, linePaint)
+        if (size != lastShaderSize) {
+            lastShaderSize = size
+            val grad = LinearGradient(
+                cx - r, cy + r, cx + r, cy - r,
+                intArrayOf(Ui.CREAM, Ui.SAGE, Color.parseColor("#7EA85B")),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            arcPaint.shader = grad
+            glowPaintOuter.shader = grad
+            glowPaintInner.shader = grad
+        }
 
-        trackPaint.strokeWidth = trackWidth
+        trackPaint.strokeWidth = arcWidth
         canvas.drawOval(oval, trackPaint)
 
-        if (displayProgress > 0.001f) {
+        rimPaint.strokeWidth = Ui.dpf(context, 1f)
+        canvas.drawOval(oval, rimPaint)
+
+        if (displayProgress > 0.002f) {
+            val sweep = 360f * displayProgress
+
+            glowPaintOuter.strokeWidth = arcWidth + Ui.dpf(context, 10f)
+            glowPaintOuter.alpha = 24
+            canvas.drawArc(oval, -90f, sweep, false, glowPaintOuter)
+
+            glowPaintInner.strokeWidth = arcWidth + Ui.dpf(context, 5f)
+            glowPaintInner.alpha = 42
+            canvas.drawArc(oval, -90f, sweep, false, glowPaintInner)
+
             arcPaint.strokeWidth = arcWidth
-            canvas.drawArc(oval, 90f, 360f * displayProgress, false, arcPaint)
+            arcPaint.alpha = 255
+            canvas.drawArc(oval, -90f, sweep, false, arcPaint)
         }
     }
 }
@@ -809,7 +1183,7 @@ class PillToggleView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(Ui.dp(context, 46), Ui.dp(context, 26))
+        setMeasuredDimension(Ui.dp(context, 48), Ui.dp(context, 28))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -820,7 +1194,7 @@ class PillToggleView(
         val thumbR = r - pad
 
         trackPaint.color = blendColor(Ui.SURFACE_2, Ui.SAGE, frac)
-        borderPaint.color = blendColor(Ui.LINE, Ui.SAGE, frac)
+        borderPaint.color = blendColor(Ui.LINE_STRONG, Ui.SAGE, frac)
         thumbPaint.color = blendColor(Ui.MUTED, Ui.INK, frac)
 
         rect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
@@ -990,30 +1364,196 @@ class DayGridView(context: Context, private var litDays: Int = 76) : View(contex
     }
 }
 
-class StreakBarView(context: Context, private val filled: Int) : View(context) {
-    private val days = 7
-    private val onPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SAGE }
-    private val offPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#262B23") }
-    private val rect = RectF()
+class MiniWeekBarsView(
+    context: Context,
+    private val days: List<DayStats>,
+    private val goalMinutes: Int,
+    private val selectedIndex: Int,
+    private val onSelect: (Int) -> Unit
+) : LinearLayout(context) {
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.BOTTOM
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        val maxFocus = maxOf(days.maxOfOrNull { it.focusMinutes } ?: 0, goalMinutes, 1)
+        val bestVal = days.maxOfOrNull { it.focusMinutes } ?: 0
+        val hasAny = bestVal > 0
+        val maxBarPx = Ui.dp(context, 56)
+
+        days.forEachIndexed { idx, d ->
+            val col = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    onSelect(idx)
+                }
+            }
+            val barH = if (d.focusMinutes > 0) {
+                ((d.focusMinutes.toFloat() / maxFocus.toFloat()) * maxBarPx).roundToInt().coerceAtLeast(Ui.dp(context, 8))
+            } else {
+                Ui.dp(context, 4)
+            }
+            val isBest = hasAny && d.focusMinutes == bestVal
+            val isToday = idx == days.lastIndex
+
+            val bar = View(context).apply {
+                background = when {
+                    d.focusMinutes <= 0 -> Ui.roundRect(
+                        Color.parseColor("#2C3329"),
+                        Ui.dpf(context, 6f),
+                        if (isToday) Ui.CREAM else null,
+                        if (isToday) Ui.dp(context, 1).coerceAtLeast(1) else 0
+                    )
+                    isBest -> Ui.gradientRect(
+                        intArrayOf(Color.parseColor("#E7EED9"), Color.parseColor("#9DC079")),
+                        Ui.dpf(context, 6f)
+                    ).apply {
+                        if (isToday) setStroke(Ui.dp(context, 1).coerceAtLeast(1), Ui.CREAM)
+                    }
+                    else -> Ui.roundRect(
+                        Color.argb(122, 198, 213, 176),
+                        Ui.dpf(context, 6f),
+                        if (isToday) Ui.CREAM else null,
+                        if (isToday) Ui.dp(context, 1).coerceAtLeast(1) else 0
+                    )
+                }
+            }
+
+            val barHolder = FrameLayout(context).apply {
+                addView(bar, FrameLayout.LayoutParams(Ui.dp(context, 24), barH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+            }
+
+            val lbl = TextView(context).apply {
+                text = Ui.dayShortLabel(d.date)
+                typeface = if (idx == selectedIndex) Ui.SANS_MEDIUM else Ui.SANS
+                textSize = 11f
+                setTextColor(if (idx == selectedIndex) Ui.TEXT else Ui.DIM)
+                gravity = Gravity.CENTER
+                setPadding(0, Ui.dp(context, 7), 0, 0)
+            }
+
+            col.addView(barHolder, LayoutParams(LayoutParams.MATCH_PARENT, maxBarPx))
+            col.addView(lbl)
+            addView(col, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+}
+
+class GroupedWeekChartView(
+    context: Context,
+    private val days: List<DayStats>,
+    private val goalMinutes: Int,
+    private val selectedIndex: Int,
+    private val onSelect: (Int) -> Unit
+) : FrameLayout(context) {
+
+    init {
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        val maxData = days.maxOfOrNull { maxOf(it.focusMinutes, it.passMinutes) } ?: 0
+        val maxScale = maxOf((goalMinutes * 1.15f).roundToInt(), maxData, 60)
+        val maxBarPx = Ui.dp(context, 110)
+        val labelZonePx = Ui.dp(context, 24)
+        val goalPx = ((goalMinutes.toFloat() / maxScale.toFloat()) * maxBarPx).roundToInt().coerceIn(Ui.dp(context, 10), maxBarPx)
+
+        val dashLine = DashedGoalLineView(context)
+        addView(dashLine, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(context, 2), Gravity.BOTTOM).apply {
+            bottomMargin = labelZonePx + goalPx
+        })
+
+        val goalTag = TextView(context).apply {
+            text = "Goal ${Ui.formatDuration(goalMinutes)}"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 10.5f
+            setTextColor(Ui.SAGE)
+            setBackgroundColor(Ui.SURFACE)
+            setPadding(Ui.dp(context, 4), 0, Ui.dp(context, 2), 0)
+        }
+        addView(goalTag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+            bottomMargin = labelZonePx + goalPx + Ui.dp(context, 3)
+        })
+
+        val colsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+
+        days.forEachIndexed { idx, d ->
+            val col = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    onSelect(idx)
+                }
+            }
+
+            val fh = if (d.focusMinutes > 0) {
+                ((d.focusMinutes.toFloat() / maxScale.toFloat()) * maxBarPx).roundToInt().coerceAtLeast(Ui.dp(context, 6))
+            } else Ui.dp(context, 4)
+            val ah = if (d.passMinutes > 0) {
+                ((d.passMinutes.toFloat() / maxScale.toFloat()) * maxBarPx).roundToInt().coerceAtLeast(Ui.dp(context, 6))
+            } else Ui.dp(context, 4)
+
+            val focusBar = View(context).apply {
+                background = if (d.focusMinutes > 0) {
+                    Ui.gradientRect(intArrayOf(Color.parseColor("#E2EBD4"), Ui.GREEN), Ui.dpf(context, 4f))
+                } else {
+                    Ui.roundRect(Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
+                }
+            }
+            val allowBar = View(context).apply {
+                background = if (d.passMinutes > 0) {
+                    Ui.gradientRect(intArrayOf(Color.parseColor("#ECC08F"), Color.parseColor("#C9824E")), Ui.dpf(context, 4f))
+                } else {
+                    Ui.roundRect(Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
+                }
+            }
+
+            val pairRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                addView(focusBar, LinearLayout.LayoutParams(Ui.dp(context, 10), fh).apply { marginEnd = Ui.dp(context, 3) })
+                addView(allowBar, LinearLayout.LayoutParams(Ui.dp(context, 10), ah))
+            }
+
+            val lbl = TextView(context).apply {
+                text = Ui.dayShortLabel(d.date)
+                typeface = if (idx == selectedIndex) Ui.SANS_MEDIUM else Ui.SANS
+                textSize = 11f
+                setTextColor(if (idx == selectedIndex) Ui.TEXT else Ui.DIM)
+                gravity = Gravity.CENTER
+            }
+
+            col.addView(pairRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxBarPx))
+            col.addView(lbl, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, labelZonePx))
+            colsRow.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        addView(colsRow, LayoutParams(LayoutParams.MATCH_PARENT, maxBarPx + labelZonePx, Gravity.BOTTOM))
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), Ui.dp(context, 10))
+        val h = Ui.dp(context, 156)
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+    }
+}
+
+class DashedGoalLineView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(115, 198, 213, 176)
+        strokeWidth = Ui.dpf(context, 1f)
+        pathEffect = DashPathEffect(floatArrayOf(Ui.dpf(context, 4f), Ui.dpf(context, 4f)), 0f)
     }
 
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f) return
-        val gap = Ui.dpf(context, 6f)
-        val cellW = (w - gap * (days - 1)) / days
-        val rad = h * 0.45f
-        val clamped = filled.coerceIn(0, days)
-
-        for (i in 0 until days) {
-            val left = i * (cellW + gap)
-            rect.set(left, 0f, left + cellW, h)
-            canvas.drawRoundRect(rect, rad, rad, if (i < clamped) onPaint else offPaint)
-        }
+        val y = height * 0.5f
+        canvas.drawLine(0f, y, width.toFloat(), y, paint)
     }
 }
 

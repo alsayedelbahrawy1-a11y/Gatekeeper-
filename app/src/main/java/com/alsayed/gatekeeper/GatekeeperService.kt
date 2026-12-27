@@ -1,7 +1,7 @@
 package com.alsayed.gatekeeper
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.AccessibilityWindowInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Handler

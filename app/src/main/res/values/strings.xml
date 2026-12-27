@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">حارس التطبيقات</string>
+    <string name="accessibility_description">حارس التطبيقات بيستخدم خدمة إمكانية الوصول عشان يعرف التطبيق اللي مفتوح قدامك ويقفله لما وقتك المسموح يخلص.</string>
+</resources>

@@ -1,0 +1,316 @@
+package com.alsayed.gatekeeper
+
+import android.app.Activity
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+class MainActivity : Activity() {
+
+    private val selectedPackages = mutableSetOf<String>()
+    private lateinit var appsContainer: LinearLayout
+    private lateinit var appsTitle: TextView
+    private lateinit var statusText: TextView
+    private lateinit var apiInput: EditText
+    private var allApps: List<Pair<String, String>> = emptyList()
+    private var query: String = ""
+
+    private val colorBg = Color.parseColor("#0B0F14")
+    private val colorCard = Color.parseColor("#131A22")
+    private val colorText = Color.parseColor("#E5E7EB")
+    private val colorMuted = Color.parseColor("#94A3B8")
+    private val colorAccent = Color.parseColor("#34D399")
+    private val colorWarn = Color.parseColor("#FCA5A5")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        selectedPackages.addAll(Prefs.blockedPackages(this))
+        allApps = loadApps()
+        setContentView(buildUi())
+        renderApps("")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val on = isServiceEnabled()
+        statusText.text = if (on) {
+            "الحماية شغالة ✅"
+        } else {
+            "الحماية مقفولة ❌ — اضغط الزرار ده وفعّل «حارس التطبيقات» من إعدادات إمكانية الوصول"
+        }
+        statusText.setTextColor(if (on) colorAccent else colorWarn)
+    }
+
+    // ---------------- الواجهة ----------------
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun buildUi(): ScrollView {
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(colorBg)
+
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setPadding(dp(20), dp(24), dp(20), dp(32))
+        scroll.addView(root)
+
+        val header = TextView(this)
+        header.text = "حارس التطبيقات"
+        header.setTextColor(colorText)
+        header.textSize = 26f
+        header.setTypeface(null, Typeface.BOLD)
+        root.addView(header)
+
+        val sub = TextView(this)
+        sub.text = "حدّد لكل تطبيق دقايق في اليوم. لما الوقت يخلص، الـGatekeeper هو اللي يقرر تكمّل ولا لأ."
+        sub.setTextColor(colorMuted)
+        sub.textSize = 14f
+        sub.setPadding(0, dp(6), 0, dp(16))
+        root.addView(sub)
+
+        // ---- status card ----
+        val statusCard = LinearLayout(this)
+        statusCard.orientation = LinearLayout.VERTICAL
+        statusCard.setBackgroundColor(colorCard)
+        statusCard.setPadding(dp(16), dp(16), dp(16), dp(16))
+
+        statusText = TextView(this)
+        statusText.setTextColor(colorWarn)
+        statusText.textSize = 14f
+        statusCard.addView(statusText)
+
+        val openSettings = Button(this)
+        openSettings.text = "افتح إعدادات إمكانية الوصول"
+        openSettings.setTextColor(Color.parseColor("#0B0F14"))
+        openSettings.backgroundTintList = ColorStateList.valueOf(colorAccent)
+        openSettings.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "مش قادر أفتح الإعدادات", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val openParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        openParams.topMargin = dp(12)
+        statusCard.addView(openSettings, openParams)
+
+        val cardParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        cardParams.topMargin = dp(16)
+        root.addView(statusCard, cardParams)
+
+        // ---- api card ----
+        val apiCard = LinearLayout(this)
+        apiCard.orientation = LinearLayout.VERTICAL
+        apiCard.setBackgroundColor(colorCard)
+        apiCard.setPadding(dp(16), dp(16), dp(16), dp(16))
+
+        val apiLabel = TextView(this)
+        apiLabel.text = "مفتاح Gemini API"
+        apiLabel.setTextColor(colorText)
+        apiLabel.textSize = 15f
+        apiLabel.setTypeface(null, Typeface.BOLD)
+        apiCard.addView(apiLabel)
+
+        val apiHint = TextView(this)
+        apiHint.text = "من aistudio.google.com/apikey — بيتحفظ على جهازك بس، ومش موجود في كود التطبيق."
+        apiHint.setTextColor(colorMuted)
+        apiHint.textSize = 12f
+        apiHint.setPadding(0, dp(4), 0, dp(8))
+        apiCard.addView(apiHint)
+
+        apiInput = EditText(this)
+        apiInput.hint = "AIza..."
+        apiInput.setText(Prefs.apiKey(this))
+        apiInput.setTextColor(colorText)
+        apiInput.setHintTextColor(colorMuted)
+        apiInput.textSize = 14f
+        apiInput.inputType = InputType.TYPE_CLASS_TEXT
+        apiInput.backgroundTintList = ColorStateList.valueOf(colorAccent)
+        apiCard.addView(apiInput)
+
+        val saveKey = Button(this)
+        saveKey.text = "احفظ المفتاح"
+        saveKey.setTextColor(Color.parseColor("#0B0F14"))
+        saveKey.backgroundTintList = ColorStateList.valueOf(colorAccent)
+        saveKey.setOnClickListener {
+            val key = apiInput.text.toString().trim()
+            Prefs.setApiKey(this, key)
+            Toast.makeText(
+                this,
+                if (key.isEmpty()) "اتمسح المفتاح — هشتغل بقواعد محلية" else "اتحفظ المفتاح",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        val saveParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        saveParams.topMargin = dp(10)
+        apiCard.addView(saveKey, saveParams)
+
+        root.addView(apiCard, cardParams)
+
+        // ---- apps ----
+        appsTitle = TextView(this)
+        appsTitle.text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
+        appsTitle.setTextColor(colorText)
+        appsTitle.textSize = 16f
+        appsTitle.setTypeface(null, Typeface.BOLD)
+        appsTitle.setPadding(0, dp(20), 0, dp(8))
+        root.addView(appsTitle)
+
+        val searchInput = EditText(this)
+        searchInput.hint = "دوّر على تطبيق..."
+        searchInput.setHintTextColor(colorMuted)
+        searchInput.setTextColor(colorText)
+        searchInput.textSize = 14f
+        searchInput.backgroundTintList = ColorStateList.valueOf(colorAccent)
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderApps(s?.toString() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        root.addView(searchInput)
+
+        val hint = TextView(this)
+        hint.text = "الرقم جنب كل تطبيق = الدقايق المسموحة في اليوم."
+        hint.setTextColor(colorMuted)
+        hint.textSize = 12f
+        hint.setPadding(0, dp(8), 0, dp(4))
+        root.addView(hint)
+
+        appsContainer = LinearLayout(this)
+        appsContainer.orientation = LinearLayout.VERTICAL
+        root.addView(appsContainer, cardParams)
+
+        return scroll
+    }
+
+    private fun renderApps(text: String) {
+        query = text
+        appsContainer.removeAllViews()
+        val q = query.trim().lowercase()
+        val shown = if (q.isEmpty()) {
+            allApps
+        } else {
+            allApps.filter { it.second.lowercase().contains(q) || it.first.lowercase().contains(q) }
+        }
+
+        if (shown.isEmpty()) {
+            val empty = TextView(this)
+            empty.text = "مفيش تطبيقات بالاسم ده."
+            empty.setTextColor(colorMuted)
+            empty.textSize = 14f
+            appsContainer.addView(empty)
+            return
+        }
+
+        for (app in shown) {
+            val pkg = app.first
+            val label = app.second
+
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(2), 0, dp(2))
+
+            val cb = CheckBox(this)
+            cb.text = label
+            cb.setTextColor(colorText)
+            cb.textSize = 15f
+            cb.isChecked = selectedPackages.contains(pkg)
+            cb.buttonTintList = ColorStateList.valueOf(colorAccent)
+            cb.setOnCheckedChangeListener { _, checked ->
+                if (checked) selectedPackages.add(pkg) else selectedPackages.remove(pkg)
+                Prefs.setBlockedPackages(this, selectedPackages)
+                appsTitle.text = "اختر التطبيقات المقيدة (${selectedPackages.size})"
+            }
+            row.addView(
+                cb,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+
+            val minutes = EditText(this)
+            minutes.inputType = InputType.TYPE_CLASS_NUMBER
+            minutes.setText(Prefs.limitMinutes(this, pkg).toString())
+            minutes.setTextColor(colorText)
+            minutes.textSize = 14f
+            minutes.gravity = Gravity.CENTER
+            minutes.backgroundTintList = ColorStateList.valueOf(colorAccent)
+            minutes.setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) {
+                    saveLimit(pkg, minutes)
+                }
+            }
+            row.addView(
+                minutes,
+                LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+
+            appsContainer.addView(row)
+        }
+    }
+
+    private fun saveLimit(pkg: String, input: EditText) {
+        val parsed = input.text.toString().trim().toIntOrNull() ?: 30
+        val clamped = parsed.coerceIn(1, 600)
+        Prefs.setLimitMinutes(this, pkg, clamped)
+        input.setText(clamped.toString())
+    }
+
+    // ---------------- بيانات النظام ----------------
+
+    private fun loadApps(): List<Pair<String, String>> {
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN)
+        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = try {
+            pm.queryIntentActivities(intent, 0)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return resolved
+            .asSequence()
+            .filter { it.activityInfo.packageName != packageName }
+            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+            .toList()
+    }
+
+    private fun isServiceEnabled(): Boolean {
+        val expected = packageName + "/" + GatekeeperService::class.java.name
+        val enabled = try {
+            Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            )
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+}

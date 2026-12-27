@@ -28,6 +28,18 @@
     <string name="gemini_save">حفظ المفتاح</string>
     <string name="gemini_saved_toast">تم حفظ المفتاح</string>
 
+    <string name="session_section_title">جلسة تركيز</string>
+    <string name="session_subtitle">اختار طول الجلسة — التطبيقات المقيدة بتفضل مقفولة لحد ما الجلسة تخلص.</string>
+    <string name="session_custom_hint">دقايق مخصصة</string>
+    <string name="session_minutes_short">%1$d د</string>
+    <string name="session_start">ابدأ الجلسة</string>
+    <string name="session_end">إنهاء الجلسة</string>
+    <string name="session_running">جلسة تركيز شغالة</string>
+    <string name="session_running_note">كل التطبيقات المقيدة مقفولة لحد ما الجلسة تخلص.</string>
+    <string name="session_started_toast">بدأت جلسة %1$d دقيقة — التطبيقات المقيدة مقفولة.</string>
+    <string name="session_finished_toast">خلصت الجلسة — التطبيقات رجعت لنظام الحارس.</string>
+    <string name="session_bad_minutes">اكتب عدد دقايق من 1 لـ 600.</string>
+
     <string name="timers_section_title">الجلسات النشطة</string>
     <string name="timers_lock_now">قفل فوراً</string>
     <string name="timers_none">مفيش جلسة مفتوحة دلوقتي</string>
@@ -50,4 +62,11 @@
     <string name="block_approved">مسموح (%1$d دقيقة)</string>
     <string name="block_refused">مرفوض</string>
     <string name="block_error">مش قادر أراجع دلوقتي</string>
+    <string name="block_chat_open">أنا الحارس. قولّي محتاج تفتحه ليه، وأنا أقرر.</string>
+    <string name="block_chat_hint">اكتب رسالتك للحارس...</string>
+    <string name="block_send_short">إرسال</string>
+    <string name="block_session_badge">جلسة تركيز</string>
+    <string name="block_session_subtitle">وقت التركيز شغال — التطبيقات المقيدة مقفولة لحد ما الجلسة تخلص.</string>
+    <string name="block_session_note">مفيش نافذة فتح في وسط جلسة تركيز. تقدر تقفل الجلسة من التطبيق نفسه.</string>
+    <string name="block_session_back">رجوع للرئيسية</string>
 </resources>

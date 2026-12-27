@@ -20,6 +20,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
     private val cAmber = "#FBBF24"
 
     private lateinit var content: LinearLayout
+    private lateinit var sessionCard: LinearLayout
     private lateinit var timersCard: LinearLayout
     private lateinit var timersRows: LinearLayout
     private lateinit var permsCard: LinearLayout
@@ -62,11 +64,19 @@ class MainActivity : Activity() {
     private var timerPkgs: List<String> = emptyList()
     private val timerLabels = HashMap<String, TextView>()
 
+    // حالة جلسة التركيز المعروضة
+    private var sessionCountdown: TextView? = null
+    private var sessionProgress: ProgressBar? = null
+    private var lastSessionActive: Boolean? = null
+    private var draftMinutes: Int = 25
+    private var customText: String = ""
+
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
             refreshTimers()
-            if (activeTimerPackages().isNotEmpty()) {
+            refreshSession()
+            if (activeTimerPackages().isNotEmpty() || Prefs.isSessionActive(this@MainActivity)) {
                 handler.postDelayed(this, 1000L)
             }
         }
@@ -302,6 +312,10 @@ class MainActivity : Activity() {
 
         content.addView(buildHeader())
 
+        sessionCard = card()
+        content.addView(sessionCard, cardParams(16))
+        refreshSession(force = true)
+
         timersCard = card()
         val timersHead = TextView(this).apply {
             text = getString(R.string.timers_section_title)
@@ -433,8 +447,263 @@ class MainActivity : Activity() {
     private fun refreshAll() {
         refreshPerms()
         refreshApi()
+        refreshSession()
         refreshTimers()
         refreshApps()
+    }
+
+    // ---------- جلسة التركيز (Pomodoro) ----------
+
+    private fun clock(ms: Long): String {
+        val total = if (ms < 0L) 0L else ms / 1000L
+        val h = total / 3600L
+        val m = (total % 3600L) / 60L
+        val s = total % 60L
+        return if (h > 0L) {
+            String.format("%d:%02d:%02d", h, m, s)
+        } else {
+            String.format("%02d:%02d", m, s)
+        }
+    }
+
+    private fun refreshSession(force: Boolean = false) {
+        val active = Prefs.isSessionActive(this)
+        val rebuild = force || active != lastSessionActive || (active && sessionCountdown == null)
+        if (!rebuild) {
+            updateSessionClock()
+            return
+        }
+        if (lastSessionActive == true && !active && !force) {
+            Prefs.endSession(this)
+            Toast.makeText(
+                this,
+                getString(R.string.session_finished_toast),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        lastSessionActive = active
+        sessionCountdown = null
+        sessionProgress = null
+        sessionCard.removeAllViews()
+        if (active) buildSessionRunning() else buildSessionIdle()
+    }
+
+    private fun updateSessionClock() {
+        val view = sessionCountdown ?: return
+        val left = Prefs.sessionLeftMs(this)
+        view.text = clock(left)
+        val total = Prefs.getSessionMinutes(this) * 60_000L
+        if (total > 0L) {
+            val elapsed = total - left
+            sessionProgress?.progress = (elapsed * 100L / total).toInt().coerceIn(0, 100)
+        }
+    }
+
+    private fun sessionHead(text: String, pillText: String? = null): LinearLayout {
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val title = TextView(this).apply {
+            this.text = text
+            setTextColor(color(cText))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+        }
+        head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (pillText != null) {
+            head.addView(pill(pillText, cSky, "#0E2233", "#1B4A63"))
+        }
+        return head
+    }
+
+    private fun buildSessionIdle() {
+        sessionCard.addView(sessionHead(getString(R.string.session_section_title), "Pomodoro"))
+
+        val note = TextView(this).apply {
+            text = getString(R.string.session_subtitle)
+            setTextColor(color(cMuted))
+            textSize = 11.5f
+            setPadding(0, dp(6), 0, dp(12))
+        }
+        sessionCard.addView(note)
+
+        // بريستات 25 / 50 / 90 + حقل الدقايق المخصصة
+        val presets = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        for (minutes in intArrayOf(25, 50, 90)) {
+            val selected = customText.isBlank() && draftMinutes == minutes
+            val chip = actionButton(
+                getString(R.string.session_minutes_short, minutes),
+                if (selected) "#04121F" else cMuted,
+                if (selected) cSky else "#161C2A",
+                if (selected) null else cBorder,
+                999,
+                13f
+            ) {
+                draftMinutes = minutes
+                customText = ""
+                refreshSession(force = true)
+            }
+            presets.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+            )
+        }
+        sessionCard.addView(presets, cardParams(0))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        val input = EditText(this).apply {
+            hint = getString(R.string.session_custom_hint)
+            setHintTextColor(color(cDim))
+            setTextColor(color(cText))
+            textSize = 14f
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            background = box(cField, 14, cBorder)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_RTL
+            setText(customText)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    customText = s?.toString() ?: ""
+                    draftMinutes = customText.toIntOrNull() ?: 0
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+
+        val start = actionButton(
+            getString(R.string.session_start),
+            "#04170F",
+            cGreen,
+            "#1E5C46",
+            14f
+        ) { startSessionNow() }
+
+        row.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            start,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        )
+        sessionCard.addView(row, cardParams(12))
+    }
+
+    private fun buildSessionRunning() {
+        sessionCard.addView(sessionHead(getString(R.string.session_running), "Pomodoro"))
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(color("#0B2B2A"), color("#0B1220"))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), color("#1E5C46"))
+            }
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+
+        val countdown = TextView(this).apply {
+            text = clock(Prefs.sessionLeftMs(this@MainActivity))
+            setTextColor(color(cText))
+            textSize = 38f
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        sessionCountdown = countdown
+
+        val progress = ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            progress = 0
+            progressTintList = ColorStateList.valueOf(color(cGreen))
+            progressBackgroundTintList = ColorStateList.valueOf(color("#1B2B3A"))
+        }
+        sessionProgress = progress
+
+        val note = TextView(this).apply {
+            text = getString(R.string.session_running_note)
+            setTextColor(color(cMuted))
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+        }
+
+        val end = actionButton(
+            getString(R.string.session_end),
+            cRed,
+            "#2A1416",
+            "#7F1D1D",
+            999,
+            12f
+        ) { endSessionNow() }
+
+        panel.addView(countdown)
+        panel.addView(
+            progress,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(6)
+            ).apply { topMargin = dp(4); bottomMargin = dp(10) }
+        )
+        panel.addView(note)
+
+        sessionCard.addView(panel, cardParams(10))
+        sessionCard.addView(end, cardParams(10))
+        updateSessionClock()
+    }
+
+    private fun startSessionNow() {
+        val minutes = draftMinutes
+        if (minutes < 1 || minutes > 600) {
+            Toast.makeText(
+                this,
+                getString(R.string.session_bad_minutes),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        Prefs.startSession(this, minutes)
+        refreshSession(force = true)
+        refreshTimers()
+        Toast.makeText(
+            this,
+            getString(R.string.session_started_toast, minutes),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun endSessionNow() {
+        Prefs.endSession(this)
+        refreshSession(force = true)
+        refreshTimers()
+        Toast.makeText(
+            this,
+            getString(R.string.session_finished_toast),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun refreshPerms() {

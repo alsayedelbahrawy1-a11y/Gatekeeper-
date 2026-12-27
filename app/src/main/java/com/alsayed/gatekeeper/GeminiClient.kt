@@ -32,7 +32,16 @@ object GeminiClient {
 
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
-    data class Verdict(val decision: String, val minutes: Int, val reply: String)
+    /** سطر واحد في المحادثة: رسالة من المستخدم، أو رد من الحارس. */
+    data class Turn(val fromUser: Boolean, val text: String)
+
+    /** القرار + الرد المعروض + الرد الخام زي ما الموديل رجّعه (بيتبعت تاني في المحادثة). */
+    data class Verdict(
+        val decision: String,
+        val minutes: Int,
+        val reply: String,
+        val raw: String
+    )
 
     /** خطأ راجع من Gemini نفسه: كود الـHTTP + رسالة الـAPI زي ما هي. */
     private class ApiError(val status: Int, val apiMessage: String) :
@@ -40,17 +49,26 @@ object GeminiClient {
         fun readable(): String = "HTTP " + status + " — " + apiMessage
     }
 
-    fun ask(apiKey: String, appLabel: String, reason: String): Result<Verdict> {
+    /** رسالة واحدة (زي 1.6 بالظبط) — بتتحول لمحادثة من دور واحد. */
+    fun ask(apiKey: String, appLabel: String, reason: String): Result<Verdict> =
+        ask(apiKey, appLabel, listOf(Turn(true, reason)))
+
+    /**
+     * محادثة كاملة: أول رسالة بتتحط جوه نفس تعليمات الحارس (buildPrompt) زي ما كانت،
+     * وبعدها باقي المحادثة بتروح كأدوار user/model عشان الموديل يشوف اللي اتقال قبل كده.
+     */
+    fun ask(apiKey: String, appLabel: String, messages: List<Turn>): Result<Verdict> {
         if (apiKey.isBlank()) {
             return Result.failure(
                 IllegalStateException("مفيش مفتاح Gemini محفوظ — الصقه في الشاشة الرئيسية واضغط «حفظ المفتاح».")
             )
         }
-        val prompt = buildPrompt(appLabel, reason)
+        val safeMessages = if (messages.isEmpty()) listOf(Turn(true, "")) else messages
+        val contents = buildContents(appLabel, safeMessages)
         var lastError = "مفيش رد من أي موديل"
         for (model in MODELS) {
             try {
-                return Result.success(parse(call(model, apiKey, prompt)))
+                return Result.success(parse(call(model, apiKey, contents)))
             } catch (e: ApiError) {
                 lastError = e.readable()
             } catch (e: Exception) {
@@ -81,14 +99,26 @@ object GeminiClient {
         append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision")
     }
 
-    private fun call(model: Model, apiKey: String, prompt: String): String {
+    private fun buildContents(appLabel: String, messages: List<Turn>): JSONArray {
+        val contents = JSONArray()
+        val first = messages.first()
+        contents.put(entry("user", buildPrompt(appLabel, first.text)))
+        for (turn in messages.drop(1)) {
+            contents.put(entry(if (turn.fromUser) "user" else "model", turn.text))
+        }
+        return contents
+    }
+
+    private fun entry(role: String, text: String): JSONObject {
+        return JSONObject().apply {
+            put("role", role)
+            put("parts", JSONArray().put(JSONObject().put("text", text)))
+        }
+    }
+
+    private fun call(model: Model, apiKey: String, contents: JSONArray): String {
         val body = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
-                )
-            )
+            put("contents", contents)
             put(
                 "generationConfig",
                 JSONObject().apply {
@@ -171,6 +201,6 @@ object GeminiClient {
         val replyMatch = Regex("REPLY\\s*:?\\s*(.+)", RegexOption.DOT_MATCHES_ALL).find(answer)
         val reply = replyMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: answer.trim()
-        return Verdict(decision, minutes, reply)
+        return Verdict(decision, minutes, reply, answer.trim())
     }
 }

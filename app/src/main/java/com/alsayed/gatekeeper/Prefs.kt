@@ -15,9 +15,14 @@ object Prefs {
     private const val KEY_API = "gemini_api_key"
     private const val KEY_BLOCKED = "blocked_packages"
     private const val KEY_EXPIRY_PREFIX = "expiry_"
+    private const val KEY_SESSION_END = "session_end_at"
+    private const val KEY_SESSION_MINUTES = "session_minutes"
 
     /** أقصى نافذة فتح ممكنة، حتى لو الموديل رجّع رقم أكبر. */
     private const val MAX_UNLOCK_MINUTES = 60
+
+    /** أقصى طول جلسة تركيز (10 ساعات) — حماية من رقم غلط في الحقل المخصص. */
+    private const val MAX_SESSION_MINUTES = 600
 
     private fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -62,4 +67,41 @@ object Prefs {
 
     fun isUnlocked(c: Context, pkg: String): Boolean =
         getExpiry(c, pkg) > System.currentTimeMillis()
+
+    // ---------- جلسة التركيز (Pomodoro) ----------
+
+    /** وقت نهاية الجلسة بالميلي ثانية (0 لو مفيش جلسة). */
+    fun getSessionEnd(c: Context): Long = sp(c).getLong(KEY_SESSION_END, 0L)
+
+    /** طول الجلسة بالدقايق اللي ابدأت بيه (للعداد والنسبة). */
+    fun getSessionMinutes(c: Context): Int = sp(c).getInt(KEY_SESSION_MINUTES, 0)
+
+    fun isSessionActive(c: Context): Boolean =
+        getSessionEnd(c) > System.currentTimeMillis()
+
+    fun sessionLeftMs(c: Context): Long {
+        val left = getSessionEnd(c) - System.currentTimeMillis()
+        return if (left < 0L) 0L else left
+    }
+
+    /**
+     * بتبدأ جلسة تركيز: التطبيقات المقيدة كلها بتقفل لحد آخر الجلسة،
+     * وأي نافذة فتح مفتوحة بتتلغي — الجلسة وقت تركيز، مش وقت استثناءات.
+     */
+    fun startSession(c: Context, minutes: Int): Long {
+        val safe = minutes.coerceIn(1, MAX_SESSION_MINUTES)
+        val end = System.currentTimeMillis() + safe * 60_000L
+        val editor = sp(c).edit()
+        for (pkg in getBlockedPackages(c)) {
+            editor.remove(KEY_EXPIRY_PREFIX + pkg)
+        }
+        editor.putLong(KEY_SESSION_END, end)
+        editor.putInt(KEY_SESSION_MINUTES, safe)
+        editor.apply()
+        return end
+    }
+
+    fun endSession(c: Context) {
+        sp(c).edit().remove(KEY_SESSION_END).remove(KEY_SESSION_MINUTES).apply()
+    }
 }

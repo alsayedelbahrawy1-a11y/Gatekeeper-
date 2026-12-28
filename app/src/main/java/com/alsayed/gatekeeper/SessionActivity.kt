@@ -899,11 +899,12 @@ class SessionActivity : Activity() {
         root.addView(buildTrack(), LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)))
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
-        // تحت: صف واحد فيه التطبيقات المقفولة والتوقف والإنهاء البدري، على اليمين.
+        // تحت: صف واحد، التطبيقات المقفولة على أول الصف من الشمال، والتوقف والإنهاء البدري مع بعض على اليمين.
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            gravity = Gravity.CENTER_VERTICAL
             addView(buildAppsPill())
+            addView(View(this@SessionActivity), LinearLayout.LayoutParams(0, 1, 1f))
             addView(buildPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
                 marginStart = Ui.dp(this@SessionActivity, 12)
             })

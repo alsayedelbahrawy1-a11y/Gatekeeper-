@@ -215,7 +215,7 @@ class SessionSceneView(context: Context) : View(context) {
         val isLand = w > h
         val scale = sceneBase(w, h) / 386f
         silkBands.forEachIndexed { i, b ->
-            val yCenter = h * (if (isLand) b.y + 0.16f else b.y)
+            val yCenter = h * (if (isLand) b.y + 0.28f else b.y)
             val amp = b.amp * (if (isLand) 0.70f else 1.0f) * scale
             val aTop = (b.fillAlpha * 255f).toInt().coerceIn(0, 255)
             val aMid = (b.fillAlpha * 0.45f * 255f).toInt().coerceIn(0, 255)
@@ -413,7 +413,7 @@ class SessionSceneView(context: Context) : View(context) {
         drawBaseBg(canvas, w, h, 0.76f, lerp(0.07f, 0.17f, p))
 
         val isLand = w > h
-        val baseY = h * (if (isLand) 1.10f else 0.84f)
+        val baseY = h * (if (isLand) 0.71f else 0.84f)
         val unit = sceneBase(w, h) * (if (isLand) 0.25f else 0.27f)
         val s = unit / 104f
         val cx = w * 0.5f
@@ -531,7 +531,7 @@ class SessionSceneView(context: Context) : View(context) {
 
         for (i in silkBands.indices) {
             val b = silkBands[i]
-            val yCenter = h * (if (isLand) b.y + 0.16f else b.y)
+            val yCenter = h * (if (isLand) b.y + 0.28f else b.y)
             val amp = b.amp * (if (isLand) 0.70f else 1.0f) * scale
 
             path.reset()
@@ -600,7 +600,7 @@ class SessionSceneView(context: Context) : View(context) {
         val isLand = w > h
         val s = sceneBase(w, h) / 386f
         val cx = w * 0.5f
-        val cy = h * (if (isLand) 0.88f else 0.66f)
+        val cy = h * (if (isLand) 0.72f else 0.66f)
         val maxR = sceneBase(w, h) * (if (isLand) 0.26f else 0.42f)
         val rings = 12
         val totalProgress = p * rings

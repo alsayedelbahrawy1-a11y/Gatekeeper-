@@ -141,7 +141,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** بينزّل شاشة الإعدادات لحد قسم الأذونات (بيفتح من دليل بدء الجلسة). */
+    /** بينزّل شاشة الإعدادات لحد قسم الأذونات (بيفتح من دليل بدء الجلسة أو بانر النهاردة). */
     private fun scrollToPermissions() {
         val scroll = settingsScrollRef ?: return
         val card = permissionsCardRef ?: return
@@ -154,6 +154,15 @@ class MainActivity : Activity() {
         handler.removeCallbacks(liveTick)
         tickerActive = false
         super.onPause()
+    }
+
+    private fun permissionsProgress(): Pair<Int, Int> {
+        val coreOn = Ui.countPermissionsGranted(this)
+        val notifState = AppPermissions.notificationsState(this)
+        val alarmState = AppPermissions.exactAlarmsState(this)
+        val extraTotal = listOf(notifState, alarmState).count { it != AppPermissions.State.NOT_NEEDED }
+        val extraOn = listOf(notifState, alarmState).count { it == AppPermissions.State.ON }
+        return (coreOn + extraOn) to (3 + extraTotal)
     }
 
     private fun hasAnyLiveTimer(): Boolean {
@@ -503,8 +512,8 @@ class MainActivity : Activity() {
         }
         body.addView(splitRow, cardLp(16))
 
-        val permsGranted = Ui.countPermissionsGranted(this)
-        if (permsGranted < 3) {
+        val (permsReady, permsTotal) = permissionsProgress()
+        if (permsReady < permsTotal) {
             val warnCard = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -513,9 +522,10 @@ class MainActivity : Activity() {
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    currentTab = 4
+                    currentTab = SETTINGS_TAB
                     updateTabStyles()
                     renderCurrentTab()
+                    scrollToPermissions()
                 }
                 addView(
                     Ui.iconChip(
@@ -533,7 +543,7 @@ class MainActivity : Activity() {
                     }
                 )
                 addView(TextView(this@MainActivity).apply {
-                    text = "Permissions $permsGranted/3 \u2014 finish setup"
+                    text = "Permissions $permsReady/$permsTotal \u2014 finish setup"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.AMBER)
@@ -610,7 +620,7 @@ class MainActivity : Activity() {
                 row.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(Ui.dp(this@MainActivity, 11), 0, Ui.dp(this@MainActivity, 8), 0)
-                    addView(TextView(this@MainActivity).apply {
+                    addView(TextView(this).apply {
                         text = Ui.safeAppLabel(this@MainActivity, pkg)
                         typeface = Ui.SANS_MEDIUM
                         textSize = 14f
@@ -652,8 +662,18 @@ class MainActivity : Activity() {
                         GradientDrawable.Orientation.LEFT_RIGHT
                     )
                 }
+                val windowMin = Prefs.grantedMinutes(this, pkg).let { if (it <= 0) 15 else it }
+                val initialFrac = (leftMs.toFloat() / (windowMin * 60_000f)).coerceIn(0.03f, 1f)
                 openWindowDrainRefs[pkg] = drain
-                track.addView(drain, FrameLayout.LayoutParams(Ui.dp(this, 80), Ui.dp(this, 4)))
+                track.addView(drain, FrameLayout.LayoutParams(0, Ui.dp(this, 4)))
+                track.post {
+                    val lp = drain.layoutParams as? FrameLayout.LayoutParams
+                    val parentW = track.width
+                    if (lp != null && parentW > 0) {
+                        lp.width = (parentW * initialFrac).roundToInt()
+                        drain.layoutParams = lp
+                    }
+                }
                 unlockCard.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 4)).apply {
                     topMargin = Ui.dp(this@MainActivity, 10)
                 })
@@ -1386,13 +1406,7 @@ class MainActivity : Activity() {
     private fun renderSettingsTab() {
         val (scroll, body) = newTabScroll()
         settingsScrollRef = scroll
-        val permsGranted = Ui.countPermissionsGranted(this)
-        val notifState = AppPermissions.notificationsState(this)
-        val alarmState = AppPermissions.exactAlarmsState(this)
-        val extraTotal = listOf(notifState, alarmState).count { it != AppPermissions.State.NOT_NEEDED }
-        val extraOn = listOf(notifState, alarmState).count { it == AppPermissions.State.ON }
-        val permsReady = permsGranted + extraOn
-        val permsTotal = 3 + extraTotal
+        val (permsReady, permsTotal) = permissionsProgress()
 
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1415,6 +1429,7 @@ class MainActivity : Activity() {
                 setPadding(0, 0, 0, Ui.dp(this@MainActivity, 8))
             })
         }
+        permissionsCardRef = permsCard
 
         fun permRow(icon: IconKind, title: String, desc: String, ok: Boolean, onTap: () -> Unit) {
             val row = LinearLayout(this).apply {

@@ -21,11 +21,18 @@ class BreakView(
     private val ringView: RingMeterView
     private val countdownView: TextView
     private var lastFormatted: String = ""
+    private var lastClockSize: Float = 0f
     private var finished: Boolean = false
 
     /** في الوضع الأفقي الشاشة قصيرة، فالحلقة بتصغر والكارت والكلام بيقفوا جنب بعض. */
     private val isLandscape: Boolean =
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun clockTextSize(clock: String): Float = if (clock.length > 5) {
+        if (isLandscape) 28f else 38f
+    } else {
+        if (isLandscape) 40f else 52f
+    }
 
     init {
         isClickable = true
@@ -61,11 +68,12 @@ class BreakView(
 
         val initialClock = Ui.formatClock(totalMs)
         lastFormatted = initialClock
+        lastClockSize = clockTextSize(initialClock)
 
         countdownView = Ui.noBreak(TextView(activity).apply {
             text = initialClock
             typeface = Typeface.create("serif", Typeface.NORMAL)
-            textSize = if (isLandscape) 40f else 52f
+            textSize = lastClockSize
             setTextColor(Ui.CREAM)
             gravity = Gravity.CENTER
             includeFontPadding = false
@@ -254,6 +262,11 @@ class BreakView(
         val formatted = Ui.formatClock(clamped)
         if (formatted != lastFormatted) {
             lastFormatted = formatted
+            val size = clockTextSize(formatted)
+            if (size != lastClockSize) {
+                lastClockSize = size
+                countdownView.textSize = size
+            }
             countdownView.text = formatted
         }
         val frac = (clamped.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)

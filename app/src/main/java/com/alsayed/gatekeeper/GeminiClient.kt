@@ -71,6 +71,11 @@ object GeminiClient {
                 return Result.success(parse(call(model, apiKey, contents)))
             } catch (e: ApiError) {
                 lastError = e.readable()
+                if (e.status == 401 || e.status == 403 || isInvalidKeyError(e)) {
+                    return Result.failure(
+                        IllegalStateException("مفتاح Gemini مرفوض أو غير صحيح: " + lastError)
+                    )
+                }
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
             }
@@ -80,6 +85,14 @@ object GeminiClient {
                 "كل موديلات Gemini فشلت (" + MODELS.size + " موديل). آخر خطأ: " + lastError
             )
         )
+    }
+
+    private fun isInvalidKeyError(e: ApiError): Boolean {
+        if (e.status != 400) return false
+        val msg = e.apiMessage.lowercase()
+        return msg.contains("api_key_invalid") ||
+            msg.contains("api key not valid") ||
+            msg.contains("invalid api key")
     }
 
     private fun buildPrompt(appLabel: String, reason: String): String = buildString {
@@ -133,29 +146,45 @@ object GeminiClient {
             )
         }
 
-        val url = URL(BASE + "/" + model.id + ":generateContent?key=" + apiKey)
+        val url = URL(BASE + "/" + model.id + ":generateContent")
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        conn.connectTimeout = 15000
-        conn.readTimeout = 30000
+        conn.setRequestProperty("x-goog-api-key", apiKey)
+        conn.connectTimeout = 10000
+        conn.readTimeout = 15000
         conn.doOutput = true
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            val text = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            } else {
+                ""
+            }
             if (code !in 200..299) throw apiError(code, text)
 
             val json = JSONObject(text)
             val candidates = json.optJSONArray("candidates")
-                ?: throw IllegalStateException("رد غير متوقع من Gemini")
+                ?: throw IllegalStateException(
+                    json.optJSONObject("promptFeedback")?.optString("blockReason")
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { "Gemini blocked prompt: $it" }
+                        ?: "رد غير متوقع من Gemini"
+                )
             if (candidates.length() == 0) throw IllegalStateException("Gemini رجع رد فاضي")
 
             // بنجمع كل الأجزاء ما عدا أجزاء التفكير (thought) اللي بعض الموديلات بترجّعها.
-            val parts = candidates.getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
+            val candidate = candidates.getJSONObject(0)
+            val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
+            if (parts == null) {
+                val finishReason = candidate.optString("finishReason", "")
+                throw IllegalStateException(
+                    if (finishReason.isNotBlank()) "Gemini stopped: $finishReason"
+                    else "Gemini رجع رد فاضي"
+                )
+            }
             val answer = StringBuilder()
             for (i in 0 until parts.length()) {
                 val part = parts.optJSONObject(i) ?: continue
@@ -172,6 +201,7 @@ object GeminiClient {
     }
 
     private fun apiError(code: Int, text: String): ApiError {
+        if (text.isBlank()) return ApiError(code, "Empty error response")
         val message = try {
             JSONObject(text).optJSONObject("error")?.optString("message")
                 ?.takeIf { it.isNotBlank() }

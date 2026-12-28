@@ -466,6 +466,15 @@ object Ui {
             visibility = if (todayFocusMinutes != null) View.VISIBLE else View.GONE
         }
 
+        val customHintTv = TextView(ctx).apply {
+            typeface = SANS
+            textSize = 11.5f
+            setTextColor(AMBER)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(0, dp(ctx, 8), 0, 0)
+        }
+
         val hrsIn = EditText(ctx).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText((goalMinutes / 60).toString())
@@ -526,8 +535,12 @@ object Ui {
                 hrsIn.setText((goalMinutes / 60).toString())
                 minsIn.setText((goalMinutes % 60).toString())
                 updatingInputs = false
+                customHintTv.visibility = View.GONE
             }
             customRow.visibility = if (customOpen) View.VISIBLE else View.GONE
+            if (!customOpen) {
+                customHintTv.visibility = View.GONE
+            }
             chipButtons.forEach { (preset, tv) ->
                 val active = if (preset == -1) (customOpen || !presets.contains(goalMinutes)) else (!customOpen && goalMinutes == preset)
                 tv.background = roundRect(
@@ -641,13 +654,25 @@ object Ui {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 if (updatingInputs) return
-                val h = (hrsIn.text.toString().toIntOrNull() ?: 0).coerceIn(0, 16)
-                val m = (minsIn.text.toString().toIntOrNull() ?: 0).coerceIn(0, 59)
-                val total = h * 60 + m
-                if (total >= 5) {
-                    goalMinutes = total
-                    syncUi(skipInputs = true)
+                val rawH = hrsIn.text.toString().toIntOrNull() ?: 0
+                val rawM = minsIn.text.toString().toIntOrNull() ?: 0
+                val h = rawH.coerceIn(0, 16)
+                val m = rawM.coerceIn(0, 59)
+                val rawTotal = h * 60 + m
+                val hint = when {
+                    rawH > 16 || rawTotal > 960 -> "Maximum daily goal is 16h."
+                    rawM > 59 -> "Minutes capped at 59."
+                    rawTotal < 5 -> "Minimum daily goal is 5m."
+                    else -> null
                 }
+                if (hint != null) {
+                    customHintTv.text = hint
+                    customHintTv.visibility = View.VISIBLE
+                } else {
+                    customHintTv.visibility = View.GONE
+                }
+                goalMinutes = rawTotal.coerceIn(5, 960)
+                syncUi(skipInputs = true)
             }
             override fun afterTextChanged(s: Editable?) {}
         }
@@ -657,6 +682,7 @@ object Ui {
         wrap.addView(customRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(ctx, 14)
         })
+        wrap.addView(customHintTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         wrap.addView(previewTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(ctx, 16)
         })
@@ -743,14 +769,21 @@ object Ui {
     }
 
     fun formatClock(ms: Long): String {
-        val totalSeconds = (ms.coerceAtLeast(0L)) / 1000L
-        val m = totalSeconds / 60L
+        val clamped = ms.coerceAtLeast(0L)
+        val totalSeconds = if (clamped > 0L) (clamped + 999L) / 1000L else 0L
+        val h = totalSeconds / 3600L
+        val m = (totalSeconds % 3600L) / 60L
         val s = totalSeconds % 60L
-        return String.format(Locale.US, "%02d:%02d", m, s)
+        return if (h > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
     }
 
     fun formatClockShort(ms: Long): String {
-        val totalSeconds = (ms.coerceAtLeast(0L)) / 1000L
+        val clamped = ms.coerceAtLeast(0L)
+        val totalSeconds = if (clamped > 0L) (clamped + 999L) / 1000L else 0L
         val m = totalSeconds / 60L
         val s = totalSeconds % 60L
         return String.format(Locale.US, "%d:%02d", m, s)

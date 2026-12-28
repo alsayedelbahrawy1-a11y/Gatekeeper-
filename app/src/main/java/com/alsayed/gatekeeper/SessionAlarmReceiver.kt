@@ -1,5 +1,6 @@
 package com.alsayed.gatekeeper
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -50,11 +51,14 @@ class SessionAlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** بعد ما الجهاز يقوم من ريستارت، منعيد تسليح منبّه الجلسة. */
+/** بعد ما الجهاز يقوم من ريستارت أو يتمنح إذن المنبّهات الدقيقة، بنعيد تسليح منبّه الجلسة. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val app = context?.applicationContext ?: return
-        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val action = intent?.action
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ) return
         runAlertReceiver(this) { onDone ->
             SessionAlarm.rearm(app, onDone)
         }

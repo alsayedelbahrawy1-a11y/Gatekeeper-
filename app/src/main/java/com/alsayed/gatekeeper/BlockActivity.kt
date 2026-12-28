@@ -32,6 +32,7 @@ class BlockActivity : Activity() {
     private var passReply: String? = null
     private var submittedReason: String? = null
     private var lastError: String? = null
+    private var skipFirstResume = false
 
     private val handler = Handler(Looper.getMainLooper())
     private var holdTimerTv: TextView? = null
@@ -113,6 +114,7 @@ class BlockActivity : Activity() {
         Ui.applyDarkWindow(this)
         resetAndRead(intent)
         buildScreen()
+        skipFirstResume = true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -120,6 +122,64 @@ class BlockActivity : Activity() {
         setIntent(intent)
         resetAndRead(intent)
         buildScreen()
+        skipFirstResume = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (skipFirstResume) {
+            skipFirstResume = false
+            return
+        }
+        handler.removeCallbacks(holdTick)
+        handler.removeCallbacks(sessionTick)
+        handler.removeCallbacks(breakTick)
+
+        if (completeExpiredSessionIfNeeded()) {
+            buildScreen()
+            return
+        }
+
+        when {
+            sessionTimerTv != null -> {
+                when {
+                    Prefs.isSessionActive(this) -> handler.post(sessionTick)
+                    Prefs.isSessionPaused(this) -> {
+                        sessionTimerTv?.text = Ui.formatClock(Prefs.pausedLeftMs(this))
+                        sessionSubtitleTv?.text = "Session paused"
+                    }
+                    else -> buildScreen()
+                }
+            }
+            breakTimerTv != null -> {
+                if (Prefs.isBreakActive(this)) {
+                    handler.post(breakTick)
+                } else {
+                    Prefs.endBreak(this)
+                    buildScreen()
+                }
+            }
+            holdTimerTv != null -> {
+                val leftMs = getHoldUntil(targetPkg) - System.currentTimeMillis()
+                if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || Prefs.isBreakActive(this) || leftMs <= 0L) {
+                    if (leftMs <= 0L) clearHold(targetPkg)
+                    buildScreen()
+                } else {
+                    handler.post(holdTick)
+                }
+            }
+            Prefs.isSessionActive(this) ||
+                Prefs.isSessionPaused(this) ||
+                Prefs.isBreakActive(this) ||
+                getHoldUntil(targetPkg) > System.currentTimeMillis() -> buildScreen()
+        }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(holdTick)
+        handler.removeCallbacks(sessionTick)
+        handler.removeCallbacks(breakTick)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -241,7 +301,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this@BlockActivity).apply {
+            addView(TextView(this).apply {
                 this.text = text
                 typeface = Ui.SANS
                 textSize = 14.5f
@@ -260,7 +320,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this@BlockActivity).apply {
+            addView(TextView(this).apply {
                 this.text = text
                 typeface = Ui.SANS_MEDIUM
                 textSize = 14.5f
@@ -279,7 +339,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this@BlockActivity).apply {
+            addView(TextView(this).apply {
                 this.text = text
                 typeface = Ui.SANS
                 textSize = 13f
@@ -356,7 +416,7 @@ class BlockActivity : Activity() {
                 return
             }
             breakTimerTv?.text = Ui.formatClock(left)
-            handler.postDelayed(this, 1000L)
+            handler.postDelayed(this, left.coerceIn(50L, 1000L))
         }
     }
 

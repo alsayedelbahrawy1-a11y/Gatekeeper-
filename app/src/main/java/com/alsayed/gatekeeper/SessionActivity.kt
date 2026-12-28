@@ -15,7 +15,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -219,6 +221,11 @@ class SessionActivity : Activity() {
         customInputView?.let { customInputText = it.text.toString() }
     }
 
+    private fun setupHeroDuration(rawCustom: String): String {
+        val parsed = if (showCustomInput) rawCustom.trim().toIntOrNull() else null
+        return Ui.formatDuration(if (parsed != null && parsed in 1..600) parsed else chosenMinutes)
+    }
+
     private fun renderSetup() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
@@ -282,7 +289,7 @@ class SessionActivity : Activity() {
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val heroTv = TextView(this).apply {
-            text = Ui.formatDuration(chosenMinutes)
+            text = setupHeroDuration(customInputText)
             typeface = Ui.SERIF
             textSize = 66f
             setTextColor(Ui.TEXT)
@@ -321,6 +328,16 @@ class SessionActivity : Activity() {
                 Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
             )
             setPadding(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 12))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    customInputText = s?.toString() ?: ""
+                    if (showCustomInput) {
+                        heroTv.text = setupHeroDuration(customInputText)
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
         }
         customInputView = customInput
 
@@ -353,6 +370,7 @@ class SessionActivity : Activity() {
                     IconAnim.tapBounce(this)
                     if (m == -1) {
                         showCustomInput = true
+                        heroTv.text = setupHeroDuration(customInput.text.toString())
                     } else {
                         showCustomInput = false
                         chosenMinutes = m
@@ -942,7 +960,7 @@ class SessionActivity : Activity() {
         })
 
         val heroTv = TextView(this).apply {
-            text = Ui.formatDuration(chosenMinutes)
+            text = setupHeroDuration(customInputText)
             typeface = Ui.SERIF
             textSize = 52f
             setTextColor(Ui.TEXT)
@@ -982,6 +1000,16 @@ class SessionActivity : Activity() {
                 Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
             )
             setPadding(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    customInputText = s?.toString() ?: ""
+                    if (showCustomInput) {
+                        heroTv.text = setupHeroDuration(customInputText)
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
         }
         customInputView = customInput
 
@@ -1014,6 +1042,7 @@ class SessionActivity : Activity() {
                     IconAnim.tapBounce(this)
                     if (m == -1) {
                         showCustomInput = true
+                        heroTv.text = setupHeroDuration(customInput.text.toString())
                     } else {
                         showCustomInput = false
                         chosenMinutes = m

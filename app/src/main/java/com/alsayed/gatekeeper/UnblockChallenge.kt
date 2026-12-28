@@ -14,6 +14,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.lang.ref.WeakReference
 import java.security.SecureRandom
 
 /**
@@ -33,8 +34,8 @@ object UnblockChallenge {
 
     private val random = SecureRandom()
 
-    /** dialog واحد بس في نفس الوقت. */
-    private var showing = false
+    /** dialog واحد بس في نفس الوقت، من غير تسريب مرجع للـActivity. */
+    private var activeDialog: WeakReference<Dialog>? = null
 
     /**
      * نقطة الدخول الوحيدة: بيفتح التحدي لـ [appLabel].
@@ -47,8 +48,15 @@ object UnblockChallenge {
         onPassed: () -> Unit,
         onClosed: () -> Unit = {}
     ) {
-        if (showing) return
-        showing = true
+        if (activity.isFinishing || activity.isDestroyed) {
+            onClosed()
+            return
+        }
+        val existing = activeDialog?.get()
+        if (existing != null && existing.isShowing) {
+            onClosed()
+            return
+        }
 
         val ctx: Context = activity
         var code = newCode()
@@ -123,6 +131,7 @@ object UnblockChallenge {
             isSingleLine = false
             minLines = 2
             maxLines = 3
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
@@ -174,7 +183,9 @@ object UnblockChallenge {
         dialog.setContentView(scroller)
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnDismissListener {
-            showing = false
+            if (activeDialog?.get() === dialog) {
+                activeDialog = null
+            }
             code = ""
             if (passed) onPassed()
             onClosed()
@@ -185,12 +196,20 @@ object UnblockChallenge {
             setDimAmount(0.6f)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        dialog.show()
-        // بعد show() عشان العرض ميتلغيش.
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
-        )
+        try {
+            activeDialog = WeakReference(dialog)
+            dialog.show()
+            // بعد show() عشان العرض ميتلغيش.
+            dialog.window?.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+        } catch (_: Throwable) {
+            if (activeDialog?.get() === dialog) {
+                activeDialog = null
+            }
+            onClosed()
+        }
     }
 
     /** كود من 45 لـ 60 حرف: كابيتال وسمول وأرقام ورموز، ومضمون إن كل نوع فيهم موجود. */

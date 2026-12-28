@@ -16,49 +16,72 @@ import android.view.HapticFeedbackConstants
 /**
  * تنبيه آخر جلسة التركيز: رجّة قصيرة + صوت، عشان يبان حتى لو مش باصص على الموبايل.
  *
- * مفيش إذن ولا مكتبة زيادة: لو الرجّة مش متاحة على الجهاز (أو مرفوضة) بنرجع للـhaptic
- * العادي، ولو مفيش صوت بنعمل نغمة من الـToneGenerator. التطبيق مش بيقع في أي حالة.
+ * [fire] بالـContext بيتنادى من أي حتة (زي خدمة إمكانية الوصول) ومحتاجش شاشة،
+ * و[fire] بالـActivity بيستخدم نفس الحاجة ويزوّد الـhaptic لما الجهاز ميلقاش رجّة.
+ * مفيش إذن ولا مكتبة زيادة، والتطبيق مش بيقع في أي حالة.
  */
 object SessionEndAlert {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    fun fire(activity: Activity) {
-        vibrate(activity)
-        sound(activity)
+    /** التنبيه من أي حتة في التطبيق، حتى لو مفيش شاشة قدام المستخدم. */
+    fun fire(context: Context) {
+        vibrate(context)
+        sound(context)
     }
 
-    private fun vibrate(activity: Activity) {
+    /** نفس التنبيه من شاشة موجودة: لو مفيش رجّة، بنعمل haptic بدلها. */
+    fun fire(activity: Activity) {
+        val vibrated = vibrate(activity)
+        sound(activity)
+        if (!vibrated) haptic(activity)
+    }
+
+    private fun vibratorFor(context: Context): Vibrator? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            legacyVibrator(context)
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun legacyVibrator(context: Context): Vibrator? =
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+
+    /** بترجّع true لو الرجّة اشتغلت فعلًا. */
+    private fun vibrate(context: Context): Boolean {
         val pattern = longArrayOf(0L, 220L, 140L, 220L, 140L, 420L)
-        try {
-            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (activity.getSystemService(Context.VIBRATOR_SERVICE) as? VibratorManager)?.defaultVibrator
+        return try {
+            val vibrator = vibratorFor(context)
+            if (vibrator == null || !vibrator.hasVibrator()) {
+                false
             } else {
-                legacyVibrator(activity)
-            }
-            if (vibrator != null && vibrator.hasVibrator()) {
                 vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-                return
+                true
             }
         } catch (_: Throwable) {
-            // مفيش إذن أو الجهاز مش بيدعم الرجّة — بنكمل للـhaptic.
+            // مفيش إذن أو الجهاز مش بيدعم الرجّة — بنكمّل عادي.
+            false
         }
+    }
+
+    private fun haptic(activity: Activity) {
         try {
             activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         } catch (_: Throwable) {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun legacyVibrator(activity: Activity): Vibrator? =
-        activity.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-
-    private fun sound(activity: Activity) {
+    private fun sound(context: Context) {
+        val app = context.applicationContext
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            val ringtone = if (uri != null) RingtoneManager.getRingtone(activity.applicationContext, uri) else null
+            val ringtone = if (uri != null) RingtoneManager.getRingtone(app, uri) else null
             if (ringtone != null) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringtone.isLooping = false
                 ringtone.play()

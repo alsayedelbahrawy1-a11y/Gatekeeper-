@@ -38,6 +38,9 @@ object Prefs {
     private const val KEY_SESSIONS_DAY = "sessions_day"
     private const val KEY_SESSIONS_COUNT = "sessions_completed_today"
 
+    /** آخر نهاية جلسة اتطلق لها تنبيه — عشان التنبيه ميلعبش مرتين لنفس الجلسة. */
+    private const val KEY_ALERTED_SESSION_END = "alerted_session_end_at"
+
     private const val KEY_ONBOARDED = "onboarding_done"
     private const val KEY_NAME = "user_name"
     private const val KEY_GOALS = "user_goals"
@@ -326,6 +329,32 @@ object Prefs {
         val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
         startBreak(c, breakLength, isLong)
         return BreakPlan(breakLength, isLong, minutes, done)
+    }
+
+    // ---------- تنبيه آخر الجلسة ----------
+
+    /** آخر نهاية جلسة اتطلق لها تنبيه (0 لو مفيش). */
+    fun alertedSessionEnd(c: Context): Long = sp(c).getLong(KEY_ALERTED_SESSION_END, 0L)
+
+    /** بتسجّل إن تنبيه نهاية الجلسة دي اتاخد خلاص. */
+    fun markSessionEndAlerted(c: Context, endAt: Long) {
+        if (endAt <= 0L) return
+        sp(c).edit().putLong(KEY_ALERTED_SESSION_END, endAt).apply()
+    }
+
+    /** الجلسة عدّت ومحتاجة تنبيه لسه ما اتطلقش. */
+    fun sessionEndAlertPending(c: Context): Boolean {
+        val end = getSessionEnd(c)
+        if (end <= 0L) return false
+        if (System.currentTimeMillis() < end) return false
+        return alertedSessionEnd(c) != end
+    }
+
+    /** في جلسة شغالة أو مستنية تنبيه — الخدمة بتفضل صاحية عليها. */
+    fun sessionAlertWatch(c: Context): Boolean {
+        val end = getSessionEnd(c)
+        if (end <= 0L) return false
+        return System.currentTimeMillis() < end || alertedSessionEnd(c) != end
     }
 
     // ---------- أرقام اليوم والسلسلة ----------

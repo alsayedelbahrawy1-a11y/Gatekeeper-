@@ -46,7 +46,14 @@ class GatekeeperService : AccessibilityService() {
                 }
             }
 
-            if (hasActiveUnlock) {
+            // تنبيه آخر الجلسة بيتطلق من هنا، عشان يشتغل مهما كان اللي قدام الشاشة.
+            val sessionEnd = Prefs.getSessionEnd(this@GatekeeperService)
+            if (sessionEnd > 0L && now >= sessionEnd && Prefs.alertedSessionEnd(this@GatekeeperService) != sessionEnd) {
+                Prefs.markSessionEndAlerted(this@GatekeeperService, sessionEnd)
+                SessionEndAlert.fire(this@GatekeeperService)
+            }
+
+            if (hasActiveUnlock || Prefs.sessionAlertWatch(this@GatekeeperService)) {
                 handler.postDelayed(this, 1000L)
             } else {
                 tickerRunning = false
@@ -66,7 +73,7 @@ class GatekeeperService : AccessibilityService() {
         if (tickerRunning) return
         val now = System.currentTimeMillis()
         val anyActive = Prefs.getBlockedPackages(this).any { Prefs.getExpiry(this, it) > now }
-        if (anyActive) {
+        if (anyActive || Prefs.sessionAlertWatch(this)) {
             tickerRunning = true
             handler.post(tickerRunnable)
         }

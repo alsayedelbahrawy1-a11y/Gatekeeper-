@@ -480,12 +480,16 @@ class SessionActivity : Activity() {
     /** الجلسة خلصت لآخرها: تنبيه، تسجيل الجلسة، وبعدها شاشة الاستراحة. */
     private fun completeSessionAndBreak(alert: Boolean) {
         handler.removeCallbacks(tick)
+        val endedAt = Prefs.getSessionEnd(this)
         val plan = Prefs.completeSession(this)
         if (plan == null) {
             renderSetup()
             return
         }
-        if (alert) {
+        // الخدمة كمان بتراقب آخر الجلسة، فبنسجّل التنبيه قبل ما نطلقه هنا عشان ميلعبش مرتين.
+        val alreadyAlerted = endedAt > 0L && Prefs.alertedSessionEnd(this) == endedAt
+        Prefs.markSessionEndAlerted(this, endedAt)
+        if (alert && !alreadyAlerted) {
             SessionEndAlert.fire(this)
             val label = if (plan.isLong) "Long break" else "Break"
             Toast.makeText(this, "Session complete \u00B7 $label ${plan.minutes} min", Toast.LENGTH_LONG).show()

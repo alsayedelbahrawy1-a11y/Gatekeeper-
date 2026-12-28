@@ -324,9 +324,20 @@ class SessionActivity : Activity() {
         barFill = null
         topSpacerLp = null
         exitFocusMode()
-        val scene = SessionSceneView(this)
-        val root = if (isLandscape()) buildSetupLandscape(scene) else buildSetupPortrait(scene)
-        presentScene(root, scene, padForIme = true)
+        // شاشة الإعداد القديمة اتشالت من المسار: تاب Focus هو اللي بيملك الإعداد دلوقتي.
+        // لو الجلسة اتفتحت ومفيش حاجة تتعرض (لا جلسة، ولا استراحة، ولا استراحة مستنية)
+        // بنقفل الجلسة ونرجّع المستخدم لتاب Focus في MainActivity.
+        returnToFocusTab()
+    }
+
+    /** رجوع لـMainActivity على تاب Focus بدل شاشة إعداد جوه الجلسة. */
+    private fun returnToFocusTab() {
+        val back = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_SHOW_FOCUS, true)
+        }
+        startActivity(back)
+        finish()
     }
 
     private fun buildTaskInput(compact: Boolean): EditText {
@@ -1789,7 +1800,11 @@ class SessionActivity : Activity() {
                 })
             }
             addView(Ui.noBreak(TextView(this@SessionActivity).apply {
-                text = if (blocked.isEmpty()) "No apps selected" else "${blocked.size} apps selected"
+                text = when {
+                    blocked.isEmpty() -> "No apps selected"
+                    blocked.size == 1 -> "1 app selected"
+                    else -> "${blocked.size} apps selected"
+                }
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12.5f
                 setTextColor(Ui.TEXT)

@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='30' versionName='4.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='31' versionName='4.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -108,7 +108,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save preset" "Working on (optional)"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save preset" "Working on (optional)" "1 app blocked" "1 app selected"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -141,12 +141,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.1.0
-          name: Awareness 4.1.0
+          tag_name: v4.2.0
+          name: Awareness 4.2.0
           body: |
-            نسخة 4.1: التاسك والقوالب بقوا متاحين من تاب Focus نفسه.
-            - **خانة التاسك:** حقل اختياري "Working on (optional)..." تحت كارت التطبيقات المحجوبة وفوق زرار البدء، بيتحفظ أول ما تكتبه وبيرجع زي ما هو، وبيتبعت مع الجلسة. مخفي وقت أي جلسة أو استراحة شغالة، ومش بيظهر تحت العدّاد ولا في أي إشعار.
-            - **حفظ القالب:** زرار "+ Save preset" جنب شرائح المدة بيحفظ الدقايق الحالية وستايل المشهد والصوت والتاسك (لو مكتوب) باسم تختاره، بحد أقصى 6 قوالب.
-            - **التحكم في القوالب:** ضغطة على أي قالب بتشغّل الجلسة بيه، وضغطة طويلة بتحذفه بعد تأكيد.
-            - شاشة إعداد الجلسة القديمة اتسابت زي ما هي.
+            نسخة 4.2: نهاية الاستراحة بترجّعك لتاب Focus، ومفيش شاشة إعداد قديمة تاني.
+            - **بعد الاستراحة:** بتفضل في حالة "Break finished" فيها `Start next session` و`Back to setup`، و`Back to setup` بيقفل شاشة الجلسة ويرجّعك لتاب Focus في التطبيق.
+            - **شاشة الإعداد القديمة اتشالت من المسار:** لو شاشة الجلسة اتفتحت ومفيش جلسة ولا استراحة ولا استراحة مستنية، بتقفل نفسها وترجّعك لتاب Focus بدل ما تعرض شاشة إعداد جوه الجلسة.
+            - **تصحيح النص:** "1 app blocked" و"1 app selected" بالمفرد بدل "1 apps".
           files: app/build/outputs/apk/debug/app-debug.apk

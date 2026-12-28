@@ -126,6 +126,8 @@ class MainActivity : Activity() {
         } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
             currentTab = SETTINGS_TAB
             pendingPermissionsScroll = true
+        } else if (intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true) {
+            currentTab = FOCUS_TAB
         }
         Ui.applyDarkWindow(this)
         selectedPackages.clear()
@@ -189,6 +191,13 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (intent == null) return
         setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_SHOW_FOCUS, false)) {
+            currentTab = FOCUS_TAB
+            updateTabStyles()
+            renderCurrentTab()
+            restartTicker()
+            return
+        }
         if (intent.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false)) {
             currentTab = SETTINGS_TAB
             pendingPermissionsScroll = true
@@ -1991,7 +2000,11 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.noBreak(TextView(this@MainActivity).apply {
-                    text = if (blocked.isEmpty()) "No apps blocked" else "${blocked.size} apps blocked"
+                    text = when {
+                        blocked.isEmpty() -> "No apps blocked"
+                        blocked.size == 1 -> "1 app blocked"
+                        else -> "${blocked.size} apps blocked"
+                    }
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
@@ -2675,7 +2688,9 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_OPEN_PERMISSIONS = "open_permissions_section"
+        const val EXTRA_SHOW_FOCUS = "show_focus_tab"
         private const val SETTINGS_TAB = 4
+        private const val FOCUS_TAB = 3
 
         private const val REQ_PICK_AUDIO = 5101
         private const val REQ_EXPORT_BACKUP = 5102

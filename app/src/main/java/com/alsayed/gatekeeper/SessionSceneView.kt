@@ -81,6 +81,8 @@ class SessionSceneView(context: Context) : View(context) {
     private var cachedH = 0f
     private var cachedGlowY = -1f
     private var cachedGlowAlpha = -1f
+    private var cachedSilkW = 0f
+    private var cachedSilkH = 0f
     private val silkVeilShaders = arrayOfNulls<Shader>(6)
 
     private data class SubBough(
@@ -221,7 +223,9 @@ class SessionSceneView(context: Context) : View(context) {
     }
 
     private fun ensureSilkShaders(w: Float, h: Float) {
-        if (w == cachedW && h == cachedH && silkVeilShaders[0] != null) return
+        if (w == cachedSilkW && h == cachedSilkH && silkVeilShaders[0] != null) return
+        cachedSilkW = w
+        cachedSilkH = h
         val isLand = w > h
         val scale = sceneBase(w, h) / 386f
         silkBands.forEachIndexed { i, b ->

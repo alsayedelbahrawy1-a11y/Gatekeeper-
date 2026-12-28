@@ -66,11 +66,19 @@ object SessionAlarm {
 
     /** بعد ريستارت: بنعيد تسليح المنبّه لو الجلسة لسه شغالة، أو بننبّه فورًا لو فاتت. */
     fun rearm(context: Context) {
+        rearm(context, null)
+    }
+
+    /** نفس [rearm] مع callback اختياري لبث الريستارت (goAsync) وبيرجّع true لو أطلق تنبيهًا. */
+    fun rearm(context: Context, onAlertDone: (() -> Unit)?): Boolean {
         val end = Prefs.getSessionEnd(context)
-        when {
-            end > System.currentTimeMillis() -> schedule(context, end)
-            Prefs.sessionEndAlertPending(context) -> SessionEndDispatch.alertIfDue(context)
-            else -> {}
+        return when {
+            end > System.currentTimeMillis() -> {
+                schedule(context, end)
+                false
+            }
+            Prefs.sessionEndAlertPending(context) -> SessionEndDispatch.alertIfDue(context, onAlertDone)
+            else -> false
         }
     }
 }

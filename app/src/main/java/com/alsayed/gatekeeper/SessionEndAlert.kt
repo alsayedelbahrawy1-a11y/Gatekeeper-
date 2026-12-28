@@ -38,14 +38,19 @@ object SessionEndAlert {
 
     /** التنبيه من أي حتة في التطبيق، حتى لو مفيش شاشة قدام المستخدم. */
     fun fire(context: Context) {
+        fire(context, null)
+    }
+
+    /** نفس [fire] مع callback يتنادى بعد ما صوت التنبيه يقف/يتحرّر (مفيد لـgoAsync). */
+    fun fire(context: Context, onComplete: (() -> Unit)?) {
         vibrate(context)
-        sound(context)
+        sound(context, onComplete)
     }
 
     /** نفس التنبيه من شاشة موجودة: لو مفيش رجّة، بنعمل haptic بدلها. */
     fun fire(activity: Activity) {
         val vibrated = vibrate(activity)
-        sound(activity)
+        sound(activity, null)
         if (!vibrated) haptic(activity)
     }
 
@@ -75,11 +80,16 @@ object SessionEndAlert {
             if (!vibrator.hasVibrator()) {
                 false
             } else {
-                // نفس ستريم المنبّه، عشان الرجّة متتقفلش وهي على صامت.
-                try {
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), alarmAttributes)
-                } catch (_: Throwable) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    // نفس ستريم المنبّه، عشان الرجّة متتقفلش وهي على صامت.
+                    try {
+                        vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), alarmAttributes)
+                    } catch (_: Throwable) {
+                        vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(pattern, -1)
                 }
                 true
             }
@@ -96,7 +106,7 @@ object SessionEndAlert {
         }
     }
 
-    private fun sound(context: Context) {
+    private fun sound(context: Context, onComplete: (() -> Unit)?) {
         val app = context.applicationContext
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -111,6 +121,8 @@ object SessionEndAlert {
                     try {
                         ringtone.stop()
                     } catch (_: Throwable) {
+                    } finally {
+                        onComplete?.invoke()
                     }
                 }, 2500L)
                 return
@@ -124,9 +136,13 @@ object SessionEndAlert {
                 try {
                     tone.release()
                 } catch (_: Throwable) {
+                } finally {
+                    onComplete?.invoke()
                 }
             }, 1500L)
+            return
         } catch (_: Throwable) {
         }
+        onComplete?.invoke()
     }
 }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -89,12 +88,16 @@ object Prefs {
     /** أقصى طول جلسة تركيز (10 ساعات) — حماية من رقم غلط في الحقل المخصص. */
     private const val MAX_SESSION_MINUTES = 600
 
+    /** أقصى طول استراحة طويلة يطابق جلسة 600 دقيقة (120 * 3). */
+    private const val MAX_LONG_BREAK_MINUTES = 360
+
     private fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     private fun dayKey(offsetDays: Int = 0): String {
-        val stamp = System.currentTimeMillis() + offsetDays * 86_400_000L
-        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(stamp))
+        val cal = Calendar.getInstance()
+        if (offsetDays != 0) cal.add(Calendar.DAY_OF_YEAR, offsetDays)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
     /** مفتاح رقم واحد من أرقام يوم معيّن في السجل. */
@@ -212,9 +215,15 @@ object Prefs {
             editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
         }
         editor.remove(KEY_SESSION_PAUSED_LEFT)
+        editor.remove(KEY_ALERTED_SESSION_END)
         editor.remove(KEY_BREAK_END)
         editor.remove(KEY_BREAK_MINUTES)
         editor.remove(KEY_BREAK_LONG)
+        editor.remove(KEY_PENDING_BREAK_MINUTES)
+        editor.remove(KEY_PENDING_BREAK_LONG)
+        editor.remove(KEY_PENDING_BREAK_SESSION)
+        editor.remove(KEY_PENDING_BREAK_DONE)
+        editor.remove(KEY_PENDING_BREAK_AT)
         editor.putLong(KEY_SESSION_END, end)
         editor.putInt(KEY_SESSION_MINUTES, safe)
         editor.putInt(KEY_SESSION_PENDING, safe)
@@ -316,7 +325,7 @@ object Prefs {
 
     /** بتبدأ استراحة من دلوقتي. الاستراحة الطويلة بتصفّر عدّاد الجلسات بعدها. */
     fun startBreak(c: Context, minutes: Int, isLong: Boolean) {
-        val safe = minutes.coerceIn(1, 180)
+        val safe = minutes.coerceIn(1, MAX_LONG_BREAK_MINUTES)
         sp(c).edit()
             .putLong(KEY_BREAK_END, System.currentTimeMillis() + safe * 60_000L)
             .putInt(KEY_BREAK_MINUTES, safe)
@@ -370,6 +379,88 @@ object Prefs {
             .putInt(KEY_PENDING_BREAK_DONE, done)
             .putLong(KEY_PENDING_BREAK_AT, System.currentTimeMillis())
             .apply()
+        return BreakPlan(breakLength, isLong, minutes, done)
+    }
+
+    /**
+     * يتحقق إذا كانت نهاية الجلسة مستحقة ولم يُنبَّه عليها بعد، ثم يسجّل علامة التنبيه
+     * ويقفل الجلسة ويسجّل دقائقها ويحفظ الاستراحة المعلّقة في عملية متزامنة واحدة.
+     * يرجّع خطة الاستراحة لو هذا الاستدعاء هو اللي استحق التنبيه، أو null غير ذلك.
+     */
+    @Synchronized
+    fun claimAndCompleteSessionEnd(c: Context): BreakPlan? {
+        val end = getSessionEnd(c)
+        if (end <= 0L) return null
+        val now = System.currentTimeMillis()
+        if (now < end) return null
+        if (alertedSessionEnd(c) == end) return null
+
+        val s = sp(c)
+        val minutes = getSessionMinutes(c).coerceAtLeast(1)
+        val pendingMinutes = s.getInt(KEY_SESSION_PENDING, 0)
+        val today = dayKey()
+        val baseDone = if (s.getString(KEY_SESSIONS_DAY, "") == today) {
+            s.getInt(KEY_SESSIONS_COUNT, 0)
+        } else {
+            0
+        }
+        val done = baseDone + 1
+        val isLong = done % SESSIONS_PER_LONG_BREAK == 0
+        val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
+
+        val editor = s.edit()
+        val sameStatDay = s.getString(KEY_STAT_DAY, "") == today
+        if (!sameStatDay) {
+            editor
+                .putString(KEY_STAT_DAY, today)
+                .putInt(KEY_STAT_FOCUS, 0)
+                .putInt(KEY_STAT_BLOCKS, 0)
+                .putInt(KEY_STAT_PASSES, 0)
+                .putInt(KEY_STAT_PASS_MINUTES, 0)
+            val stale = dayKey(-HISTORY_DAYS - 1)
+            for (field in listOf(DAY_FOCUS, DAY_BLOCKS, DAY_PASSES, DAY_PASS_MINUTES)) {
+                editor.remove(dayStatKey(stale, field))
+            }
+            val todayStart = dayStartMs()
+            for (pkg in getBlockedPackages(c)) {
+                val grantedAt = s.getLong(KEY_EXPIRY_SET_PREFIX + pkg, 0L)
+                if (grantedAt in 1 until todayStart) {
+                    editor.remove(KEY_EXPIRY_PREFIX + pkg)
+                    editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
+                    editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
+                }
+            }
+        }
+        if (pendingMinutes > 0) {
+            val baseFocus = if (sameStatDay) s.getInt(KEY_STAT_FOCUS, 0) else 0
+            val newFocus = baseFocus + pendingMinutes
+            editor
+                .putInt(KEY_STAT_FOCUS, newFocus)
+                .putInt(dayStatKey(today, DAY_FOCUS), newFocus)
+            val last = s.getString(KEY_STREAK_LAST, "") ?: ""
+            if (last != today) {
+                val nextStreak = if (last == dayKey(-1)) s.getInt(KEY_STREAK_COUNT, 0) + 1 else 1
+                editor
+                    .putString(KEY_STREAK_LAST, today)
+                    .putInt(KEY_STREAK_COUNT, nextStreak)
+            }
+        }
+
+        editor
+            .putLong(KEY_ALERTED_SESSION_END, end)
+            .remove(KEY_SESSION_END)
+            .remove(KEY_SESSION_MINUTES)
+            .remove(KEY_SESSION_PAUSED_LEFT)
+            .putInt(KEY_SESSION_PENDING, 0)
+            .putString(KEY_SESSIONS_DAY, today)
+            .putInt(KEY_SESSIONS_COUNT, done)
+            .putInt(KEY_PENDING_BREAK_MINUTES, breakLength)
+            .putBoolean(KEY_PENDING_BREAK_LONG, isLong)
+            .putInt(KEY_PENDING_BREAK_SESSION, minutes)
+            .putInt(KEY_PENDING_BREAK_DONE, done)
+            .putLong(KEY_PENDING_BREAK_AT, now)
+            .apply()
+
         return BreakPlan(breakLength, isLong, minutes, done)
     }
 
@@ -473,9 +564,10 @@ object Prefs {
 
     private fun rollDay(c: Context) {
         val s = sp(c)
-        if (s.getString(KEY_STAT_DAY, "") != dayKey()) {
+        val today = dayKey()
+        if (s.getString(KEY_STAT_DAY, "") != today) {
             val editor = s.edit()
-                .putString(KEY_STAT_DAY, dayKey())
+                .putString(KEY_STAT_DAY, today)
                 .putInt(KEY_STAT_FOCUS, 0)
                 .putInt(KEY_STAT_BLOCKS, 0)
                 .putInt(KEY_STAT_PASSES, 0)

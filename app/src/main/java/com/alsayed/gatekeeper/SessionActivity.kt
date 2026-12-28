@@ -32,6 +32,8 @@ class SessionActivity : Activity() {
 
     private var chosenMinutes = 25
     private var showCustomInput = false
+    private var customInputText = ""
+    private var customInputView: EditText? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var countdownTv: TextView? = null
@@ -51,8 +53,15 @@ class SessionActivity : Activity() {
     private var contentRoot: View? = null
     private var donePromptVisible = false
 
+    private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
+
     private val tick = object : Runnable {
         override fun run() {
+            val endedAt = Prefs.getSessionEnd(this@SessionActivity)
+            if (endedAt in 1L..System.currentTimeMillis()) {
+                completeSessionAndBreak(alert = true)
+                return
+            }
             if (!Prefs.isSessionActive(this@SessionActivity) && !Prefs.isSessionPaused(this@SessionActivity)) {
                 when {
                     Prefs.pendingBreakPlan(this@SessionActivity) != null -> showSessionDonePrompt()
@@ -71,7 +80,7 @@ class SessionActivity : Activity() {
 
             updateActiveDisplay(leftMs, active)
             if (active) {
-                handler.postDelayed(this, 1000L)
+                handler.postDelayed(this, leftMs.coerceIn(50L, 1000L))
             }
         }
     }
@@ -82,13 +91,14 @@ class SessionActivity : Activity() {
             val savedMinutes = savedInstanceState.getInt(STATE_MINUTES, chosenMinutes)
             if (savedMinutes in 1..600) chosenMinutes = savedMinutes
             showCustomInput = savedInstanceState.getBoolean(STATE_CUSTOM, showCustomInput)
+            customInputText = savedInstanceState.getString(STATE_CUSTOM_TEXT, customInputText) ?: ""
             focusMode = savedInstanceState.getBoolean(STATE_FOCUS, focusMode)
         }
         Ui.applyDarkWindow(this, Color.parseColor("#131C16"))
         val endedAt = Prefs.getSessionEnd(this)
         when {
             Prefs.pendingBreakPlan(this) != null -> showSessionDonePrompt()
-            endedAt in 1L until System.currentTimeMillis() -> completeSessionAndBreak(alert = false)
+            endedAt in 1L..System.currentTimeMillis() -> completeSessionAndBreak(alert = true)
             Prefs.isBreakActive(this) -> showBreakScreen()
             Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) -> renderActive()
             else -> renderSetup()
@@ -97,8 +107,10 @@ class SessionActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        captureCustomInput()
         outState.putInt(STATE_MINUTES, chosenMinutes)
         outState.putBoolean(STATE_CUSTOM, showCustomInput)
+        outState.putString(STATE_CUSTOM_TEXT, customInputText)
         outState.putBoolean(STATE_FOCUS, focusMode)
     }
 
@@ -112,8 +124,10 @@ class SessionActivity : Activity() {
     private fun refreshScreen() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        val endedAt = Prefs.getSessionEnd(this)
         when {
             Prefs.pendingBreakPlan(this) != null -> showSessionDonePrompt()
+            endedAt in 1L..System.currentTimeMillis() -> completeSessionAndBreak(alert = true)
             Prefs.isBreakActive(this) -> showBreakScreen()
             Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) -> renderActive()
             else -> renderSetup()
@@ -124,23 +138,48 @@ class SessionActivity : Activity() {
         super.onResume()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        val endedAt = Prefs.getSessionEnd(this)
         when {
-            breakOverlay != null -> {
-                sceneView?.stopAnimating()
-                handler.post(breakTick)
+            Prefs.pendingBreakPlan(this) != null -> {
+                if (!donePromptVisible) showSessionDonePrompt()
             }
-            donePromptVisible -> {
-                // شاشة "خلصت الجلسة" ثابتة: مفيش عدّاد بيتحرك ولا حاجة تتبني من جديد.
+            endedAt in 1L..System.currentTimeMillis() -> {
+                completeSessionAndBreak(alert = true)
             }
-            else -> {
-                sceneView?.startAnimating()
-                sceneView?.setPaused(Prefs.isSessionPaused(this))
-                if (Prefs.isSessionActive(this)) {
+            Prefs.isBreakActive(this) -> {
+                if (breakOverlay == null) {
+                    showBreakScreen()
+                } else {
+                    sceneView?.stopAnimating()
+                    handler.post(breakTick)
+                }
+            }
+            breakOverlay != null -> finishBreak()
+            donePromptVisible -> renderSetup()
+            Prefs.isSessionActive(this) -> {
+                if (countdownTv == null) {
+                    renderActive()
+                } else {
+                    sceneView?.startAnimating()
+                    sceneView?.setPaused(false)
                     SessionSound.start(this, Prefs.sessionSound(this))
                     handler.post(tick)
-                } else if (!Prefs.isSessionPaused(this) && exactAlarmNoticeShown != !SessionAlarm.canScheduleExact(this)) {
-                    renderSetup()
                 }
+            }
+            Prefs.isSessionPaused(this) -> {
+                if (countdownTv == null) {
+                    renderActive()
+                } else {
+                    sceneView?.startAnimating()
+                    sceneView?.setPaused(true)
+                    updateActiveDisplay(Prefs.pausedLeftMs(this), false)
+                }
+            }
+            countdownTv != null -> renderSetup()
+            exactAlarmNoticeShown != !SessionAlarm.canScheduleExact(this) -> renderSetup()
+            else -> {
+                sceneView?.startAnimating()
+                sceneView?.setPaused(false)
             }
         }
     }
@@ -148,17 +187,28 @@ class SessionActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        handler.removeCallbacks(recapRunnable)
         SessionSound.stop()
         sceneView?.stopAnimating()
         super.onPause()
     }
 
+    private fun captureCustomInput() {
+        customInputView?.let { customInputText = it.text.toString() }
+    }
+
     private fun renderSetup() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        captureCustomInput()
+        SessionSound.stop()
         keepScreenOn(false)
         breakOverlay = null
         donePromptVisible = false
+        countdownTv = null
+        subtitleTv = null
+        barFill = null
+        topSpacerLp = null
         exitFocusMode()
         val scene = SessionSceneView(this)
         val root = if (isLandscape()) buildSetupLandscape(scene) else buildSetupPortrait(scene)
@@ -233,6 +283,8 @@ class SessionActivity : Activity() {
             gravity = Gravity.CENTER
             inputType = InputType.TYPE_CLASS_NUMBER
             isSingleLine = true
+            setText(customInputText)
+            setSelection(text.length)
             visibility = if (showCustomInput) View.VISIBLE else View.GONE
             background = Ui.roundRect(
                 Color.parseColor("#33141713"),
@@ -242,6 +294,7 @@ class SessionActivity : Activity() {
             )
             setPadding(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 12))
         }
+        customInputView = customInput
 
         val presets = listOf(25, 50, 90, -1)
         val chipButtons = mutableListOf<Pair<Int, TextView>>()
@@ -311,6 +364,7 @@ class SessionActivity : Activity() {
 
     private fun renderActive() {
         barTotalWidthPx = Ui.dp(this, 168)
+        customInputView = null
         keepScreenOn(true)
         breakOverlay = null
         donePromptVisible = false
@@ -441,20 +495,38 @@ class SessionActivity : Activity() {
             addView(pauseIcon, FrameLayout.LayoutParams(Ui.dp(this@SessionActivity, 18), Ui.dp(this@SessionActivity, 18), Gravity.CENTER))
             setOnClickListener {
                 IconAnim.tapBounce(this)
-                if (Prefs.isSessionPaused(this@SessionActivity)) {
-                    Prefs.resumeSession(this@SessionActivity)
-                    SessionAlarm.schedule(this@SessionActivity, Prefs.getSessionEnd(this@SessionActivity))
-                    SessionSound.start(this@SessionActivity, Prefs.sessionSound(this@SessionActivity))
-                    pauseIcon.setState(IconKind.PAUSE, Ui.TEXT, true)
-                    handler.removeCallbacks(tick)
-                    handler.post(tick)
-                } else {
-                    Prefs.pauseSession(this@SessionActivity)
-                    SessionAlarm.cancel(this@SessionActivity)
-                    SessionSound.pause()
-                    pauseIcon.setState(IconKind.PLAY, Ui.TEXT, true)
-                    handler.removeCallbacks(tick)
-                    updateActiveDisplay(Prefs.pausedLeftMs(this@SessionActivity), false)
+                when {
+                    Prefs.isSessionPaused(this@SessionActivity) -> {
+                        Prefs.resumeSession(this@SessionActivity)
+                        val end = Prefs.getSessionEnd(this@SessionActivity)
+                        if (end > System.currentTimeMillis()) {
+                            SessionAlarm.schedule(this@SessionActivity, end)
+                            SessionSound.start(this@SessionActivity, Prefs.sessionSound(this@SessionActivity))
+                            pauseIcon.setState(IconKind.PAUSE, Ui.TEXT, true)
+                            handler.removeCallbacks(tick)
+                            handler.post(tick)
+                        } else {
+                            completeSessionAndBreak(alert = true)
+                        }
+                    }
+                    Prefs.isSessionActive(this@SessionActivity) -> {
+                        Prefs.pauseSession(this@SessionActivity)
+                        if (Prefs.isSessionPaused(this@SessionActivity)) {
+                            SessionAlarm.cancel(this@SessionActivity)
+                            SessionSound.pause()
+                            pauseIcon.setState(IconKind.PLAY, Ui.TEXT, true)
+                            handler.removeCallbacks(tick)
+                            updateActiveDisplay(Prefs.pausedLeftMs(this@SessionActivity), false)
+                        } else if (Prefs.getSessionEnd(this@SessionActivity) in 1L..System.currentTimeMillis()) {
+                            completeSessionAndBreak(alert = true)
+                        } else {
+                            refreshScreen()
+                        }
+                    }
+                    Prefs.getSessionEnd(this@SessionActivity) in 1L..System.currentTimeMillis() -> {
+                        completeSessionAndBreak(alert = true)
+                    }
+                    else -> refreshScreen()
                 }
             }
         }
@@ -478,13 +550,23 @@ class SessionActivity : Activity() {
             isClickable = true
             setOnClickListener {
                 IconAnim.tapBounce(this)
+                if (Prefs.getSessionEnd(this@SessionActivity) in 1L..System.currentTimeMillis()) {
+                    completeSessionAndBreak(alert = true)
+                    return@setOnClickListener
+                }
+                if (!Prefs.isSessionActive(this@SessionActivity) && !Prefs.isSessionPaused(this@SessionActivity)) {
+                    refreshScreen()
+                    return@setOnClickListener
+                }
+                isEnabled = false
                 val total = Prefs.getSessionMinutes(this@SessionActivity).coerceAtLeast(1)
                 val left = if (Prefs.isSessionPaused(this@SessionActivity)) {
                     Prefs.pausedLeftMs(this@SessionActivity)
                 } else {
                     Prefs.sessionLeftMs(this@SessionActivity)
                 }
-                val elapsed = (total - (left / 60_000L).toInt()).coerceAtLeast(0)
+                val totalMs = total * 60_000L
+                val elapsed = ((totalMs - left).coerceAtLeast(0L) / 60_000L).toInt()
                 Prefs.setPendingMinutes(this@SessionActivity, elapsed)
                 SessionAlarm.cancel(this@SessionActivity)
                 SessionSound.stop()
@@ -669,7 +751,9 @@ class SessionActivity : Activity() {
     /** بيبدأ الجلسة من الطول اللي في الشاشة، في الوضعين. */
     private fun startSessionFrom(input: EditText) {
         val minutes = if (showCustomInput) {
-            val parsed = input.text.toString().trim().toIntOrNull()
+            val raw = input.text.toString()
+            customInputText = raw
+            val parsed = raw.trim().toIntOrNull()
             if (parsed == null || parsed !in 1..600) {
                 Toast.makeText(this, "Enter a number from 1 to 600", Toast.LENGTH_SHORT).show()
                 return
@@ -684,7 +768,8 @@ class SessionActivity : Activity() {
         if (askedRuntime) {
             pendingPermissionsRecap = true
         } else {
-            handler.postDelayed({ maybeShowPermissionsRecap() }, 500L)
+            handler.removeCallbacks(recapRunnable)
+            handler.postDelayed(recapRunnable, 500L)
         }
     }
 
@@ -696,7 +781,8 @@ class SessionActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_NOTIFICATIONS && pendingPermissionsRecap) {
             pendingPermissionsRecap = false
-            handler.postDelayed({ maybeShowPermissionsRecap() }, 300L)
+            handler.removeCallbacks(recapRunnable)
+            handler.postDelayed(recapRunnable, 300L)
         }
     }
 
@@ -769,6 +855,7 @@ class SessionActivity : Activity() {
         permissionsDialog = null
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        handler.removeCallbacks(recapRunnable)
         super.onDestroy()
     }
 
@@ -844,6 +931,8 @@ class SessionActivity : Activity() {
             gravity = Gravity.CENTER
             inputType = InputType.TYPE_CLASS_NUMBER
             isSingleLine = true
+            setText(customInputText)
+            setSelection(text.length)
             visibility = if (showCustomInput) View.VISIBLE else View.GONE
             background = Ui.roundRect(
                 Color.parseColor("#33141713"),
@@ -853,6 +942,7 @@ class SessionActivity : Activity() {
             )
             setPadding(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10))
         }
+        customInputView = customInput
 
         val presets = listOf(25, 50, 90, -1)
         val chipButtons = mutableListOf<Pair<Int, TextView>>()
@@ -1065,7 +1155,7 @@ class SessionActivity : Activity() {
                 return
             }
             view.setLeft(left)
-            handler.postDelayed(this, 1000L)
+            handler.postDelayed(this, left.coerceIn(50L, 1000L))
         }
     }
 
@@ -1083,7 +1173,7 @@ class SessionActivity : Activity() {
             if (endedAt > 0L) Prefs.markSessionEndAlerted(this, endedAt)
         }
         SessionAlarm.cancel(this)
-        val plan = Prefs.completeSessionPendingBreak(this)
+        val plan = Prefs.completeSessionPendingBreak(this) ?: Prefs.pendingBreakPlan(this)
         if (plan == null) {
             renderSetup()
             return
@@ -1104,8 +1194,15 @@ class SessionActivity : Activity() {
         SessionSound.stop()
         sceneView?.stopAnimating()
         sceneView = null
+        breakOverlay = null
+        countdownTv = null
+        subtitleTv = null
+        barFill = null
+        topSpacerLp = null
+        customInputView = null
         exitFocusMode()
         donePromptVisible = true
+        var handled = false
         val host = FrameLayout(this)
         host.background = SessionBackdropDrawable()
         val view = SessionDoneView(
@@ -1113,11 +1210,15 @@ class SessionActivity : Activity() {
             plan.minutes,
             plan.isLong,
             onStartBreak = {
+                if (handled) return@SessionDoneView
+                handled = true
                 Prefs.clearPendingBreak(this)
                 Prefs.startBreak(this, plan.minutes, plan.isLong)
                 showBreakScreen()
             },
             onSkip = {
+                if (handled) return@SessionDoneView
+                handled = true
                 Prefs.clearPendingBreak(this)
                 renderSetup()
             }
@@ -1134,10 +1235,19 @@ class SessionActivity : Activity() {
 
     /** شاشة الاستراحة بتتحط فوق شاشة الجلسة، والعدّاد بيمشي عليها لوحده. */
     private fun showBreakScreen() {
+        if (!Prefs.isBreakActive(this)) {
+            finishBreak()
+            return
+        }
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         keepScreenOn(false)
         donePromptVisible = false
+        countdownTv = null
+        subtitleTv = null
+        barFill = null
+        topSpacerLp = null
+        customInputView = null
         exitFocusMode()
         // الخلفية المتحركة مش بتفضل شغالة ورا شاشة الاستراحة.
         SessionSound.stop()
@@ -1216,6 +1326,7 @@ class SessionActivity : Activity() {
         private const val REQ_NOTIFICATIONS = 4201
         private const val STATE_MINUTES = "session_chosen_minutes"
         private const val STATE_CUSTOM = "session_custom_open"
+        private const val STATE_CUSTOM_TEXT = "session_custom_text"
         private const val STATE_FOCUS = "session_focus_mode"
     }
 

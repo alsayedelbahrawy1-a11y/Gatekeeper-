@@ -2,6 +2,7 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
 import android.media.ToneGenerator
@@ -18,11 +19,22 @@ import android.view.HapticFeedbackConstants
  *
  * [fire] بالـContext بيتنادى من أي حتة (زي خدمة إمكانية الوصول) ومحتاجش شاشة،
  * و[fire] بالـActivity بيستخدم نفس الحاجة ويزوّد الـhaptic لما الجهاز ميلقاش رجّة.
- * مفيش إذن ولا مكتبة زيادة، والتطبيق مش بيقع في أي حالة.
+ *
+ * الصوت بيتشغّل على ستريم المنبّه (alarm) مش على ستريم الإشعارات، عشان يسمع
+ * والموبايل على صامت أو فايبريت. لو الجهاز في صامت تام أو المنبهات متقفلة من
+ * Do Not Disturb، مفيش حاجة تقدر تتخطى ده من غير إذن DND، ومش بنطلبه.
+ * مفيش مكتبة زيادة، والتطبيق مش بيقع في أي حالة.
  */
 object SessionEndAlert {
 
     private val handler = Handler(Looper.getMainLooper())
+
+    private val alarmAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+    }
 
     /** التنبيه من أي حتة في التطبيق، حتى لو مفيش شاشة قدام المستخدم. */
     fun fire(context: Context) {
@@ -37,9 +49,13 @@ object SessionEndAlert {
         if (!vibrated) haptic(activity)
     }
 
+    /**
+     * على أندرويد ١٢ وطالع الخدمة بترجّع VibratorManager، مش Vibrator،
+     * فبناخده بالكلاس بتاعه. أقل من ١٢ بيفضل زي ما هو.
+     */
     private fun vibratorFor(context: Context): Vibrator? = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            (context.getSystemService(Context.VIBRATOR_SERVICE) as? VibratorManager)?.defaultVibrator
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {
             legacyVibrator(context)
         }
@@ -54,12 +70,17 @@ object SessionEndAlert {
     /** بترجّع true لو الرجّة اشتغلت فعلًا. */
     private fun vibrate(context: Context): Boolean {
         val pattern = longArrayOf(0L, 220L, 140L, 220L, 140L, 420L)
+        val vibrator = vibratorFor(context) ?: return false
         return try {
-            val vibrator = vibratorFor(context)
-            if (vibrator == null || !vibrator.hasVibrator()) {
+            if (!vibrator.hasVibrator()) {
                 false
             } else {
-                vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                // نفس ستريم المنبّه، عشان الرجّة متتقفلش وهي على صامت.
+                try {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), alarmAttributes)
+                } catch (_: Throwable) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                }
                 true
             }
         } catch (_: Throwable) {
@@ -84,6 +105,7 @@ object SessionEndAlert {
             val ringtone = if (uri != null) RingtoneManager.getRingtone(app, uri) else null
             if (ringtone != null) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringtone.isLooping = false
+                ringtone.audioAttributes = alarmAttributes
                 ringtone.play()
                 handler.postDelayed({
                     try {
@@ -96,7 +118,7 @@ object SessionEndAlert {
         } catch (_: Throwable) {
         }
         try {
-            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 85)
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
             tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 700)
             handler.postDelayed({
                 try {

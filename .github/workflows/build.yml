@@ -44,6 +44,8 @@ jobs:
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
           echo "ok: VIBRATE permission is in the manifest"
+          echo "$BADGING" | grep -q "uses-permission: name='android.permission.POST_NOTIFICATIONS'" || { echo "FAIL: POST_NOTIFICATIONS permission missing"; exit 1; }
+          echo "ok: POST_NOTIFICATIONS permission is in the manifest"
           echo "--- icon resources"
           RES=$("$AAPT2" dump resources "$APK")
           echo "$RES" | grep -q "mipmap/ic_launcher" || { echo "FAIL: no mipmap/ic_launcher"; exit 1; }
@@ -54,14 +56,14 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -90,9 +92,12 @@ jobs:
           tag_name: v2.5.0
           name: Awareness 2.5.0
           body: |
-            نسخة 2.5 — تنبيه آخر الجلسة بقى يشتغل مهما كان اللي قدام الشاشة:
-            - **التنبيه مش مربوط بشاشة الجلسة:** الرجّة والصوت بيتطلقوا من خدمة المراقبة كمان، فلو تطبيق تاني قدامك أو الشاشة مفتوحة على حاجة غير حارس التطبيقات، التنبيه بييجي في معاده.
-            - **مرة واحدة بس لكل جلسة:** التنبيه بيتسجل لنهاية كل جلسة، فمش بيتكرر لو الشاشة والخدمة شافوا نفس النهاية.
-            - **اللي لسه ناقص:** لو الموبايل نايم خالص، الخدمة مش بتصحّى لوحدها، فالتنبيه ممكن يوصل لما الموبايل يصحى.
+            نسخة 2.5 — تنبيه آخر الجلسة بقى يشتغل مهما كان اللي قدام الشاشة، وبإشعار في الشريط:
+            - **إشعار حقيقي:** لما الجلسة تخلص بيظهر إشعار في شريط الإشعارات — عنوانه «Focus session finished» وتحتيه طول الاستراحة («Break · 5 min» أو «Long break · 15 min»)، والضغط عليه بيفتح شاشة الجلسة على الاستراحة. بيختفي لوحده بعد ما تدوس عليه.
+            - **إذن الإشعارات:** بيتطلب مرة واحدة وقت ما تدوس Start Session على أندرويد ١٣ وطالع، ومش بيمنع بدء الجلسة لو رفضته.
+            - **التنبيه مش مربوط بشاشة الجلسة:** الرجّة والصوت بيتطلقوا من خدمة المراقبة كمان، فلو تطبيق تاني قدامك أو الشاشة مفتوحة على حاجة غير التطبيق، التنبيه بييجي في معاده.
+            - **الرجّة بقت تشتغل:** على أندرويد ١٢ وطالع الرجّة بقت بتتاخد من VibratorManager صح، والصوت بيتشغّل على ستريم المنبّه عشان يسمع والموبايل على صامت أو فايبريت.
+            - **مرة واحدة بس لكل جلسة:** التنبيه والإشعار بيتسجلوا لنهاية كل جلسة، فمش بيتكرروا لو الشاشة والخدمة شافوا نفس النهاية.
+            - **اللي لسه ناقص:** لو الموبايل نايم خالص، الخدمة مش بتصحّى لوحدها، فالتنبيه ممكن يوصل لما الموبايل يصحى. ولو المنبهات متقفلة من Do Not Disturb، مفيش حاجة تتخطاها من غير إذن DND ومش بنطلبه.
             - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD ٥ دقايق لكل تطبيق، نافذة الفتح، تحدي الشيل، الاستراحات وقواعدها، الخلفيات المتحركة والستايل، الشاشة اللي بتفضل صاحية، وسطر الترحيب. الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.4.
           files: app/build/outputs/apk/debug/app-debug.apk

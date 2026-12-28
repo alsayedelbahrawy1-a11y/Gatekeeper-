@@ -1,8 +1,11 @@
 package com.alsayed.gatekeeper
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -232,6 +235,7 @@ class SessionActivity : Activity() {
                 }
                 parsed
             } else chosenMinutes
+            askNotificationPermissionIfNeeded()
             Prefs.startSession(this, minutes)
             renderActive()
         })
@@ -491,6 +495,7 @@ class SessionActivity : Activity() {
         Prefs.markSessionEndAlerted(this, endedAt)
         if (alert && !alreadyAlerted) {
             SessionEndAlert.fire(this)
+            SessionEndNotifier.post(this, plan.minutes, plan.isLong)
             val label = if (plan.isLong) "Long break" else "Break"
             Toast.makeText(this, "Session complete \u00B7 $label ${plan.minutes} min", Toast.LENGTH_LONG).show()
         }
@@ -559,6 +564,20 @@ class SessionActivity : Activity() {
             lp.width = (barTotalWidthPx * frac).toInt().coerceAtLeast(Ui.dp(this, 4))
             view.layoutParams = lp
         }
+    }
+
+    /** طلب إذن الإشعارات وقت بدء الجلسة، مرة واحدة، ومن غير ما يمنع بدء الجلسة. */
+    private fun askNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        try {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+        } catch (_: Throwable) {
+        }
+    }
+
+    companion object {
+        private const val REQ_NOTIFICATIONS = 4201
     }
 
     private fun buildAppsPill(): LinearLayout {

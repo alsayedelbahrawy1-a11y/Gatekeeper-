@@ -241,7 +241,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this).apply {
+            addView(TextView(this@BlockActivity).apply {
                 this.text = text
                 typeface = Ui.SANS
                 textSize = 14.5f
@@ -260,7 +260,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this).apply {
+            addView(TextView(this@BlockActivity).apply {
                 this.text = text
                 typeface = Ui.SANS_MEDIUM
                 textSize = 14.5f
@@ -279,7 +279,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this).apply {
+            addView(TextView(this@BlockActivity).apply {
                 this.text = text
                 typeface = Ui.SANS
                 textSize = 13f

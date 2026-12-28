@@ -29,6 +29,8 @@ class SessionActivity : Activity() {
     private var barFill: View? = null
     private var barTotalWidthPx = 0
     private var breakOverlay: BreakView? = null
+    private var sceneView: SessionSceneView? = null
+    private var topSpacerLp: LinearLayout.LayoutParams? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -68,15 +70,22 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         when {
-            Prefs.isBreakActive(this) -> if (breakOverlay != null) handler.post(breakTick)
-            Prefs.isSessionActive(this) -> handler.post(tick)
-            else -> {}
+            breakOverlay != null -> {
+                sceneView?.stopAnimating()
+                handler.post(breakTick)
+            }
+            else -> {
+                sceneView?.startAnimating()
+                sceneView?.setPaused(Prefs.isSessionPaused(this))
+                if (Prefs.isSessionActive(this)) handler.post(tick)
+            }
         }
     }
 
     override fun onPause() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        sceneView?.stopAnimating()
         super.onPause()
     }
 
@@ -85,10 +94,10 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(breakTick)
         keepScreenOn(false)
         breakOverlay = null
+        val scene = SessionSceneView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = SessionBackdropDrawable()
             setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 28))
         }
 
@@ -101,6 +110,9 @@ class SessionActivity : Activity() {
                 textSize = 27f
                 setTextColor(Ui.TEXT)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 10)
+            })
             addView(
                 Ui.circleIconButton(
                     this@SessionActivity,
@@ -224,18 +236,17 @@ class SessionActivity : Activity() {
             renderActive()
         })
 
-        setContentView(root)
-        Ui.applyStatusBarInset(root)
+        presentScene(root, scene)
     }
 
     private fun renderActive() {
         barTotalWidthPx = Ui.dp(this, 168)
         keepScreenOn(true)
         breakOverlay = null
+        val scene = SessionSceneView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = SessionBackdropDrawable()
             setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 30))
         }
 
@@ -258,6 +269,9 @@ class SessionActivity : Activity() {
                     setTextColor(Color.parseColor("#C2CABA"))
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 10)
+            })
             addView(
                 Ui.circleIconButton(
                     this@SessionActivity,
@@ -271,7 +285,9 @@ class SessionActivity : Activity() {
             )
         })
 
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val topSpace = LinearLayout.LayoutParams(1, 0, topSpaceWeight(scene.getStyle()))
+        topSpacerLp = topSpace
+        root.addView(View(this), topSpace)
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
@@ -380,8 +396,7 @@ class SessionActivity : Activity() {
             addView(endEarlyBtn, LinearLayout.LayoutParams(0, Ui.dp(this@SessionActivity, 52), 1f))
         })
 
-        setContentView(root)
-        Ui.applyStatusBarInset(root)
+        presentScene(root, scene)
 
         val active = Prefs.isSessionActive(this)
         val initialLeft = if (active) Prefs.sessionLeftMs(this) else Prefs.pausedLeftMs(this)
@@ -389,6 +404,61 @@ class SessionActivity : Activity() {
         if (active) {
             handler.removeCallbacks(tick)
             handler.post(tick)
+        }
+    }
+
+    // ---------- خلفية الجلسة المتحركة ----------
+
+    /** بتتحط شاشة الجلسة فوق الخلفية المتحركة، والخلفية بتفضل ورا كل حاجة. */
+    private fun presentScene(content: View, scene: SessionSceneView) {
+        sceneView = scene
+        val host = FrameLayout(this)
+        host.addView(
+            scene,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        host.addView(
+            content,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        setContentView(host)
+        Ui.applyStatusBarInset(content)
+        if (Prefs.isSessionPaused(this)) scene.setPaused(true)
+    }
+
+    /** مساحة فوق العدّاد: في سلك أعلى شوية عشان الموج، وفي التانيين التلت العلوي. */
+    private fun topSpaceWeight(style: SessionSceneStyle): Float = when (style) {
+        SessionSceneStyle.SILK -> 0.36f
+        else -> 0.30f
+    }
+
+    /** شريحة صغيرة بتقول اسم الخلفية الحالية، والضغط عليها بينقّل للتانية. */
+    private fun buildStyleChip(scene: SessionSceneView): TextView {
+        return TextView(this).apply {
+            text = scene.getStyle().label
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            letterSpacing = 0.04f
+            setTextColor(Color.parseColor("#D6DCCD"))
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(
+                Color.parseColor("#C416180F"),
+                Ui.dpf(this@SessionActivity, 18f),
+                Color.parseColor("#26F2F1E8"),
+                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+            )
+            setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                scene.setStyle(scene.getStyle().next())
+                text = scene.getStyle().label
+                topSpacerLp?.let { lp ->
+                    lp.weight = topSpaceWeight(scene.getStyle())
+                    requestLayout()
+                }
+            }
         }
     }
 
@@ -428,6 +498,9 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         keepScreenOn(false)
+        // الخلفية المتحركة مش بتفضل شغالة ورا شاشة الاستراحة.
+        sceneView?.stopAnimating()
+        sceneView = null
         val host = FrameLayout(this)
         host.background = SessionBackdropDrawable()
         val view = BreakView(
@@ -475,6 +548,8 @@ class SessionActivity : Activity() {
 
         val totalMs = Prefs.getSessionMinutes(this).coerceAtLeast(1) * 60_000L
         val frac = ((totalMs - leftMs).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+        sceneView?.setProgress(frac)
+        sceneView?.setPaused(Prefs.isSessionPaused(this))
         barFill?.let { view ->
             val lp = view.layoutParams
             lp.width = (barTotalWidthPx * frac).toInt().coerceAtLeast(Ui.dp(this, 4))

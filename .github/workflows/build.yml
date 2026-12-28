@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='14' versionName='2.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='15' versionName='2.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -54,14 +54,14 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -87,15 +87,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3.0
-          name: Awareness 2.3.0
+          tag_name: v2.4.0
+          name: Awareness 2.4.0
           body: |
-            نسخة 2.3 — استراحات بعد الجلسة، تنبيه آخر الجلسة، والشاشة بتفضل صاحية:
-            - **الشاشة بتفضل صاحية طول الجلسة:** من أول ما الجلسة تبدأ (شغالة أو متوقفة) لحد ما تخلص، وبترجع تنام عادي وقت الاستراحة.
-            - **تنبيه آخر الجلسة:** رجّة قصيرة بنمط + صوت التنبيه، عشان تعرف إن الوقت خلص حتى لو مش باصص على الموبايل. لو الرجّة مش متاحة، بيستخدم الـhaptic العادي، والتطبيق مش بيقع.
-            - **استراحة بعد كل جلسة كاملة:** شاشة استراحة بعدّاد وحلقة تقدّم والطول مكتوب عليها، وزرار «Skip break».
-            - **قاعدة الاستراحة:** ٢٥ دقيقة جلسة ← ٥ دقايق استراحة، ٥٠ ← ١٠، وأي طول تاني ٢٠٪ مقرّبة لأقرب ٥ دقايق وبحد أدنى ٥ (٩٠ ← ٢٠). وكل ٤ جلسات كاملة ← استراحة طويلة ٣ أضعاف العادية (١٥ / ٣٠ / ٦٠)، والعدّاد بيبدأ من جديد بعدها.
-            - **وقت الاستراحة:** التطبيقات المقيدة بتفضل مقفولة (وقت تركيز برضه)، وشاشة القفل بتقول كده مع عدّاد الاستراحة.
-            - **«Good morning, Sayed»:** سطر الترحيب في شاشة النهاردة بقى فيه كلمة Good.
-            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD ٥ دقايق لكل تطبيق، نافذة الفتح، تحدي الشيل بالكود الطويل، تصميم الأرقام، والباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.2.
+            نسخة 2.4 — خلفيات جلسة متحركة بثلاث ستايلات:
+            - **تلات خلفيات متحركة للجلسة:** Botanical (فروع وأوراق وبراعم بتكبر مع الوقت)، Silk Waves (موج حريري متحرك)، و Contour (خطوط كنتورية بتترسم زي القلم). الخلفية بتتحرك طول الجلسة وبتتوقف لما الجلسة تكون متوقفة.
+            - **التقدّم جوه الرسم:** الرسم بيكمل نفسه مع تقدّم الجلسة، والبراعم بتفتح في آخرها.
+            - **شريحة الستايل:** شريحة صغيرة فوق في شاشة الجلسة وشاشة الإعداد بتقول اسم الستايل الحالي، والضغط عليها بينقّل للتاني، والاختيار بيتحفظ.
+            - **العدّاد في مكانه الصح:** العدّاد والعنوان وشريط التقدّم اترفعوا فوق الرسم، فمش بيركبوا على الخلفية في أي ستايل.
+            - **الاستراحة زي ما هي:** شاشة الاستراحة بتغطي الشاشة، والخلفية المتحركة بتقف وهي شغالة، وترجع تشتغل لما شاشة الجلسة ترجع.
+            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD ٥ دقايق لكل تطبيق، نافذة الفتح، تحدي الشيل، شاشة الاستراحة وقواعدها، تنبيه آخر الجلسة، الشاشة اللي بتفضل صاحية، والباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.3.
           files: app/build/outputs/apk/debug/app-debug.apk

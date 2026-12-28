@@ -1939,9 +1939,8 @@ class MainActivity : Activity() {
                     }
                     setOnClickListener {
                         IconAnim.tapBounce(this)
-                        SessionSceneStyle.values().firstOrNull { it.key == tpl.sceneStyle }?.let {
-                            SessionScenePrefs.set(this@MainActivity, it)
-                        }
+                        // القوالب القديمة ممكن تكون شايلة "botanical"/"silk"، وfromKey بتحوّلهم.
+                        SessionScenePrefs.set(this@MainActivity, SessionScenePrefs.fromKey(tpl.sceneStyle))
                         val safeSound = if (tpl.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(this@MainActivity).isBlank()) {
                             SessionSound.OFF
                         } else tpl.soundKey

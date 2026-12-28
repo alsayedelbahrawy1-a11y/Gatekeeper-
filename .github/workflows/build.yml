@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='33' versionName='4.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='34' versionName='4.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -141,13 +141,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.4.0
-          name: Awareness 4.4.0
+          tag_name: v4.5.0
+          name: Awareness 4.5.0
           body: |
-            نسخة 4.4: مشهد Botanical بقى بيملا الشاشة، والبيل اتنقل فوق في الوضع الرأسي.
-            - **Botanical:** الرسمة بتتقاس على مساحة المشهد مش على عرض الشاشة: الطول ~66% من المساحة المتاحة والعرض ~85%، في الرأسي والأفقي، وكلها فوق شريط الأزرار.
-            - **النمو والتمايل زي ما هما:** لسه بتكبر مع الجلسة، ولسه بتتميل مع الهوا، ولسه باينة بنسبة 35% من أول ثانية.
-            - **البيل:** "N app(s) selected" بقى بين بلوك العنوان وصف الشرائح في الوضع الرأسي، بنفس شكل شرائح الستايل والصوت، بنفس أيقونات التطبيقات والمفرد/الجمع.
-            - **الشريط السفلي:** الشفافية والقَص اتشالوا، المشهد بيرسم على المساحة كلها زي قبل 4.3، واللي فاضي تحت بقى صف Pause / Hold to end / +5m بس.
-            - **الأفقي:** زي ما هو بالظبط، البيل في مكانه في الصف السفلي.
+            نسخة 4.5: شاشة الجلسة بتصميم جديد (اختيار B) وخلفيات جديدة.
+            - **صف واحد منظم:** العنوان "Session" وتحته "Regular · 25m · [أيقونة] 1 app" في نفس السطر، والعين والإغلاق على اليمين. مفيش بيل منفصل للعدد خلاص.
+            - **الرأسي:** صفين بس - العنوان والأدوات، وتحته شريحتا الخلفية والصوت. **الأفقي:** صف واحد.
+            - **الخلفيات:** Botanical بقت Mist، وSilk Waves بقت Orbits (حلقات كاملة بنواة متوهجة)، وContour اتعادت بحركة أنعم 60fps ومربوطة بمدة الجلسة.
+            - **الترقية آمنة:** أي ستايل قديم محفوظ (botanical / silk) بيتحوّل للمكافئ الجديد، في الإعدادات وفي القوالب المحفوظة.
+            - كل حاجة من 4.1 لـ4.4 زي ما هي: خانة التاسك والقوالب في تاب Focus، الرجوع لتاب Focus بعد الاستراحة، حديث اليوم، قنوات الإشعارات، تصحيح قراءة قرار Gemini، ورجوع وضع عدم الإزعاج بعد الريستارت.
           files: app/build/outputs/apk/debug/app-debug.apk

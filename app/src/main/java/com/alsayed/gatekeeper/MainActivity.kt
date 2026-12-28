@@ -12,7 +12,12 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -22,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.doOnLayout
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
@@ -891,17 +897,52 @@ class MainActivity : Activity() {
         }
         body.addView(attemptsCard, cardLp(12))
 
-        body.addView(TextView(this).apply {
-            text = "\u201CMy experience is what I agree to attend to.\u201D"
-            typeface = Ui.SERIF_ITALIC
-            textSize = 13.5f
+        // الاقتباس اللي تحت الشاشة بقى حديث اليوم. نفس الـTextView ونفس المكان والحجم
+        // واللون، اللي اتغيّر هو مصدر النص بس: assets/hadith.json.
+        val hadithLine = Hadith.today(this)
+        if (hadithLine.isNotEmpty()) body.addView(TextView(this).apply {
+            text = hadithLine
+            typeface = Ui.SERIF
+            textSize = QUOTE_TEXT_SIZE_SP
             setTextColor(Ui.DIM)
             gravity = Gravity.CENTER
+            textDirection = View.TEXT_DIRECTION_RTL
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            maxLines = 2
             setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 12), 0)
+            fitQuoteTwoLines(this, hadithLine)
         })
 
         contentHost.removeAllViews()
         contentHost.addView(scroll)
+    }
+
+    /**
+     * الحديث لازم يبان كامل في سطرين بالكتير على نفس عرض وحجم خط الاقتباس القديم.
+     * بنقيس النص بنفس الخط والعرض قبل الرسم، ولو محتاج أكتر من سطرين بنصغّر الخط
+     * نص نقطة لحد ما يدخل — من غير ما يتقص منه أي حرف.
+     */
+    private fun fitQuoteTwoLines(tv: TextView, line: CharSequence) {
+        tv.doOnLayout {
+            val width = tv.width - tv.paddingLeft - tv.paddingRight
+            if (width <= 0) return@doOnLayout
+            var size = QUOTE_TEXT_SIZE_SP
+            while (size > MIN_QUOTE_TEXT_SIZE_SP) {
+                val paint = TextPaint(tv.paint)
+                paint.textSize = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, size, tv.resources.displayMetrics
+                )
+                val measured = StaticLayout.Builder
+                    .obtain(line, 0, line.length, paint, width)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setIncludePad(false)
+                    .build()
+                if (measured.lineCount <= 2) break
+                size -= 0.5f
+            }
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        }
     }
 
     private fun renderStatsTab() {
@@ -1851,5 +1892,9 @@ class MainActivity : Activity() {
         private const val STATE_SEARCH = "main_search"
         private const val STATE_PROTECTED_ONLY = "main_protected_only"
         private const val STATE_FOCUS_MIN = "main_focus_min"
+
+        /** حجم خط الاقتباس تحت شاشة النهاردة، وأقل حجم بنسمح بيه لو النص طويل. */
+        private const val QUOTE_TEXT_SIZE_SP = 13.5f
+        private const val MIN_QUOTE_TEXT_SIZE_SP = 10f
     }
 }

@@ -18,9 +18,12 @@ import android.os.Build
  */
 object SessionEndNotifier {
 
-    /** قناة جديدة عشان اللي اتخلقت في 2.5 كانت بصوت ورجّة، وإعدادات القناة مبتتغيّرش بعد الإنشاء. */
-    const val CHANNEL_ID = "session_end_v2"
-    private const val LEGACY_CHANNEL_ID = "session_end"
+    /**
+     * قناة v3: اللي اتخلقت في 2.5 و2.6 كان اسمها عربي، وأندرويد مبيسيبهاش تغيّر اسم
+     * قناة بعد إنشائها — فبنعمل قناة جديدة بالاسم الإنجليزي ونستعملها، والقديمة بتتشال.
+     */
+    const val CHANNEL_ID = "session_end_v3"
+    private val LEGACY_CHANNEL_IDS = listOf("session_end", "session_end_v2")
     private const val NOTIFICATION_ID = 4210
 
     /** بتتعمل مرة واحدة بس، ولو موجودة بتتساب زي ما هي. */
@@ -28,22 +31,21 @@ object SessionEndNotifier {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         try {
-            if (manager.getNotificationChannel(CHANNEL_ID) != null) {
-                manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
-                return
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Session end",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts you when a focus session ends and a break starts"
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+                manager.createNotificationChannel(channel)
             }
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Session end",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Alerts you when a focus session ends and a break starts"
-                setSound(null, null)
-                enableVibration(false)
-            }
-            manager.createNotificationChannel(channel)
-            // القناة القديمة كانت بصوت ورجّة، فبنشيلها عشان ميلعبش التنبيه مرتين.
-            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+            // القنوات القديمة (العربية في 2.5 و2.6) بتتشال: كان صوتها ورجّة، واسمها
+            // العربي مش بيتغيّر، فمش عايزينها تبان في الإعدادات جانب القناة الجديدة.
+            for (legacy in LEGACY_CHANNEL_IDS) manager.deleteNotificationChannel(legacy)
         } catch (_: Throwable) {
         }
     }

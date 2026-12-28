@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='27' versionName='3.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='28' versionName='3.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -62,10 +62,22 @@ jobs:
           unzip -l "$APK" | grep -q "res/raw/rain_loop.ogg" || { echo "FAIL: rain_loop.ogg not packaged"; exit 1; }
           unzip -l "$APK" | grep -q "res/raw/morning_loop.ogg" || { echo "FAIL: morning_loop.ogg not packaged"; exit 1; }
           echo "ok: both ambient loops are in the APK"
+          echo "--- hadith of the day"
+          unzip -l "$APK" | grep -q "assets/hadith.json" || { echo "FAIL: assets/hadith.json not packaged"; exit 1; }
+          unzip -p "$APK" assets/hadith.json > /tmp/hadith.json
+          cmp /tmp/hadith.json app/src/main/assets/hadith.json || { echo "FAIL: packaged hadith.json differs from the source file"; exit 1; }
+          echo "ok: hadith.json is packaged byte for byte"
+          test "$(jq 'length' /tmp/hadith.json)" = "100" || { echo "FAIL: the hadith list is not 100 entries"; exit 1; }
+          test "$(jq '[.[] | select((.display | type) == "string" and (.display | length) > 0)] | length' /tmp/hadith.json)" = "100" || { echo "FAIL: an entry has no display string"; exit 1; }
+          test "$(jq '[.[] | select(.display | contains("\ufdfa"))] | length' /tmp/hadith.json)" = "100" || { echo "FAIL: the ﷺ glyph is missing from some entries"; exit 1; }
+          test "$(jq '[.[] | select(.display | test("[\u201c\u201d]"))] | length' /tmp/hadith.json)" = "0" || { echo "FAIL: curly quotes in the display strings"; exit 1; }
+          test "$(jq '[.[] | select(.display | test("^\\s|\\s$"))] | length' /tmp/hadith.json)" = "0" || { echo "FAIL: a display string has leading or trailing whitespace"; exit 1; }
+          test "$(jq '[.[].display] | unique | length' /tmp/hadith.json)" = "100" || { echo "FAIL: duplicate display strings"; exit 1; }
+          echo "ok: 100 unique display lines, all with the ﷺ glyph and straight quotes"
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions Hadith; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
@@ -79,6 +91,16 @@ jobs:
               echo "FAIL: $m missing from the dex"; exit 1
             fi
           done
+          if strings /tmp/apkdex/classes*.dex | grep -q "session_end_v3"; then
+            echo "ok: English end-of-session channel id"
+          else
+            echo "FAIL: session_end_v3 missing from the dex"; exit 1
+          fi
+          if strings /tmp/apkdex/classes*.dex | grep -q "hadith.json"; then
+            echo "ok: hadith asset name in the dex"
+          else
+            echo "FAIL: hadith.json reference missing from the dex"; exit 1
+          fi
           if strings /tmp/apkdex/classes*.dex | grep -q "minute focus session"; then
             echo "ok: countdown notification title"
           else
@@ -117,12 +139,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.6.0
-          name: Awareness 3.6.0
+          tag_name: v3.7.0
+          name: Awareness 3.7.0
           body: |
-            نسخة 3.6: صوت الجلسة بقى ملك الخدمة مش الشاشة، وعدّاد دائم في شريط الإشعارات زي Forest، ونصوص الإشعارات بقت إنجليزي.
-            - **صوت الجلسة:** المطر أو الصبح بيفضل شغال مع لف الشاشة، وبره التطبيق، والشاشة مقفولة. بيقف بس لما الجلسة تخلص أو تتوقف أو تتقفل بدري أو الاستراحة تبدأ، ولف الشاشة مش بيعيد اللوب من أوله.
-            - **عدّاد في شريط الإشعارات:** إشعار واحد ongoing ساكت بيكتب الوقت الفاضل (مثال "18:42 left") وعنوانه طول الجلسة، بيتحدّث مرة في الدقيقة، والضغط عليه بيفتح شاشة الجلسة.
-            - **النصوص:** إشعار نهاية الجلسة بقى إنجليزي بتلات نسخ — "Session complete" / "Nice work" / "Focus logged" — وطول الاستراحة في جسم الإشعار.
-            - نفس الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 3.5.
+            نسخة 3.7: الاقتباس اللي تحت في تاب «النهاردة» بقى حديث — 100 حديث، حديث واحد كل يوم بيتغيّر لوحده مع التاريخ.
+            - **حديث اليوم:** 100 حديث في فضل العلم وطلبه، وحسن الخلق، والنية، والصبر على الطلب، وتعليم العلم، والقرآن. كل حديث بالتشكيل الكامل، بصيغة «قال النبي ﷺ: "النص"» وبعدها راوي الحديث: رواه البخاري / رواه مسلم / متفق عليه / رواه أبو داود / رواه الترمذي / رواه ابن ماجه.
+            - **بيتغيّر لوحده:** الحديث بيتحدد من تاريخ اليوم على الجهاز (نفس اليوم اللي الستريك والإحصائيات بتستعمله) — نفس اليوم دايمًا نفس الحديث، وكل يوم بياخد اللي بعده، وبيلف على الـ100 كلها قبل ما يعيد أي حديث. مفيش أي تحكم يدوي.
+            - **الشكل:** النص عربي بالكامل وبيتقرا من اليمين لليسار في نفس مكان الاقتباس القديم، بنفس اللون، وبحد أقصى سطرين — ولو الحديث طويل بيتصغّر الخط شوية بدل ما يتقص أي حرف.
+            - **قناة الإشعارات:** قناة نهاية الجلسة بقت بقناة جديدة باسم "Session end" بالإنجليزي، بدل الاسم العربي القديم اللي أندرويد مش بيسمح بتغييره.
+            - نفس الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 3.6.
           files: app/build/outputs/apk/debug/app-debug.apk

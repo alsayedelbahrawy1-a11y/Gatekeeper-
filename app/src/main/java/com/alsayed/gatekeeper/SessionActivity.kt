@@ -224,7 +224,7 @@ class SessionActivity : Activity() {
 
         // العنوان بياخد حقه الأول؛ لو الشيبسين وزرار الإغلاق مش كفاية معاه في سطر،
         // بينزلوا سطر لوحدهم بدل ما يعصروه ويكسّروا كلمة "Focus Session".
-        val topBar = Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
+        val topBar = TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(
                 Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
                     text = "Focus Session"
@@ -398,7 +398,7 @@ class SessionActivity : Activity() {
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
         // كلمة "Session" مبتتكسرش: عنوانها بياخد عرضه الأول، والشيبسين وزرارين صغيرين
         // بينزلوا سطر تحت لو مش لاقيين مكان جنبه.
-        val header = Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
+        val header = TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
@@ -882,7 +882,7 @@ class SessionActivity : Activity() {
         }
 
         // نفس قاعدة الوضع الرأسي: العنوان الأول، والكنترولات تنزل سطر لو المكان ضاق.
-        left.addView(Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
+        left.addView(TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(
                 Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
                     text = "Focus Session"
@@ -1040,7 +1040,7 @@ class SessionActivity : Activity() {
         }
 
         // فوق: عنوان الجلسة على الشمال، والشيبسين وزرار الإغلاق على اليمين.
-        val header = Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
+        val header = TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {

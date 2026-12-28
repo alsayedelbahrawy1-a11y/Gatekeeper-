@@ -2,8 +2,10 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -22,6 +24,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.Window
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -1687,6 +1690,105 @@ class MainActivity : Activity() {
         appsCountLabelRef?.text = "${selectedPackages.size} protected"
     }
 
+    /** القوالب: ضغطة طويلة بتحذف القالب بعد تأكيد، زي شاشة الجلسة. */
+    private fun confirmDeleteFocusTemplate(tpl: SessionTemplate) {
+        AlertDialog.Builder(this)
+            .setTitle("Remove preset?")
+            .setMessage("Remove \"${tpl.name}\" (${Ui.formatDuration(tpl.minutes)})?")
+            .setPositiveButton("Remove") { _, _ ->
+                Prefs.saveTemplates(this, Prefs.getTemplates(this).filterNot { it.id == tpl.id })
+                renderCurrentTab()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** الدقايق الحالية في تاب Focus: الرقم المكتوب في Custom لو مفتوح، وإلا الشريحة المختارة. */
+    private fun focusEffectiveMinutes(): Int {
+        val custom = focusCustomInput
+        if (custom != null && custom.visibility == View.VISIBLE) {
+            val typed = custom.text.toString().trim().toIntOrNull()
+            if (typed != null && typed in 1..600) return typed
+        }
+        return focusDurationMin
+    }
+
+    /** حفظ قالب من تاب Focus: الدقايق الحالية + ستايل المشهد + الصوت + التاسك لو مكتوب. */
+    private fun showFocusSaveTemplateDialog() {
+        val minutes = focusEffectiveMinutes()
+        val style = SessionScenePrefs.get(this)
+        val soundKey = Prefs.sessionSound(this)
+        val task = Prefs.continueTask(this).trim()
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val nameInput = EditText(this).apply {
+            hint = "Preset name (e.g. Deep work)"
+            setText(task.take(20))
+            setHintTextColor(Ui.DIM)
+            setTextColor(Ui.TEXT)
+            typeface = Ui.SANS
+            textSize = 14f
+            isSingleLine = true
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f), Ui.LINE_STRONG, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12))
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = Ui.cardBg(this@MainActivity, Ui.BG, 24, Ui.LINE_STRONG)
+            setPadding(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 18))
+            addView(Ui.capsLabel(this@MainActivity, "Save preset", Ui.SAGE))
+            addView(TextView(this@MainActivity).apply {
+                text = "${Ui.formatDuration(minutes)} \u00B7 ${style.label} \u00B7 ${SessionSound.label(this@MainActivity, soundKey)}" +
+                    if (task.isNotBlank()) " \u00B7 $task" else ""
+                typeface = Ui.SANS
+                textSize = 12.5f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 12))
+            })
+            addView(nameInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(
+                Ui.creamButton(this@MainActivity, "Save") {
+                    val label = nameInput.text.toString().trim()
+                    if (label.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "Enter a preset name", Toast.LENGTH_SHORT).show()
+                        return@creamButton
+                    }
+                    val current = Prefs.getTemplates(this@MainActivity).toMutableList()
+                    if (current.size >= 6) {
+                        Toast.makeText(this@MainActivity, "Up to 6 presets saved. Long-press one to remove it.", Toast.LENGTH_SHORT).show()
+                        return@creamButton
+                    }
+                    current.add(
+                        SessionTemplate(
+                            id = "tpl_${System.currentTimeMillis()}",
+                            name = label,
+                            minutes = minutes,
+                            sceneStyle = style.key,
+                            soundKey = soundKey,
+                            task = task
+                        )
+                    )
+                    Prefs.saveTemplates(this@MainActivity, current)
+                    dialog.dismiss()
+                    renderCurrentTab()
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 50)).apply {
+                    topMargin = Ui.dp(this@MainActivity, 16)
+                }
+            )
+        }
+        dialog.setContentView(card)
+        dialog.show()
+    }
+
+    private var focusTaskInput: EditText? = null
+    private var focusCustomInput: EditText? = null
+
     private fun renderFocusTab() {
         val (scroll, body) = newTabScroll()
         val pendingBreak = Prefs.pendingBreakPlan(this) != null
@@ -1747,6 +1849,8 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
         }
 
+        focusCustomInput = customInput
+
         val chipsRow = WrapLayout(this, Ui.dp(this, 8), Ui.dp(this, 8)).apply {
             setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0)
         }
@@ -1801,7 +1905,7 @@ class MainActivity : Activity() {
 
         // القوالب المفضلة المحفوظة (تشغيل مباشر بضغطة واحدة بدون مجموعات تطبيقات).
         val templates = Prefs.getTemplates(this)
-        if (!sessionLive && templates.isNotEmpty()) {
+        if (!sessionLive) {
             val tplWrap = WrapLayout(this, Ui.dp(this, 7), Ui.dp(this, 7)).apply {
                 setPadding(0, Ui.dp(this@MainActivity, 14), 0, 0)
             }
@@ -1819,6 +1923,11 @@ class MainActivity : Activity() {
                     )
                     setPadding(Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7))
                     isClickable = true
+                    isLongClickable = true
+                    setOnLongClickListener {
+                        confirmDeleteFocusTemplate(tpl)
+                        true
+                    }
                     setOnClickListener {
                         IconAnim.tapBounce(this)
                         SessionSceneStyle.values().firstOrNull { it.key == tpl.sceneStyle }?.let {
@@ -1836,6 +1945,24 @@ class MainActivity : Activity() {
                     }
                 }))
             }
+            tplWrap.addView(Ui.noBreak(TextView(this).apply {
+                text = "+ Save preset"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12f
+                setTextColor(Color.parseColor("#CBD3C4"))
+                background = Ui.roundRect(
+                    Color.parseColor("#33141713"),
+                    Ui.dpf(this@MainActivity, 99f),
+                    Color.parseColor("#33F2F1E8"),
+                    Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
+                )
+                setPadding(Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7))
+                isClickable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    showFocusSaveTemplateDialog()
+                }
+            }))
             body.addView(tplWrap)
         }
 
@@ -1887,6 +2014,46 @@ class MainActivity : Activity() {
             bottomMargin = Ui.dp(this@MainActivity, 16)
         })
 
+        // التاسك الاختياري: تحت كارت التطبيقات المحجوبة وفوق زرار البدء، ومخفي وقت أي
+        // جلسة أو استراحة شغالة. مش بيظهر تحت العدّاد ولا في أي إشعار.
+        if (!sessionLive) {
+            val taskField = EditText(this).apply {
+                hint = "Working on (optional)..."
+                setHintTextColor(Color.parseColor("#9BA194"))
+                setTextColor(Ui.TEXT)
+                typeface = Ui.SANS
+                textSize = 13.5f
+                isSingleLine = true
+                setText(Prefs.continueTask(this@MainActivity))
+                setSelection(text.length)
+                background = Ui.roundRect(
+                    Color.parseColor("#33141713"),
+                    Ui.dpf(this@MainActivity, 18f),
+                    Color.parseColor("#38F2F1E8"),
+                    Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
+                )
+                setPadding(
+                    Ui.dp(this@MainActivity, 14),
+                    Ui.dp(this@MainActivity, 10),
+                    Ui.dp(this@MainActivity, 14),
+                    Ui.dp(this@MainActivity, 10)
+                )
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        Prefs.setContinueTask(this@MainActivity, s?.toString() ?: "")
+                    }
+                    override fun afterTextChanged(s: Editable?) {}
+                })
+            }
+            focusTaskInput = taskField
+            body.addView(taskField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@MainActivity, 14)
+            })
+        } else {
+            focusTaskInput = null
+        }
+
         val focusCta = when {
             pendingBreak -> "Session complete \u00B7 Break"
             breakLive -> "Open Break"
@@ -1905,6 +2072,7 @@ class MainActivity : Activity() {
                     p
                 } else focusDurationMin
                 openIntent.putExtra(SessionActivity.EXTRA_START_MINUTES, mins)
+                openIntent.putExtra(SessionActivity.EXTRA_START_TASK, Prefs.continueTask(this))
             }
             startActivity(openIntent)
         })

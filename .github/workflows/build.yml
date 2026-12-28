@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='29' versionName='4.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='30' versionName='4.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -108,7 +108,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save preset" "Working on (optional)"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -141,13 +141,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.0
-          name: Awareness 4.0.0
+          tag_name: v4.1.0
+          name: Awareness 4.1.0
           body: |
-            نسخة 3.7: الاقتباس اللي تحت في تاب «النهاردة» بقى حديث — 100 حديث، حديث واحد كل يوم بيتغيّر لوحده مع التاريخ.
-            - **حديث اليوم:** 100 حديث في فضل العلم وطلبه، وحسن الخلق، والنية، والصبر على الطلب، وتعليم العلم، والقرآن. كل حديث بالتشكيل الكامل، بصيغة «قال النبي ﷺ: "النص"» وبعدها راوي الحديث: رواه البخاري / رواه مسلم / متفق عليه / رواه أبو داود / رواه الترمذي / رواه ابن ماجه.
-            - **بيتغيّر لوحده:** الحديث بيتحدد من تاريخ اليوم على الجهاز (نفس اليوم اللي الستريك والإحصائيات بتستعمله) — نفس اليوم دايمًا نفس الحديث، وكل يوم بياخد اللي بعده، وبيلف على الـ100 كلها قبل ما يعيد أي حديث. مفيش أي تحكم يدوي.
-            - **الشكل:** النص عربي بالكامل وبيتقرا من اليمين لليسار في نفس مكان الاقتباس القديم، بنفس اللون، وبحد أقصى سطرين — ولو الحديث طويل بيتصغّر الخط شوية بدل ما يتقص أي حرف.
-            - **قناة الإشعارات:** قناة نهاية الجلسة بقت بقناة جديدة باسم "Session end" بالإنجليزي، بدل الاسم العربي القديم اللي أندرويد مش بيسمح بتغييره.
-            - نفس الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 3.6.
+            نسخة 4.1: التاسك والقوالب بقوا متاحين من تاب Focus نفسه.
+            - **خانة التاسك:** حقل اختياري "Working on (optional)..." تحت كارت التطبيقات المحجوبة وفوق زرار البدء، بيتحفظ أول ما تكتبه وبيرجع زي ما هو، وبيتبعت مع الجلسة. مخفي وقت أي جلسة أو استراحة شغالة، ومش بيظهر تحت العدّاد ولا في أي إشعار.
+            - **حفظ القالب:** زرار "+ Save preset" جنب شرائح المدة بيحفظ الدقايق الحالية وستايل المشهد والصوت والتاسك (لو مكتوب) باسم تختاره، بحد أقصى 6 قوالب.
+            - **التحكم في القوالب:** ضغطة على أي قالب بتشغّل الجلسة بيه، وضغطة طويلة بتحذفه بعد تأكيد.
+            - شاشة إعداد الجلسة القديمة اتسابت زي ما هي.
           files: app/build/outputs/apk/debug/app-debug.apk

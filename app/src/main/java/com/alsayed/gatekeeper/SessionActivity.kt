@@ -186,7 +186,6 @@ class SessionActivity : Activity() {
                 } else {
                     sceneView?.startAnimating()
                     sceneView?.setPaused(false)
-                    SessionSound.start(this, Prefs.sessionSound(this))
                     handler.post(tick)
                 }
             }
@@ -212,7 +211,7 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         handler.removeCallbacks(recapRunnable)
-        SessionSound.stop()
+        // صوت الجلسة ملك الخدمة دلوقتي: الخروج من الشاشة مش بيوقفه.
         sceneView?.stopAnimating()
         super.onPause()
     }
@@ -230,7 +229,6 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         captureCustomInput()
-        SessionSound.stop()
         keepScreenOn(false)
         breakOverlay = null
         donePromptVisible = false
@@ -418,7 +416,6 @@ class SessionActivity : Activity() {
         val root = if (isLandscape()) buildActiveLandscape(scene) else buildActivePortrait(scene)
         presentScene(root, scene)
         if (focusMode) applyFocusMode(true)
-        if (Prefs.isSessionActive(this)) SessionSound.start(this, Prefs.sessionSound(this))
 
         val active = Prefs.isSessionActive(this)
         val initialLeft = if (active) Prefs.sessionLeftMs(this) else Prefs.pausedLeftMs(this)
@@ -552,7 +549,6 @@ class SessionActivity : Activity() {
                         val end = Prefs.getSessionEnd(this@SessionActivity)
                         if (end > System.currentTimeMillis()) {
                             SessionAlarm.schedule(this@SessionActivity, end)
-                            SessionSound.start(this@SessionActivity, Prefs.sessionSound(this@SessionActivity))
                             pauseIcon.setState(IconKind.PAUSE, Ui.TEXT, true)
                             handler.removeCallbacks(tick)
                             handler.post(tick)
@@ -564,7 +560,6 @@ class SessionActivity : Activity() {
                         Prefs.pauseSession(this@SessionActivity)
                         if (Prefs.isSessionPaused(this@SessionActivity)) {
                             SessionAlarm.cancel(this@SessionActivity)
-                            SessionSound.pause()
                             pauseIcon.setState(IconKind.PLAY, Ui.TEXT, true)
                             handler.removeCallbacks(tick)
                             updateActiveDisplay(Prefs.pausedLeftMs(this@SessionActivity), false)
@@ -620,7 +615,6 @@ class SessionActivity : Activity() {
                 val elapsed = ((totalMs - left).coerceAtLeast(0L) / 60_000L).toInt()
                 Prefs.setPendingMinutes(this@SessionActivity, elapsed)
                 SessionAlarm.cancel(this@SessionActivity)
-                SessionSound.stop()
                 Prefs.endSession(this@SessionActivity)
                 Prefs.settleSession(this@SessionActivity)
                 val back = Intent(this@SessionActivity, MainActivity::class.java).apply {
@@ -1207,13 +1201,9 @@ class SessionActivity : Activity() {
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 val next = SessionSound.next(Prefs.sessionSound(this@SessionActivity))
+                // الشاشة بتكتب الاختيار بس؛ الخدمة هي اللي بتشغّل أو توقف الصوت من الـlistener.
                 Prefs.setSessionSound(this@SessionActivity, next)
                 text = SessionSound.label(next)
-                if (Prefs.isSessionActive(this@SessionActivity)) {
-                    SessionSound.start(this@SessionActivity, next)
-                } else {
-                    SessionSound.stop()
-                }
             }
         })
     }
@@ -1239,7 +1229,6 @@ class SessionActivity : Activity() {
      */
     private fun completeSessionAndBreak(alert: Boolean) {
         handler.removeCallbacks(tick)
-        SessionSound.stop()
         val endedAt = Prefs.getSessionEnd(this)
         if (alert) {
             SessionEndDispatch.alertIfDue(this)
@@ -1265,7 +1254,6 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         keepScreenOn(false)
-        SessionSound.stop()
         sceneView?.stopAnimating()
         sceneView = null
         breakOverlay = null
@@ -1323,8 +1311,7 @@ class SessionActivity : Activity() {
         topSpacerLp = null
         customInputView = null
         exitFocusMode()
-        // الخلفية المتحركة مش بتفضل شغالة ورا شاشة الاستراحة.
-        SessionSound.stop()
+        // الخلفية المتحركة مش بتفضل شغالة ورا شاشة الاستراحة (وصوت الجلسة بيوقفه الخدمة).
         sceneView?.stopAnimating()
         sceneView = null
         val host = FrameLayout(this)

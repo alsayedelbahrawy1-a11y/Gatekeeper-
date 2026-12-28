@@ -27,13 +27,24 @@ class GatekeeperService : AccessibilityService() {
     private var cachedImePkgs: Set<String> = emptySet()
     private var imeCacheAtMs: Long = 0L
 
+    /** الاختيار اللي الصوت شغال عليه دلوقتي (OFF معناها مفيش صوت شغال). */
+    private var ambientKey: String = SessionSound.OFF
+    private var countdownShown = false
+    private var countdownPaused = false
+    private var countdownText: String = ""
+
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (inTicker) return@OnSharedPreferenceChangeListener
         if (key == null ||
             key.startsWith("expiry_") ||
             key == "session_end_at" ||
             key == "session_paused_left" ||
+            key == "session_minutes" ||
+            key == "session_sound" ||
             key == "alerted_session_end_at" ||
+            key == "break_end_at" ||
+            key == "break_minutes" ||
+            key == "break_is_long" ||
             key == "blocked_packages"
         ) {
             rescheduleTicker()
@@ -65,9 +76,18 @@ class GatekeeperService : AccessibilityService() {
                 // تنبيه آخر الجلسة بيتطلق من هنا، عشان يشتغل مهما كان اللي قدام الشاشة.
                 SessionEndDispatch.alertIfDue(this@GatekeeperService)
 
+                // بعد التنبيه مباشرة: الجلسة اللي خلصت بيتشال صوتها وعدّادها في نفس اللحظة.
+                syncSessionState()
+
                 if (hasActiveUnlock) {
                     tickerRunning = true
                     handler.postDelayed(this, 1000L)
+                } else if (Prefs.isSessionActive(this@GatekeeperService)) {
+                    // جلسة شغالة: تيك كل دقيقة عشان عدّاد الإشعار، وآخر تيك بالظبط عند النهاية.
+                    val left = Prefs.getSessionEnd(this@GatekeeperService) - System.currentTimeMillis()
+                    val delay = if (left in 1L..59_999L) left else 60_000L
+                    tickerRunning = true
+                    handler.postDelayed(this, delay)
                 } else if (Prefs.sessionAlertWatch(this@GatekeeperService)) {
                     val end = Prefs.getSessionEnd(this@GatekeeperService)
                     val delay = if (end > now) (end - now) else 1000L
@@ -87,6 +107,8 @@ class GatekeeperService : AccessibilityService() {
         instance = this
         getSharedPreferences("gatekeeper_prefs", Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(prefListener)
+        // لو الجلسة لسه شغالة والخدمة اتعادت، الصوت والعدّاد بيرجعوا زي ما كانوا.
+        syncSessionState()
         rescheduleTicker()
     }
 
@@ -97,11 +119,65 @@ class GatekeeperService : AccessibilityService() {
     private fun rescheduleTicker() {
         handler.removeCallbacks(tickerRunnable)
         tickerRunning = false
+        // الصوت والعدّاد بيتظبطوا على حالة الجلسة من التغيير نفسه، حتى لو التيكر مش محتاج يشتغل
+        // (زي ما الجلسة تتوقف: التيكر بيقف، والصوت لازم يقف معاه).
+        handler.removeCallbacks(syncRunnable)
+        handler.post(syncRunnable)
         val now = System.currentTimeMillis()
         val anyActive = Prefs.getBlockedPackages(this).any { Prefs.getExpiry(this, it) > now }
         if (anyActive || Prefs.sessionAlertWatch(this)) {
             tickerRunning = true
             handler.post(tickerRunnable)
+        }
+    }
+
+    private val syncRunnable = Runnable { syncSessionState() }
+
+    /**
+     * الصوت والعدّاد بيتحركوا مع حالة الجلسة والاختيار المخزّن، والخدمة هي اللي بتملكهم
+     * مش الشاشة — عشان الصوت يفضل شغال مع لف الشاشة، وبره التطبيق، والشاشة مقفولة.
+     *
+     * بتبدأ/بتوقف/بتغيّر الصوت من غير ما تعيد اللوب من أوله: لو نفس الاختيار ولسه شغال
+     * مفيش أي حاجة بتحصل.
+     */
+    private fun syncSessionState() {
+        val running = Prefs.isSessionActive(this) && !Prefs.isBreakActive(this)
+        val paused = Prefs.isSessionPaused(this)
+
+        val wantKey = if (running) Prefs.sessionSound(this) else SessionSound.OFF
+        if (wantKey != ambientKey) {
+            if (wantKey == SessionSound.OFF) {
+                SessionSound.stop()
+            } else {
+                SessionSound.start(this, wantKey)
+            }
+            ambientKey = wantKey
+        }
+
+        val total = Prefs.getSessionMinutes(this).coerceAtLeast(1)
+        if (running) {
+            val left = Prefs.sessionLeftMs(this)
+            val text = SessionCountdownNotifier.leftText(left)
+            if (!countdownShown || countdownPaused || text != countdownText) {
+                SessionCountdownNotifier.update(this, total, left, paused = false)
+                countdownShown = true
+                countdownPaused = false
+                countdownText = text
+            }
+        } else if (paused) {
+            val left = Prefs.pausedLeftMs(this)
+            val text = SessionCountdownNotifier.pausedText(left)
+            if (!countdownShown || !countdownPaused || text != countdownText) {
+                SessionCountdownNotifier.update(this, total, left, paused = true)
+                countdownShown = true
+                countdownPaused = true
+                countdownText = text
+            }
+        } else if (countdownShown) {
+            SessionCountdownNotifier.cancel(this)
+            countdownShown = false
+            countdownPaused = false
+            countdownText = ""
         }
     }
 
@@ -284,6 +360,13 @@ class GatekeeperService : AccessibilityService() {
                 .unregisterOnSharedPreferenceChangeListener(prefListener)
         } catch (_: Exception) {
         }
+        // الخدمة هي مالك الصوت والعدّاد: لو اتقفلت، مفيش حاجة تفضل شغالة وراها.
+        SessionSound.stop()
+        ambientKey = SessionSound.OFF
+        SessionCountdownNotifier.cancel(this)
+        countdownShown = false
+        countdownPaused = false
+        countdownText = ""
         if (instance === this) instance = null
         super.onDestroy()
     }

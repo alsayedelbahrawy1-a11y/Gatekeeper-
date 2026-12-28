@@ -34,10 +34,10 @@ object SessionEndNotifier {
             }
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "نهاية جلسة التركيز",
+                "Session end",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "تنبيه لما وقت الجلسة يخلص ويبدأ وقت الاستراحة"
+                description = "Alerts you when a focus session ends and a break starts"
                 setSound(null, null)
                 enableVibration(false)
             }
@@ -61,31 +61,17 @@ object SessionEndNotifier {
     }
 
     /**
-     * تلات نسخ من نص الإشعار (عنوان + جسم) بالعامية المصرية، بتلف واحدة ورا التانية عشان
-     * الإشعار ميبقاش شبه رسالة سيستم ولا يتكرر بنفس الكلام. الجسم فيه طول الاستراحة
-     * بنفس قواعد الاستراحة العادية/الطويلة، وقصير عشان يتقرا على شاشة القفل.
+     * Three English variants of the notification copy (title + body), rotated one after the
+     * other so the notification does not read like a system message or repeat itself.
+     * The body carries the break length and stays short enough to read on a lock screen.
      */
     fun copy(context: Context, breakMinutes: Int, isLong: Boolean): Pair<String, String> {
         val safe = breakMinutes.coerceAtLeast(1)
-        val length = if (isLong) {
-            when (safe) {
-                1 -> "استراحة طويلة دقيقة"
-                2 -> "استراحة طويلة دقيقتين"
-                in 3..10 -> "استراحة طويلة $safe دقايق"
-                else -> "استراحة طويلة $safe دقيقة"
-            }
-        } else {
-            when (safe) {
-                1 -> "استراحة دقيقة"
-                2 -> "استراحة دقيقتين"
-                in 3..10 -> "استراحة $safe دقايق"
-                else -> "استراحة $safe دقيقة"
-            }
-        }
+        val length = if (isLong) "a $safe-minute long break" else "a $safe-minute break"
         val variants = listOf(
-            "خلصت الجلسة" to "خد $length، ارتاح شوية وارجع كمّل.",
-            "برافو عليك" to "الجلسة خلصت. خد $length وارجع كمّل.",
-            "شغل حلو" to "دلوقتي $length، وارجع كمّل بعدها."
+            "Session complete" to "Take $length, then come back and keep going.",
+            "Nice work" to "Session done. Take $length and pick it back up after.",
+            "Focus logged" to "You earned $length. Stand up, then come back."
         )
         val index = Prefs.nextSessionEndNotificationVariant(context, variants.size)
         return variants[index]

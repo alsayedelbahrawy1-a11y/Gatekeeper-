@@ -1,0 +1,110 @@
+package com.alsayed.gatekeeper
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+
+/**
+ * عدّاد الجلسة اللي بيفضل في شريط الإشعارات طول ما الجلسة شغالة (زي Forest):
+ * إشعار واحد ongoing مش بيتشال بالسحب، نصه الوقت الفاضل ("18:42 left")،
+ * وعنوانه طول الجلسة. الضغط عليه بيفتح شاشة الجلسة.
+ *
+ * الخدمة هي اللي بتحطه وبتشيله، وبتحدّثه مرة في الدقيقة بس — أندرويد بيرفض
+ * التحديث كل ثانية. القناة ساكتة وهادیة (LOW، مفيش صوت ولا رجّة).
+ */
+object SessionCountdownNotifier {
+
+    const val CHANNEL_ID = "session_countdown"
+    const val NOTIFICATION_ID = 4211
+
+    private fun notifyManager(context: Context): NotificationManager? =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+
+    /** بتتعمل مرة واحدة بس، ولو موجودة بتتساب زي ما هي. */
+    fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = notifyManager(context) ?: return
+        try {
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Focus session countdown",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "A quiet ongoing notification with the time left in a focus session"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** طول الجلسة في العنوان: "25-minute focus session". */
+    fun title(totalMinutes: Int): String {
+        val minutes = totalMinutes.coerceAtLeast(1)
+        return if (minutes == 1) "1-minute focus session" else "$minutes-minute focus session"
+    }
+
+    /** الوقت الفاضل: "18:42 left". */
+    fun leftText(leftMs: Long): String = "${Ui.formatClock(leftMs)} left"
+
+    /** نفس النص وهو متوقف: "Paused · 18:42 left". */
+    fun pausedText(leftMs: Long): String = "Paused \u00B7 ${Ui.formatClock(leftMs)} left"
+
+    fun update(context: Context, totalMinutes: Int, leftMs: Long, paused: Boolean) {
+        val manager = notifyManager(context) ?: return
+        ensureChannel(context)
+        try {
+            val open = Intent(context, SessionActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            val pending = PendingIntent.getActivity(
+                context,
+                NOTIFICATION_ID,
+                open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+                    .setPriority(Notification.PRIORITY_LOW)
+            }
+            val notification = builder
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle(title(totalMinutes))
+                .setContentText(if (paused) pausedText(leftMs) else leftText(leftMs))
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setSilent(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_STOPWATCH)
+                .setContentIntent(pending)
+                .build()
+            manager.notify(NOTIFICATION_ID, notification)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** بتتشال لما الجلسة تخلص أو تتقفل بدري أو الاستراحة تبدأ. */
+    fun cancel(context: Context) {
+        val manager = notifyManager(context) ?: return
+        try {
+            manager.cancel(NOTIFICATION_ID)
+        } catch (_: Throwable) {
+        }
+    }
+}

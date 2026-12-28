@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='26' versionName='3.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='27' versionName='3.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -65,7 +65,7 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
@@ -77,6 +77,18 @@ jobs:
               echo "ok: $m"
             else
               echo "FAIL: $m missing from the dex"; exit 1
+            fi
+          done
+          if strings /tmp/apkdex/classes*.dex | grep -q "minute focus session"; then
+            echo "ok: countdown notification title"
+          else
+            echo "FAIL: countdown notification title missing from the dex"; exit 1
+          fi
+          for s in "Session complete" "Nice work" "Focus logged" " left"; do
+            if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
+              echo "ok: \"$s\" is in the dex"
+            else
+              echo "FAIL: \"$s\" missing from the dex"; exit 1
             fi
           done
           if strings /tmp/apkdex/classes*.dex | grep -q "Good morning"; then
@@ -105,18 +117,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.5.0
-          name: Awareness 3.5.0
+          tag_name: v3.6.0
+          name: Awareness 3.6.0
           body: |
-            نسخة 3.5: دفعة تصحيحات مراجعة Google AI Studio (العيوب 21–30)، وفوقها إصلاح الكيبورد اللي نزل في 3.4 لسه شغال زي ما هو.
-            - **شاشة الحجب:** السبب اللي كتبته بيفضل في الخانة لو الإرسال فشل، وزرار الإرسال بيتلوّن أول ما تكتب.
-            - **كود فتح الحجب:** اللصق والاقتراحات الجماعية من الكيبورد مرفوضة، والكود الجديد بيتكتب لوحده.
-            - **صوت الجلسة:** بيحترم AudioFocus، يعني بيقف أو يوطّي لما تيجي مكالمة أو صوت تاني.
-            - **تنبيه آخر الجلسة:** صيغة الدقايق اتظبطت (دقيقة، دقيقتين، 3–10 دقايق).
-            - **خدمة المراقبة:** إعادة الجدولة بقت على التغييرات المهمة بس، ومفيش إعادة دخول جوه التيكر، وقراءة كيبورد النظام بقت متخزنة مؤقتًا.
-            - **مشهد الجلسة:** أغصان ونباتات أوضح، ومفيش تخصيص ذاكرة في كل فريم.
-            - **العدادات:** أنيميشن التقدم بيتلغي عند الفصل، وتخطيط علامة الهدف في شريط آخر 7 أيام اتظبط.
-            - **قائمة التطبيقات:** أيقونات التطبيقات متخزنة، والبحث بقى debounce بدل ما يعيد بناء القائمة مع كل حرف.
-            - **إصلاح الكيبورد من 3.4:** شريط التابات بيختفي والكيبورد بيدّي بادينج للمحتوى بس، وده محفوظ في نفس النسخة.
-            - نفس الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 3.4.
+            نسخة 3.6: صوت الجلسة بقى ملك الخدمة مش الشاشة، وعدّاد دائم في شريط الإشعارات زي Forest، ونصوص الإشعارات بقت إنجليزي.
+            - **صوت الجلسة:** المطر أو الصبح بيفضل شغال مع لف الشاشة، وبره التطبيق، والشاشة مقفولة. بيقف بس لما الجلسة تخلص أو تتوقف أو تتقفل بدري أو الاستراحة تبدأ، ولف الشاشة مش بيعيد اللوب من أوله.
+            - **عدّاد في شريط الإشعارات:** إشعار واحد ongoing ساكت بيكتب الوقت الفاضل (مثال "18:42 left") وعنوانه طول الجلسة، بيتحدّث مرة في الدقيقة، والضغط عليه بيفتح شاشة الجلسة.
+            - **النصوص:** إشعار نهاية الجلسة بقى إنجليزي بتلات نسخ — "Session complete" / "Nice work" / "Focus logged" — وطول الاستراحة في جسم الإشعار.
+            - نفس الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 3.5.
           files: app/build/outputs/apk/debug/app-debug.apk

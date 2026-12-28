@@ -27,8 +27,9 @@ class GatekeeperService : AccessibilityService() {
     private var cachedImePkgs: Set<String> = emptySet()
     private var imeCacheAtMs: Long = 0L
 
-    /** الاختيار اللي الصوت شغال عليه دلوقتي (OFF معناها مفيش صوت شغال). */
     private var ambientKey: String = SessionSound.OFF
+    private var ambientCustomUri: String = ""
+    private var ambientVolume: Float = 0.6f
     private var countdownShown = false
     private var countdownPaused = false
     private var countdownText: String = ""
@@ -41,7 +42,11 @@ class GatekeeperService : AccessibilityService() {
             key == "session_paused_left" ||
             key == "session_minutes" ||
             key == "session_sound" ||
+            key == "sound_volume" ||
+            key == "sound_custom_uri" ||
+            key == "dnd_sync_enabled" ||
             key == "alerted_session_end_at" ||
+            key == "alerted_break_end_at" ||
             key == "break_end_at" ||
             key == "break_minutes" ||
             key == "break_is_long" ||
@@ -73,24 +78,29 @@ class GatekeeperService : AccessibilityService() {
                     }
                 }
 
-                // تنبيه آخر الجلسة بيتطلق من هنا، عشان يشتغل مهما كان اللي قدام الشاشة.
                 SessionEndDispatch.alertIfDue(this@GatekeeperService)
+                SessionEndDispatch.alertBreakIfDue(this@GatekeeperService)
 
-                // بعد التنبيه مباشرة: الجلسة اللي خلصت بيتشال صوتها وعدّادها في نفس اللحظة.
                 syncSessionState()
 
                 if (hasActiveUnlock) {
                     tickerRunning = true
                     handler.postDelayed(this, 1000L)
                 } else if (Prefs.isSessionActive(this@GatekeeperService)) {
-                    // جلسة شغالة: تيك كل دقيقة عشان عدّاد الإشعار، وآخر تيك بالظبط عند النهاية.
                     val left = Prefs.getSessionEnd(this@GatekeeperService) - System.currentTimeMillis()
                     val delay = if (left in 1L..59_999L) left else 60_000L
                     tickerRunning = true
                     handler.postDelayed(this, delay)
+                } else if (Prefs.isBreakActive(this@GatekeeperService)) {
+                    val left = Prefs.getBreakEnd(this@GatekeeperService) - System.currentTimeMillis()
+                    val delay = if (left > 0L) left else 1000L
+                    tickerRunning = true
+                    handler.postDelayed(this, delay)
                 } else if (Prefs.sessionAlertWatch(this@GatekeeperService)) {
-                    val end = Prefs.getSessionEnd(this@GatekeeperService)
-                    val delay = if (end > now) (end - now) else 1000L
+                    val sEnd = Prefs.getSessionEnd(this@GatekeeperService)
+                    val bEnd = Prefs.getBreakEnd(this@GatekeeperService)
+                    val nextTarget = listOf(sEnd, bEnd).filter { it > now }.minOrNull()
+                    val delay = if (nextTarget != null) (nextTarget - now) else 1000L
                     tickerRunning = true
                     handler.postDelayed(this, delay)
                 } else {
@@ -105,9 +115,8 @@ class GatekeeperService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        getSharedPreferences("gatekeeper_prefs", Context.MODE_PRIVATE)
+        getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(prefListener)
-        // لو الجلسة لسه شغالة والخدمة اتعادت، الصوت والعدّاد بيرجعوا زي ما كانوا.
         syncSessionState()
         rescheduleTicker()
     }
@@ -119,8 +128,6 @@ class GatekeeperService : AccessibilityService() {
     private fun rescheduleTicker() {
         handler.removeCallbacks(tickerRunnable)
         tickerRunning = false
-        // الصوت والعدّاد بيتظبطوا على حالة الجلسة من التغيير نفسه، حتى لو التيكر مش محتاج يشتغل
-        // (زي ما الجلسة تتوقف: التيكر بيقف، والصوت لازم يقف معاه).
         handler.removeCallbacks(syncRunnable)
         handler.post(syncRunnable)
         val now = System.currentTimeMillis()
@@ -133,29 +140,35 @@ class GatekeeperService : AccessibilityService() {
 
     private val syncRunnable = Runnable { syncSessionState() }
 
-    /**
-     * الصوت والعدّاد بيتحركوا مع حالة الجلسة والاختيار المخزّن، والخدمة هي اللي بتملكهم
-     * مش الشاشة — عشان الصوت يفضل شغال مع لف الشاشة، وبره التطبيق، والشاشة مقفولة.
-     *
-     * بتبدأ/بتوقف/بتغيّر الصوت من غير ما تعيد اللوب من أوله: لو نفس الاختيار ولسه شغال
-     * مفيش أي حاجة بتحصل.
-     */
     private fun syncSessionState() {
         val running = Prefs.isSessionActive(this) && !Prefs.isBreakActive(this)
         val paused = Prefs.isSessionPaused(this)
 
+        // عدم الإزعاج التلقائي: يشتغل فقط والجلسة نشطة ومش متوقفة ومش في استراحة.
+        DndSync.sync(this, shouldBeActive = running)
+
         val wantKey = if (running) Prefs.sessionSound(this) else SessionSound.OFF
-        if (wantKey != ambientKey) {
+        val wantCustomUri = if (wantKey == SessionSound.CUSTOM) Prefs.soundCustomUri(this) else ""
+        val wantVol = Prefs.soundVolume(this)
+
+        if (wantVol != ambientVolume) {
+            ambientVolume = wantVol
+            SessionSound.setTargetVolume(wantVol)
+        }
+
+        if (wantKey != ambientKey || wantCustomUri != ambientCustomUri) {
             if (wantKey == SessionSound.OFF) {
-                SessionSound.stop()
+                SessionSound.stop(immediate = false)
             } else {
                 SessionSound.start(this, wantKey)
             }
             ambientKey = wantKey
+            ambientCustomUri = wantCustomUri
         }
 
         val total = Prefs.getSessionMinutes(this).coerceAtLeast(1)
         if (running) {
+            SessionEndNotifier.cancelBreakEnd(this)
             val left = Prefs.sessionLeftMs(this)
             val text = SessionCountdownNotifier.leftText(left)
             if (!countdownShown || countdownPaused || text != countdownText) {
@@ -292,13 +305,14 @@ class GatekeeperService : AccessibilityService() {
     }
 
     private fun kickAndPrompt(pkg: String) {
-        // رقم اليوم في شاشة «النهاردة»: محاولة فتح اتقفلت.
         Prefs.noteBlock(this)
+        val appCtx = applicationContext
+        val label = Ui.safeAppLabel(this, pkg)
+        Thread {
+            HistoryStore.recordBlockEvent(appCtx, pkg, label)
+        }.start()
 
-        // 1) نرجّع المستخدم للهوم الأول.
         performGlobalAction(GLOBAL_ACTION_HOME)
-
-        // 2) نستنى 300ms قبل ما نفتح شاشة الحجب، عشان اللانشر ميلحقش يغطيها.
         handler.postDelayed({ showBlockActivity(pkg) }, 300L)
     }
 
@@ -321,7 +335,6 @@ class GatekeeperService : AccessibilityService() {
             launchError = e
         }
 
-        // أندرويد 14+ بيمنع فتح الأنشطة من الخلفية، فبنجرب PendingIntent بالسماح الصريح.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             try {
                 val pending = PendingIntent.getActivity(
@@ -356,13 +369,14 @@ class GatekeeperService : AccessibilityService() {
         inTicker = false
         tickerRunning = false
         try {
-            getSharedPreferences("gatekeeper_prefs", Context.MODE_PRIVATE)
+            getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
                 .unregisterOnSharedPreferenceChangeListener(prefListener)
         } catch (_: Exception) {
         }
-        // الخدمة هي مالك الصوت والعدّاد: لو اتقفلت، مفيش حاجة تفضل شغالة وراها.
-        SessionSound.stop()
+        DndSync.restoreIfNeeded(this)
+        SessionSound.stop(immediate = true)
         ambientKey = SessionSound.OFF
+        ambientCustomUri = ""
         SessionCountdownNotifier.cancel(this)
         countdownShown = false
         countdownPaused = false

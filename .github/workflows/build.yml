@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='28' versionName='3.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='29' versionName='4.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -49,6 +49,8 @@ jobs:
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM'" || { echo "FAIL: SCHEDULE_EXACT_ALARM missing"; exit 1; }
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'" || { echo "FAIL: RECEIVE_BOOT_COMPLETED missing"; exit 1; }
           echo "ok: alarm and boot permissions are in the manifest"
+          echo "$BADGING" | grep -q "uses-permission: name='android.permission.ACCESS_NOTIFICATION_POLICY'" || { echo "FAIL: ACCESS_NOTIFICATION_POLICY missing"; exit 1; }
+          echo "ok: ACCESS_NOTIFICATION_POLICY is in the manifest"
           echo "--- icon resources"
           RES=$("$AAPT2" dump resources "$APK")
           echo "$RES" | grep -q "mipmap/ic_launcher" || { echo "FAIL: no mipmap/ic_launcher"; exit 1; }
@@ -77,14 +79,14 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions Hadith; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver SessionActionReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -106,7 +108,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "Session complete" "Nice work" "Focus logged" " left"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -139,8 +141,8 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.7.0
-          name: Awareness 3.7.0
+          tag_name: v4.0.0
+          name: Awareness 4.0.0
           body: |
             نسخة 3.7: الاقتباس اللي تحت في تاب «النهاردة» بقى حديث — 100 حديث، حديث واحد كل يوم بيتغيّر لوحده مع التاريخ.
             - **حديث اليوم:** 100 حديث في فضل العلم وطلبه، وحسن الخلق، والنية، والصبر على الطلب، وتعليم العلم، والقرآن. كل حديث بالتشكيل الكامل، بصيغة «قال النبي ﷺ: "النص"» وبعدها راوي الحديث: رواه البخاري / رواه مسلم / متفق عليه / رواه أبو داود / رواه الترمذي / رواه ابن ماجه.

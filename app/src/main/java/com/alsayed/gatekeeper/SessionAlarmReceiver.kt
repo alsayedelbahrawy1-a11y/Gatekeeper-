@@ -41,17 +41,22 @@ private fun runAlertReceiver(receiver: BroadcastReceiver, dispatch: (onDone: () 
     }
 }
 
-/** المنبّه اللي بيصحّي الجهاز في وقت نهاية الجلسة. آمن لو اتنده أكتر من مرة. */
+/** المنبّه اللي بيصحّي الجهاز لنهاية الجلسة أو نهاية الاستراحة. */
 class SessionAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val app = context?.applicationContext ?: return
+        val action = intent?.action
         runAlertReceiver(this) { onDone ->
-            SessionEndDispatch.alertIfDue(app, onDone)
+            if (action == SessionAlarm.ACTION_BREAK_END) {
+                SessionEndDispatch.alertBreakIfDue(app, onDone)
+            } else {
+                SessionEndDispatch.alertIfDue(app, onDone)
+            }
         }
     }
 }
 
-/** بعد ما الجهاز يقوم من ريستارت أو يتمنح إذن المنبّهات الدقيقة، بنعيد تسليح منبّه الجلسة. */
+/** بعد ريستارت أو منح إذن المنبّهات الدقيقة، بنعيد تسليح منبّهات الجلسة والاستراحة. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val app = context?.applicationContext ?: return
@@ -59,6 +64,12 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED &&
             action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
         ) return
+        // ريستارت في نص جلسة كان ممكن يسيب الهاتف في وضع عدم الإزعاج:
+        // بنرجّع الفلتر اللي كان قبل الجلسة من نفس مسار البوت.
+        try {
+            DndSync.restoreIfNeeded(app)
+        } catch (_: Throwable) {
+        }
         runAlertReceiver(this) { onDone ->
             SessionAlarm.rearm(app, onDone)
         }

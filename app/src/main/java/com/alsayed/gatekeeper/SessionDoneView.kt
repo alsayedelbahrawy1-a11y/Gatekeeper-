@@ -10,16 +10,18 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * شاشة "خلصت الجلسة" (من 2.9): بتقول لللمستخدم إن الجلسة خلصت وبتقترح الاستراحة بطولها،
- * ومفيش حاجة بتبدأ لوحدها — الاستراحة بتبدأ بس لما يدوس "Start break"، و"Skip break"
- * بيرجّعه لإعداد جلسة جديدة. شاشة الاستراحة نفسها وعملها زي ما هما.
+ * شاشة "خلصت الجلسة": بتقترح الاستراحة بطولها، ولو المستخدم كان كاتب تاسك للجلسة
+ * بتسأله بهدوء بالإنجليزي: In progress (افتراضي) ولا Done ✓.
  */
 class SessionDoneView(
     activity: Activity,
     breakMinutes: Int,
     isLongBreak: Boolean,
     onStartBreak: () -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    sessionTask: String = "",
+    initialTaskDone: Boolean = false,
+    onTaskDoneChange: ((Boolean) -> Unit)? = null
 ) : FrameLayout(activity) {
 
     private val isLandscape: Boolean =
@@ -67,6 +69,99 @@ class SessionDoneView(
             setPadding(0, Ui.dp(activity, 8), 0, 0)
         })
 
+        if (sessionTask.isNotBlank()) {
+            var taskDone = initialTaskDone
+            val taskBox = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = Ui.cardBg(activity, Ui.SURFACE_2, 16, Ui.LINE)
+                setPadding(Ui.dp(activity, 14), Ui.dp(activity, 11), Ui.dp(activity, 14), Ui.dp(activity, 11))
+            }
+            taskBox.addView(Ui.singleLineEllipsize(TextView(activity).apply {
+                text = sessionTask
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13.5f
+                setTextColor(Ui.TEXT)
+                gravity = Gravity.CENTER
+            }))
+
+            val inProgBtn = Ui.noBreak(TextView(activity).apply {
+                text = "In progress"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(Ui.dp(activity, 14), Ui.dp(activity, 7), Ui.dp(activity, 14), Ui.dp(activity, 7))
+                isClickable = true
+                isFocusable = true
+            })
+            val doneBtn = Ui.noBreak(TextView(activity).apply {
+                text = "Done \u2713"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(Ui.dp(activity, 14), Ui.dp(activity, 7), Ui.dp(activity, 14), Ui.dp(activity, 7))
+                isClickable = true
+                isFocusable = true
+            })
+
+            fun refreshTaskToggle() {
+                inProgBtn.background = if (!taskDone) {
+                    Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f), Ui.LINE_STRONG, Ui.dp(activity, 1).coerceAtLeast(1))
+                } else null
+                inProgBtn.setTextColor(if (!taskDone) Ui.TEXT else Ui.MUTED)
+
+                doneBtn.background = if (taskDone) {
+                    Ui.roundRect(Color.parseColor("#1D2C1B"), Ui.dpf(activity, 99f), Ui.GREEN, Ui.dp(activity, 1).coerceAtLeast(1))
+                } else null
+                doneBtn.setTextColor(if (taskDone) Ui.GREEN else Ui.MUTED)
+            }
+
+            inProgBtn.setOnClickListener {
+                IconAnim.tapBounce(it)
+                if (taskDone) {
+                    taskDone = false
+                    refreshTaskToggle()
+                    onTaskDoneChange?.invoke(false)
+                }
+            }
+            doneBtn.setOnClickListener {
+                IconAnim.tapBounce(it)
+                if (!taskDone) {
+                    taskDone = true
+                    refreshTaskToggle()
+                    onTaskDoneChange?.invoke(true)
+                }
+            }
+            refreshTaskToggle()
+
+            val pillRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                background = Ui.roundRect(Ui.SURFACE, Ui.dpf(activity, 99f), Ui.LINE, Ui.dp(activity, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
+                addView(inProgBtn)
+                addView(doneBtn)
+            }
+            taskBox.addView(
+                pillRow,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = Ui.dp(activity, 9)
+                }
+            )
+            card.addView(
+                taskBox,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = Ui.dp(activity, 14)
+                }
+            )
+        }
+
         card.addView(
             Ui.noBreak(TextView(activity).apply {
                 text = if (isLongBreak) "Long break \u00B7 $safeMinutes min" else "Break \u00B7 $safeMinutes min"
@@ -91,7 +186,7 @@ class SessionDoneView(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = Ui.dp(activity, 16)
+                topMargin = Ui.dp(activity, 14)
             }
         )
 
@@ -101,7 +196,7 @@ class SessionDoneView(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 Ui.dp(activity, 50)
             ).apply {
-                topMargin = Ui.dp(activity, 18)
+                topMargin = Ui.dp(activity, 16)
             }
         )
 

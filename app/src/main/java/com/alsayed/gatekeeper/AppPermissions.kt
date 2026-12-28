@@ -1,6 +1,7 @@
 package com.alsayed.gatekeeper
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,9 +10,8 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 
 /**
- * الأذونات اللي مالهاش سويتش واضح جوه التطبيق: الإشعارات (أندرويد ١٣ وطالع)
- * والمنبّهات الدقيقة (أندرويد ١٢ وطالع). هنا بنقرا حالتها الحقيقية من النظام
- * وبنفتح المكان الصح اللي المستخدم بيغيّرها منه — مفيش أي طلب أو تغيير من هنا.
+ * الأذونات اللي مالهاش سويتش واضح جوه التطبيق: الإشعارات (أندرويد ١٣ وطالع)،
+ * المنبّهات الدقيقة (أندرويد ١٢ وطالع)، وصلاحية عدم الإزعاج (اختيارية).
  */
 object AppPermissions {
 
@@ -22,11 +22,9 @@ object AppPermissions {
         NOT_NEEDED("Not needed")
     }
 
-    /** الإشعارات مش مطلوبة قبل أندرويد ١٣. */
     private fun notificationsSupported(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    /** المنبّهات الدقيقة مش مطلوبة قبل أندرويد ١٢. */
     private fun exactAlarmsSupported(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -51,7 +49,18 @@ object AppPermissions {
         return if (allowed) State.ON else State.OFF
     }
 
-    /** أسماء الأذونات الناقصة، جاهزة للعرض في الديالوج. */
+    fun dndPolicyState(context: Context): State {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return State.OFF
+        val granted = try {
+            manager.isNotificationPolicyAccessGranted
+        } catch (_: Throwable) {
+            false
+        }
+        return if (granted) State.ON else State.OFF
+    }
+
+    /** أسماء الأذونات الناقصة الأساسية، جاهزة للعرض في الديالوج. */
     fun missingLabels(context: Context): List<String> {
         val missing = ArrayList<String>(2)
         if (notificationsState(context) == State.OFF) missing.add("Notifications")
@@ -59,7 +68,6 @@ object AppPermissions {
         return missing
     }
 
-    /** صفحة إشعارات التطبيق نفسه في إعدادات النظام. */
     fun openNotificationSettings(context: Context) {
         val appIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -79,7 +87,6 @@ object AppPermissions {
         }
     }
 
-    /** شاشة إذن المنبّهات الدقيقة للتطبيق. */
     fun openExactAlarmSettings(context: Context) {
         val exact = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
             data = Uri.parse("package:${context.packageName}")
@@ -95,7 +102,20 @@ object AppPermissions {
         }
     }
 
-    /** قسم الأذونات في شاشة إعدادات التطبيق. */
+    fun openDndSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+            try {
+                context.startActivity(Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     fun openAppSettingsSection(context: Context) {
         val intent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

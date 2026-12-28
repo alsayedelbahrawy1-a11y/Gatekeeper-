@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <queries>
         <intent>
@@ -35,7 +36,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
 
         <activity
             android:name=".OnboardingActivity"
@@ -73,6 +73,10 @@
 
         <receiver
             android:name=".SessionAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".SessionActionReceiver"
             android:exported="false" />
 
         <receiver

@@ -1,6 +1,7 @@
 package com.alsayed.gatekeeper
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -9,29 +10,42 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.TypedValue
 import android.text.Editable
-import android.text.InputType
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.InputType
 import android.text.TextWatcher
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.doOnLayout
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
+
+    private sealed class StatsScreen {
+        object Overview : StatsScreen()
+        object Lifetime : StatsScreen()
+        object AllApps : StatsScreen()
+        data class AppDetail(val pkg: String, val appLabel: String) : StatsScreen()
+    }
 
     private var currentTab = 0
     private var selectedDayIdx = 6
@@ -42,6 +56,10 @@ class MainActivity : Activity() {
     private var editingApiKey = false
     private var focusDurationMin = 25
     private var skipNextAppRefresh = false
+    private var exportIncludeApiKey = false
+
+    private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
+    private var statsLoadToken = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
@@ -101,6 +119,7 @@ class MainActivity : Activity() {
             searchQuery = savedInstanceState.getString(STATE_SEARCH, searchQuery) ?: ""
             appFilterProtectedOnly = savedInstanceState.getBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
             focusDurationMin = savedInstanceState.getInt(STATE_FOCUS_MIN, focusDurationMin).coerceIn(1, 600)
+            exportIncludeApiKey = savedInstanceState.getBoolean(STATE_EXPORT_KEY, false)
         } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
             currentTab = SETTINGS_TAB
             pendingPermissionsScroll = true
@@ -121,12 +140,26 @@ class MainActivity : Activity() {
         outState.putString(STATE_SEARCH, searchQuery)
         outState.putBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
         outState.putInt(STATE_FOCUS_MIN, focusDurationMin)
+        outState.putBoolean(STATE_EXPORT_KEY, exportIncludeApiKey)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (currentTab == 1 && statsStack.size > 1) {
+            popStatsScreen()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onResume() {
         super.onResume()
         if (Prefs.getSessionEnd(this) in 1L..System.currentTimeMillis()) {
             SessionEndDispatch.alertIfDue(this)
+        }
+        if (Prefs.getBreakEnd(this) in 1L..System.currentTimeMillis()) {
+            SessionEndDispatch.alertBreakIfDue(this)
         }
         if (!Prefs.isSessionActive(this) &&
             !Prefs.isSessionPaused(this) &&
@@ -164,7 +197,96 @@ class MainActivity : Activity() {
         }
     }
 
-    /** بينزّل شاشة الإعدادات لحد قسم الأذونات (بيفتح من دليل بدء الجلسة أو بانر النهاردة). */
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQ_PICK_AUDIO -> handleCustomAudioPicked(uri)
+            REQ_EXPORT_BACKUP -> handleBackupExport(uri)
+            REQ_IMPORT_BACKUP -> handleBackupImport(uri)
+        }
+    }
+
+    private fun handleCustomAudioPicked(uri: Uri) {
+        try {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: Throwable) {
+        }
+        val name = queryDisplayName(uri) ?: "Custom audio"
+        Prefs.setSoundCustom(this, uri.toString(), name)
+        Toast.makeText(this, "Custom audio saved: $name", Toast.LENGTH_SHORT).show()
+        if (currentTab == SETTINGS_TAB) renderSettingsTab()
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun handleBackupExport(uri: Uri) {
+        val includeKey = exportIncludeApiKey
+        val appCtx = applicationContext
+        Thread {
+            val res = BackupManager.exportToUri(appCtx, uri, includeKey)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                res.onSuccess {
+                    Toast.makeText(this, "Backup exported successfully", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    AlertDialog.Builder(this)
+                        .setTitle("Export failed")
+                        .setMessage(err.message ?: "Unknown error.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun handleBackupImport(uri: Uri) {
+        val appCtx = applicationContext
+        Thread {
+            val res = BackupManager.importFromUri(appCtx, uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                res.onSuccess { report ->
+                    selectedPackages.clear()
+                    selectedPackages.addAll(Prefs.getBlockedPackages(this))
+                    refreshInstalledApps()
+                    val msg = buildString {
+                        append("Restored ").append(report.blockedAppsCount).append(" blocked apps, ")
+                        append(report.daysCount).append(" days, ")
+                        append(report.sessionsCount).append(" sessions, and ")
+                        append(report.checkInsCount).append(" check-ins.")
+                        if (report.apiKeyImported) append("\nGemini API key updated.")
+                        if (report.skippedLiveTimers) append("\nActive timer/pass state was kept running untouched.")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Backup restored")
+                        .setMessage(msg)
+                        .setPositiveButton("OK", null)
+                        .show()
+                    renderCurrentTab()
+                }.onFailure { err ->
+                    AlertDialog.Builder(this)
+                        .setTitle("Import failed")
+                        .setMessage(err.message ?: "Could not read backup file.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
     private fun scrollToPermissions() {
         val scroll = settingsScrollRef ?: return
         val card = permissionsCardRef ?: return
@@ -182,6 +304,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         iconLoaderToken++
+        statsLoadToken++
         handler.removeCallbacks(liveTick)
         handler.removeCallbacks(searchDebounceRunnable)
         appIconViews.clear()
@@ -231,6 +354,10 @@ class MainActivity : Activity() {
         if (sessionExpiredNow) {
             SessionEndDispatch.alertIfDue(this)
         }
+        val breakExpiredNow = Prefs.getBreakEnd(this) in 1L..now
+        if (breakExpiredNow) {
+            SessionEndDispatch.alertBreakIfDue(this)
+        }
         val pendingBreak = Prefs.pendingBreakPlan(this) != null
         val sessionActive = Prefs.isSessionActive(this)
         val sessionPaused = Prefs.isSessionPaused(this)
@@ -243,9 +370,7 @@ class MainActivity : Activity() {
             else -> "Start Focus Session"
         }
 
-        var needRefresh = sessionExpiredNow
-        val breakEnd = Prefs.getBreakEnd(this)
-        if (breakEnd in 1 until now) needRefresh = true
+        var needRefresh = sessionExpiredNow || breakExpiredNow
         for ((pkg, tv) in openWindowTimerRefs) {
             val left = Prefs.getExpiry(this, pkg) - now
             if (left <= 0L) {
@@ -410,9 +535,13 @@ class MainActivity : Activity() {
                     iconView.playTabAnimation()
                     if (currentTab != idx) {
                         currentTab = idx
+                        if (idx == 1) resetStatsStack()
                         updateTabStyles()
                         renderCurrentTab()
                         restartTicker()
+                    } else if (idx == 1 && statsStack.size > 1) {
+                        resetStatsStack()
+                        renderStatsCurrent()
                     }
                 }
             }
@@ -457,8 +586,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun resetStatsStack() {
+        statsStack.clear()
+        statsStack.add(StatsScreen.Overview)
+    }
+
+    private fun pushStatsScreen(screen: StatsScreen) {
+        statsStack.add(screen)
+        renderStatsCurrent()
+    }
+
+    private fun popStatsScreen() {
+        if (statsStack.size > 1) {
+            statsStack.removeAt(statsStack.lastIndex)
+        }
+        renderStatsCurrent()
+    }
+
     private fun renderCurrentTab() {
         handler.removeCallbacks(searchDebounceRunnable)
+        statsLoadToken++
         openWindowTimerRefs.clear()
         openWindowDrainRefs.clear()
         appIconViews.clear()
@@ -470,7 +617,7 @@ class MainActivity : Activity() {
         permissionsCardRef = null
         when (currentTab) {
             0 -> renderTodayTab()
-            1 -> renderStatsTab()
+            1 -> renderStatsCurrent()
             2 -> renderAppsTab()
             3 -> renderFocusTab()
             4 -> renderSettingsTab()
@@ -492,8 +639,6 @@ class MainActivity : Activity() {
             )
         }
         scroll.addView(body)
-        // الكيبورد بيدّي بادينج تحت للمحتوى بس (مش للـroot)، وشريط التابات بيختفي
-        // بدل ما يطفو فوق المحتوى، من نفس الـlistener.
         Ui.applyImeBottomPadding(scroll) { imeVisible ->
             tabBarWrapRef?.visibility = if (imeVisible) View.GONE else View.VISIBLE
         }
@@ -888,6 +1033,7 @@ class MainActivity : Activity() {
                     isClickable = true
                     setOnClickListener {
                         currentTab = 1
+                        resetStatsStack()
                         updateTabStyles()
                         renderCurrentTab()
                         restartTicker()
@@ -945,7 +1091,78 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderStatsTab() {
+    private fun renderStatsCurrent() {
+        val screen = statsStack.lastOrNull() ?: StatsScreen.Overview
+        val token = ++statsLoadToken
+        val appCtx = applicationContext
+
+        when (screen) {
+            is StatsScreen.Overview -> renderStatsOverview(token)
+            is StatsScreen.Lifetime -> {
+                val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+                Thread {
+                    val lifetime = HistoryStore.lifetimeStats(appCtx)
+                    val gridDays = HistoryStore.recentDaysGrid(appCtx, 90)
+                    val sessions = HistoryStore.allSessions(appCtx)
+                    val dates = sessions.map { it.date }.distinct().sortedDescending().take(60)
+                    val tasksByDate = dates.map { it to HistoryStore.groupedTasksForDate(appCtx, it) }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                        val view = StatsSubViews.buildLifetimeDetailView(
+                            this,
+                            lifetime,
+                            gridDays,
+                            goalMin,
+                            sessions,
+                            tasksByDate,
+                            onBack = { popStatsScreen() }
+                        )
+                        contentHost.removeAllViews()
+                        contentHost.addView(view)
+                    }
+                }.start()
+            }
+            is StatsScreen.AllApps -> {
+                Thread {
+                    val apps = HistoryStore.appSummaries(appCtx)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                        val view = StatsSubViews.buildAllAppsDetailView(
+                            this,
+                            apps,
+                            iconProvider = { pkg -> cachedAppIcon(pkg) },
+                            onBack = { popStatsScreen() },
+                            onOpenApp = { app -> pushStatsScreen(StatsScreen.AppDetail(app.pkg, app.appLabel)) }
+                        )
+                        contentHost.removeAllViews()
+                        contentHost.addView(view)
+                    }
+                }.start()
+            }
+            is StatsScreen.AppDetail -> {
+                Thread {
+                    val summary = HistoryStore.appSummaries(appCtx).firstOrNull { it.pkg == screen.pkg }
+                    val checkIns = HistoryStore.checkInsForApp(appCtx, screen.pkg)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                        val view = StatsSubViews.buildSingleAppDetailView(
+                            this,
+                            screen.pkg,
+                            summary?.appLabel ?: screen.appLabel,
+                            cachedAppIcon(screen.pkg),
+                            summary,
+                            checkIns,
+                            onBack = { popStatsScreen() }
+                        )
+                        contentHost.removeAllViews()
+                        contentHost.addView(view)
+                    }
+                }.start()
+            }
+        }
+    }
+
+    private fun renderStatsOverview(token: Int) {
         val (scroll, body) = newTabScroll()
         val week = Prefs.last7Days(this)
         val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
@@ -1019,7 +1236,7 @@ class MainActivity : Activity() {
             if (week.isNotEmpty()) {
                 addView(GroupedWeekChartView(this@MainActivity, week, goalMin, safeSel) { idx ->
                     selectedDayIdx = idx
-                    renderStatsTab()
+                    renderStatsCurrent()
                 })
             }
             if (selDay != null) {
@@ -1088,6 +1305,76 @@ class MainActivity : Activity() {
             addView(totalTile(totalPasses.toString(), "Total passes", Ui.TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@MainActivity, 6) })
         }, cardLp(14))
 
+        // صف Lifetime الهادئ — يفتح شاشة السجل الكامل وخريطة الـ 90 يوم ومهام اليوم.
+        val lifetimeSubTv = Ui.singleLineEllipsize(TextView(this).apply {
+            text = "Loading history..."
+            typeface = Ui.SANS
+            textSize = 12f
+            setTextColor(Ui.MUTED)
+        })
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
+            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 15), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 15))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                pushStatsScreen(StatsScreen.Lifetime)
+            }
+            addView(
+                Ui.iconChip(this@MainActivity, IconKind.FLAME, sizeDp = 36, iconDp = 16, tint = Ui.SAGE, bg = Ui.SURFACE_2, border = Ui.LINE),
+                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36), Ui.dp(this@MainActivity, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) }
+            )
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    text = "Lifetime & Daily Log"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 14f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(lifetimeSubTv)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 8) })
+            addView(
+                VectorIconView(this@MainActivity, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 2.0f),
+                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+            )
+        }, cardLp(14))
+
+        // كارت Top Apps المختصر (أعلى 3 تطبيقات فقط).
+        val topAppsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 10))
+        }
+        val topAppsHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 6))
+            addView(Ui.capsLabel(this@MainActivity, "Top Apps", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        val viewAllTv = Ui.noBreak(TextView(this).apply {
+            text = "View all \u2192"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setTextColor(Ui.SAGE)
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                pushStatsScreen(StatsScreen.AllApps)
+            }
+        })
+        topAppsHeader.addView(viewAllTv)
+        topAppsCard.addView(topAppsHeader)
+        val topAppsRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        topAppsCard.addView(topAppsRows)
+        body.addView(topAppsCard, cardLp(14))
+
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1141,7 +1428,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(Ui.capsLabel(this@MainActivity, "Goal & Average", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(Ui.pillAction(this@MainActivity, "Edit Goal") {
-                    Ui.showGoalEditorDialog(this@MainActivity) { renderStatsTab() }
+                    Ui.showGoalEditorDialog(this@MainActivity) { renderStatsCurrent() }
                 })
             })
             addView(LinearLayout(this@MainActivity).apply {
@@ -1174,6 +1461,38 @@ class MainActivity : Activity() {
 
         contentHost.removeAllViews()
         contentHost.addView(scroll)
+
+        // تحميل ملخّص Lifetime وTop 3 Apps في الخلفية من HistoryStore.
+        val appCtx = applicationContext
+        Thread {
+            val lifetime = HistoryStore.lifetimeStats(appCtx)
+            val summaries = HistoryStore.appSummaries(appCtx)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                lifetimeSubTv.text = "${Ui.formatDuration(lifetime.totalFocusMinutes)} total \u00B7 Best streak ${lifetime.bestStreak}d"
+                topAppsRows.removeAllViews()
+                if (summaries.isEmpty()) {
+                    viewAllTv.visibility = View.GONE
+                    topAppsRows.addView(TextView(this).apply {
+                        text = "No blocked opens recorded yet."
+                        typeface = Ui.SANS
+                        textSize = 12.5f
+                        setTextColor(Ui.DIM)
+                        setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 10))
+                    })
+                } else {
+                    viewAllTv.visibility = if (summaries.size > 3) View.VISIBLE else View.GONE
+                    summaries.take(3).forEachIndexed { idx, app ->
+                        if (idx > 0) topAppsRows.addView(Ui.divider(this, 2))
+                        topAppsRows.addView(
+                            StatsSubViews.appSummaryRow(this, app, cachedAppIcon(app.pkg)) {
+                                pushStatsScreen(StatsScreen.AppDetail(app.pkg, app.appLabel))
+                            }
+                        )
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun renderAppsTab() {
@@ -1351,7 +1670,6 @@ class MainActivity : Activity() {
                     selectedPackages.add(pkg)
                     persistBlockedApps()
                 } else {
-                    // شيل الحجب مش بيفتح بمجرد ضغطة: لازم تحدي الشيل (كود طويل بيتكتب بالإيد).
                     UnblockChallenge.request(
                         this,
                         label,
@@ -1364,7 +1682,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** بيثبّت القايمة المقيدة بعد أي تغيير، ويحدّث عدّادها في تاب التطبيقات. */
     private fun persistBlockedApps() {
         Prefs.setBlockedPackages(this, selectedPackages)
         appsCountLabelRef?.text = "${selectedPackages.size} protected"
@@ -1393,7 +1710,7 @@ class MainActivity : Activity() {
         val centerBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, Ui.dp(this@MainActivity, 36), 0, Ui.dp(this@MainActivity, 8))
+            setPadding(0, Ui.dp(this@MainActivity, 32), 0, Ui.dp(this@MainActivity, 8))
         }
         centerBlock.addView(Ui.capsLabel(this, "Session Length", Ui.SAGE))
         val heroTv = Ui.noBreak(TextView(this).apply {
@@ -1430,7 +1747,6 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
         }
 
-        // صف الأطوال بيلفّ سطر تاني لو المكان ضاق، وكل شيب على سطر واحد.
         val chipsRow = WrapLayout(this, Ui.dp(this, 8), Ui.dp(this, 8)).apply {
             setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0)
         }
@@ -1483,6 +1799,46 @@ class MainActivity : Activity() {
             topMargin = Ui.dp(this@MainActivity, 12)
         })
 
+        // القوالب المفضلة المحفوظة (تشغيل مباشر بضغطة واحدة بدون مجموعات تطبيقات).
+        val templates = Prefs.getTemplates(this)
+        if (!sessionLive && templates.isNotEmpty()) {
+            val tplWrap = WrapLayout(this, Ui.dp(this, 7), Ui.dp(this, 7)).apply {
+                setPadding(0, Ui.dp(this@MainActivity, 14), 0, 0)
+            }
+            for (tpl in templates) {
+                tplWrap.addView(Ui.noBreak(TextView(this).apply {
+                    text = "${tpl.name} \u00B7 ${Ui.formatDuration(tpl.minutes)}"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12f
+                    setTextColor(Ui.SAGE)
+                    background = Ui.roundRect(
+                        Color.parseColor("#1A2218"),
+                        Ui.dpf(this@MainActivity, 99f),
+                        Color.parseColor("#33442F"),
+                        Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
+                    )
+                    setPadding(Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7))
+                    isClickable = true
+                    setOnClickListener {
+                        IconAnim.tapBounce(this)
+                        SessionSceneStyle.values().firstOrNull { it.key == tpl.sceneStyle }?.let {
+                            SessionScenePrefs.set(this@MainActivity, it)
+                        }
+                        val safeSound = if (tpl.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(this@MainActivity).isBlank()) {
+                            SessionSound.OFF
+                        } else tpl.soundKey
+                        Prefs.setSessionSound(this@MainActivity, safeSound)
+                        val startIntent = Intent(this@MainActivity, SessionActivity::class.java).apply {
+                            putExtra(SessionActivity.EXTRA_START_MINUTES, tpl.minutes)
+                            putExtra(SessionActivity.EXTRA_START_TASK, tpl.task)
+                        }
+                        startActivity(startIntent)
+                    }
+                }))
+            }
+            body.addView(tplWrap)
+        }
+
         val blocked = selectedPackages.toList()
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1527,7 +1883,7 @@ class MainActivity : Activity() {
                 restartTicker()
             })
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(this@MainActivity, 26)
+            topMargin = Ui.dp(this@MainActivity, 22)
             bottomMargin = Ui.dp(this@MainActivity, 16)
         })
 
@@ -1627,22 +1983,6 @@ class MainActivity : Activity() {
             permsCard.addView(row)
         }
 
-        permRow(IconKind.SHIELD, "Accessibility Service", "Detects & closes blocked apps", Ui.isAccessibilityEnabled(this)) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        permsCard.addView(Ui.divider(this, 2))
-        permRow(IconKind.LAYERS, "Display over other apps", "Opens Check In reliably", Ui.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        permsCard.addView(Ui.divider(this, 2))
-        permRow(IconKind.BATTERY, "Unrestricted Battery", "Stops timer delays \u00B7 <1%/day", Ui.isBatteryUnrestricted(this)) {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        }
-
-        /**
-         * صف إذن بحالة من النظام (شغال / مقفول / مش مطلوب على الإصدار ده).
-         * الصف بيتفتح بس لما الإذن يكون مقفول، وبيودّي للمكان الصح في إعدادات النظام.
-         */
         fun stateBadge(state: AppPermissions.State): View = when (state) {
             AppPermissions.State.ON -> Ui.statusBadge(this, state.label, true)
             AppPermissions.State.OFF -> Ui.statusBadge(this, state.label, false)
@@ -1705,24 +2045,255 @@ class MainActivity : Activity() {
             permsCard.addView(row)
         }
 
-        val notifRowState = AppPermissions.notificationsState(this)
-        val alarmRowState = AppPermissions.exactAlarmsState(this)
+        permRow(IconKind.SHIELD, "Accessibility Service", "Detects & closes blocked apps", Ui.isAccessibilityEnabled(this)) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        permsCard.addView(Ui.divider(this, 2))
+        permRow(IconKind.LAYERS, "Display over other apps", "Opens Check In reliably", Ui.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        permsCard.addView(Ui.divider(this, 2))
+        permRow(IconKind.BATTERY, "Unrestricted Battery", "Stops timer delays \u00B7 <1%/day", Ui.isBatteryUnrestricted(this)) {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
         permsCard.addView(Ui.divider(this, 2))
         permStateRow(
             IconKind.BELL,
             "Notifications",
             "Needed on Android 13+ \u00B7 session alerts and reminders",
-            notifRowState
+            AppPermissions.notificationsState(this)
         ) { AppPermissions.openNotificationSettings(this) }
         permsCard.addView(Ui.divider(this, 2))
         permStateRow(
             IconKind.STOPWATCH,
             "Exact alarms",
             "Needed on Android 12+ \u00B7 wakes a sleeping phone at session end",
-            alarmRowState
+            AppPermissions.exactAlarmsState(this)
         ) { AppPermissions.openExactAlarmSettings(this) }
+        permsCard.addView(Ui.divider(this, 2))
+        permStateRow(
+            IconKind.BELL,
+            "Do Not Disturb (optional)",
+            "Only needed if you turn on Auto DND during sessions",
+            AppPermissions.dndPolicyState(this)
+        ) { AppPermissions.openDndSettings(this) }
 
         body.addView(permsCard, cardLp(14))
+
+        // كارت Focus & Guard: عدم الإزعاج التلقائي، وقفة التنفس، ومدة الحجز الأساسية.
+        val guardCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+            addView(Ui.capsLabel(this@MainActivity, "Focus & Guard", Ui.MUTED).apply {
+                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10))
+            })
+        }
+
+        // سويتش عدم الإزعاج التلقائي.
+        guardCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, Ui.dp(this@MainActivity, 10), 0)
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    text = "Auto Do Not Disturb"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(TextView(this@MainActivity).apply {
+                    text = "Silences notifications while a session runs and restores after"
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.toggleSwitch(this@MainActivity, Prefs.isDndSyncEnabled(this@MainActivity)) { checked ->
+                Prefs.setDndSyncEnabled(this@MainActivity, checked)
+                if (checked && AppPermissions.dndPolicyState(this@MainActivity) == AppPermissions.State.OFF) {
+                    Toast.makeText(this@MainActivity, "Allow Do Not Disturb access to enable auto-sync", Toast.LENGTH_SHORT).show()
+                    AppPermissions.openDndSettings(this@MainActivity)
+                }
+            })
+        })
+        guardCard.addView(Ui.divider(this, 12))
+
+        // سويتش وقفة التنفس 5 ثوانٍ.
+        guardCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, Ui.dp(this@MainActivity, 10), 0)
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    text = "5s breathing pause"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(TextView(this@MainActivity).apply {
+                    text = "Brief pause before asking Gatekeeper on a blocked app"
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.toggleSwitch(this@MainActivity, Prefs.isBreathPauseEnabled(this@MainActivity)) { checked ->
+                Prefs.setBreathPauseEnabled(this@MainActivity, checked)
+            })
+        })
+        guardCard.addView(Ui.divider(this, 12))
+
+        // اختيار مدة الحجز الأساسية (تتضاعف فقط بعد 3 رفضات في ساعة بسقف 15 دقيقة).
+        var curBaseHold = Prefs.baseHoldMinutes(this)
+        val holdChips = ArrayList<Pair<Int, TextView>>()
+        fun refreshHoldChips() {
+            holdChips.forEach { (m, tv) ->
+                val active = m == curBaseHold
+                tv.background = Ui.roundRect(
+                    if (active) Ui.CREAM else Ui.SURFACE_2,
+                    Ui.dpf(this, 99f),
+                    if (active) Ui.CREAM else Ui.LINE,
+                    Ui.dp(this, 1).coerceAtLeast(1)
+                )
+                tv.setTextColor(if (active) Ui.INK else Ui.TEXT)
+            }
+        }
+        val holdRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    text = "Base hold duration"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(TextView(this@MainActivity).apply {
+                    text = "Doubles on 3rd refusal/hr (max 15m)"
+                    typeface = Ui.SANS
+                    textSize = 11f
+                    setTextColor(Ui.MUTED)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val chipHolder = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            listOf(3, 5, 10).forEach { m ->
+                val tv = Ui.noBreak(TextView(this@MainActivity).apply {
+                    text = "${m}m"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12f
+                    setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 6))
+                    isClickable = true
+                    setOnClickListener {
+                        IconAnim.tapBounce(this)
+                        curBaseHold = m
+                        Prefs.setBaseHoldMinutes(this@MainActivity, m)
+                        refreshHoldChips()
+                    }
+                })
+                holdChips.add(m to tv)
+                chipHolder.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = Ui.dp(this@MainActivity, 6)
+                })
+            }
+            refreshHoldChips()
+            addView(chipHolder)
+        }
+        guardCard.addView(holdRow)
+        body.addView(guardCard, cardLp(14))
+
+        // كارت الصوت المحيطي: مستوى الصوت + ملف صوتي محلي مخصص.
+        val volPctTv = Ui.noBreak(TextView(this).apply {
+            text = "${(Prefs.soundVolume(this@MainActivity) * 100f).roundToInt()}%"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12.5f
+            setTextColor(Ui.SAGE)
+        })
+        val volBar = SeekBar(this).apply {
+            max = 95 // 5% to 100%
+            progress = ((Prefs.soundVolume(this@MainActivity) * 100f).roundToInt() - 5).coerceIn(0, 95)
+            progressDrawable = Ui.roundRect(Color.parseColor("#232A20"), Ui.dpf(this@MainActivity, 4f))
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setSize(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20))
+                setColor(Ui.CREAM)
+                setStroke(Ui.dp(this@MainActivity, 2), Ui.SAGE)
+            }
+            splitTrack = false
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val pct = (p + 5).coerceIn(5, 100)
+                    volPctTv.text = "$pct%"
+                    Prefs.setSoundVolume(this@MainActivity, pct / 100f)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        val customName = Prefs.soundCustomName(this)
+        val hasCustomAudio = Prefs.soundCustomUri(this).isNotBlank()
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.capsLabel(this@MainActivity, "Ambient Audio", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(volPctTv)
+            })
+            addView(volBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 32)).apply {
+                topMargin = Ui.dp(this@MainActivity, 8)
+            })
+            addView(Ui.divider(this@MainActivity, 10))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
+                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                        text = "Custom loop"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 13.5f
+                        setTextColor(Ui.TEXT)
+                    }))
+                    addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+                        text = if (hasCustomAudio) customName.ifBlank { "Selected audio" } else "None selected (.ogg / .mp3)"
+                        typeface = Ui.SANS
+                        textSize = 11.5f
+                        setTextColor(Ui.MUTED)
+                    }))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (hasCustomAudio) {
+                    addView(Ui.pillAction(this@MainActivity, "Clear", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE) {
+                        Prefs.clearSoundCustom(this@MainActivity)
+                        renderSettingsTab()
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = Ui.dp(this@MainActivity, 6)
+                    })
+                }
+                addView(Ui.pillAction(this@MainActivity, "Pick file") {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "audio/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    try {
+                        startActivityForResult(intent, REQ_PICK_AUDIO)
+                    } catch (_: Throwable) {
+                        Toast.makeText(this@MainActivity, "No file picker available", Toast.LENGTH_SHORT).show()
+                    }
+                })
+            })
+        }, cardLp(14))
 
         val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
         body.addView(LinearLayout(this).apply {
@@ -1850,10 +2421,64 @@ class MainActivity : Activity() {
         })
         body.addView(apiCard, cardLp(14))
 
+        // كارت النسخ الاحتياطي المحلي (Export / Import JSON).
+        val includeKeyCb = CheckBox(this).apply {
+            text = "Include Gemini API key when exporting"
+            isChecked = exportIncludeApiKey
+            setTextColor(Ui.MUTED)
+            textSize = 12f
+            typeface = Ui.SANS
+            setOnCheckedChangeListener { _, checked ->
+                exportIncludeApiKey = checked
+            }
+        }
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+            addView(Ui.capsLabel(this@MainActivity, "Backup & Restore", Ui.MUTED))
+            addView(TextView(this@MainActivity).apply {
+                text = "Save or restore settings, blocked apps, presets, and full history as a local JSON file."
+                typeface = Ui.SANS
+                textSize = 12f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 6))
+            })
+            addView(includeKeyCb)
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, Ui.dp(this@MainActivity, 10), 0, 0)
+                addView(Ui.pillAction(this@MainActivity, "Export JSON", Ui.CREAM, Ui.INK, null) {
+                    val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TITLE, "awareness-backup-$dateStamp.json")
+                    }
+                    try {
+                        startActivityForResult(intent, REQ_EXPORT_BACKUP)
+                    } catch (_: Throwable) {
+                        Toast.makeText(this@MainActivity, "No file picker available", Toast.LENGTH_SHORT).show()
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 8) })
+                addView(Ui.pillAction(this@MainActivity, "Import JSON", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    try {
+                        startActivityForResult(intent, REQ_IMPORT_BACKUP)
+                    } catch (_: Throwable) {
+                        Toast.makeText(this@MainActivity, "No file picker available", Toast.LENGTH_SHORT).show()
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            })
+        }, cardLp(14))
+
         val versionName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.6"
         } catch (_: Exception) {
-            "2.1"
+            "3.6"
         }
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1881,17 +2506,19 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        /** يفتح شاشة الإعدادات على قسم الأذونات مباشرة. */
         const val EXTRA_OPEN_PERMISSIONS = "open_permissions_section"
-
-        /** رقم تاب الإعدادات في الشريط السفلي. */
         private const val SETTINGS_TAB = 4
+
+        private const val REQ_PICK_AUDIO = 5101
+        private const val REQ_EXPORT_BACKUP = 5102
+        private const val REQ_IMPORT_BACKUP = 5103
 
         private const val STATE_TAB = "main_tab"
         private const val STATE_DAY_IDX = "main_day_idx"
         private const val STATE_SEARCH = "main_search"
         private const val STATE_PROTECTED_ONLY = "main_protected_only"
         private const val STATE_FOCUS_MIN = "main_focus_min"
+        private const val STATE_EXPORT_KEY = "main_export_include_key"
 
         /** حجم خط الاقتباس تحت شاشة النهاردة، وأقل حجم بنسمح بيه لو النص طويل. */
         private const val QUOTE_TEXT_SIZE_SP = 13.5f

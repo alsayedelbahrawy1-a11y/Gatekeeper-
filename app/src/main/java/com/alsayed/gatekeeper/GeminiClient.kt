@@ -13,9 +13,6 @@ import java.net.URL
  *
  * مفيش قواعد محلية خالص: لو كل الموديلات فشلت، ask() بترجع failure برسالة فيها
  * كود الـHTTP ورسالة الـAPI نفسها، وشاشة الحجب بتعرضها والتطبيق مش بيفتح.
- *
- * كل موديل ليه مستوى تفكير بيتبعت في generationConfig.thinkingConfig.thinkingLevel
- * (الاسم بالكافيتال جوه thinkingConfig، والقيم MINIMAL/LOW).
  */
 object GeminiClient {
 
@@ -32,12 +29,25 @@ object GeminiClient {
 
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
+    /** حقائق رقمية محايدة من الجهاز — بتتبعت مع الطلب من غير نصوص أعذار قديمة. */
+    data class ContextInfo(
+        val timeLabel: String,
+        val appBlocksToday: Int,
+        val appDenialsToday: Int,
+        val appPassesToday: Int,
+        val appPassMinutesToday: Int,
+        val totalPassesToday: Int,
+        val totalPassMinutesToday: Int,
+        val focusMinutesToday: Int,
+        val dailyGoalMinutes: Int
+    )
+
     /** سطر واحد في المحادثة: رسالة من المستخدم، أو رد من الحارس. */
     data class Turn(val fromUser: Boolean, val text: String)
 
     /** القرار + الرد المعروض + الرد الخام زي ما الموديل رجّعه (بيتبعت تاني في المحادثة). */
     data class Verdict(
-        val decision: String,
+        val decision: String, // "YES" | "NO" | "ASK"
         val minutes: Int,
         val reply: String,
         val raw: String
@@ -49,26 +59,35 @@ object GeminiClient {
         fun readable(): String = "HTTP " + status + " — " + apiMessage
     }
 
-    /** رسالة واحدة (زي 1.6 بالظبط) — بتتحول لمحادثة من دور واحد. */
+    /** رسالة واحدة متوافقة مع الاستدعاء القديم. */
     fun ask(apiKey: String, appLabel: String, reason: String): Result<Verdict> =
-        ask(apiKey, appLabel, listOf(Turn(true, reason)))
+        ask(apiKey, appLabel, listOf(Turn(true, reason)), contextInfo = null, allowClarify = false)
+
+    /** محادثة متعددة الأدوار متوافقة مع الاستدعاء القديم. */
+    fun ask(apiKey: String, appLabel: String, messages: List<Turn>): Result<Verdict> =
+        ask(apiKey, appLabel, messages, contextInfo = null, allowClarify = false)
 
     /**
-     * محادثة كاملة: أول رسالة بتتحط جوه نفس تعليمات الحارس (buildPrompt) زي ما كانت،
-     * وبعدها باقي المحادثة بتروح كأدوار user/model عشان الموديل يشوف اللي اتقال قبل كده.
+     * محادثة مع سياق رقمي محايد، وإمكانية سؤال توضيح واحد في الجولة الأولى بس (allowClarify = true).
      */
-    fun ask(apiKey: String, appLabel: String, messages: List<Turn>): Result<Verdict> {
+    fun ask(
+        apiKey: String,
+        appLabel: String,
+        messages: List<Turn>,
+        contextInfo: ContextInfo?,
+        allowClarify: Boolean
+    ): Result<Verdict> {
         if (apiKey.isBlank()) {
             return Result.failure(
                 IllegalStateException("مفيش مفتاح Gemini محفوظ — الصقه في الشاشة الرئيسية واضغط «حفظ المفتاح».")
             )
         }
         val safeMessages = if (messages.isEmpty()) listOf(Turn(true, "")) else messages
-        val contents = buildContents(appLabel, safeMessages)
+        val contents = buildContents(appLabel, safeMessages, contextInfo, allowClarify)
         var lastError = "مفيش رد من أي موديل"
         for (model in MODELS) {
             try {
-                return Result.success(parse(call(model, apiKey, contents)))
+                return Result.success(parse(call(model, apiKey, contents), allowClarify))
             } catch (e: ApiError) {
                 lastError = e.readable()
                 if (e.status == 401 || e.status == 403 || isInvalidKeyError(e)) {
@@ -95,29 +114,80 @@ object GeminiClient {
             msg.contains("invalid api key")
     }
 
-    private fun buildPrompt(appLabel: String, reason: String): String = buildString {
+    private fun buildPrompt(
+        appLabel: String,
+        reason: String,
+        contextInfo: ContextInfo?,
+        allowClarify: Boolean,
+        isMultiTurn: Boolean
+    ): String = buildString {
         append("You are Gatekeeper, a strict but fair focus coach inside an Android app. ")
         append("The user blocked the app \"")
         append(appLabel)
         append("\": every time they open it, it locks and they have to ask you for a short unlock window.\n")
-        append("They are asking to unlock it now. Their reason: \"")
+        append("Their first message: \"")
         append(reason)
-        append("\"\n\n")
-        append("Decide YES only if the reason describes something necessary right now ")
-        append("(study, work, an urgent message, navigation, a real deadline). ")
-        append("Decide NO if it is vague, entertainment, scrolling or just a habit.\n")
-        append("Answer with exactly these three lines and nothing else:\n")
-        append("DECISION: YES or NO\n")
-        append("MINUTES: a number from 5 to 15, or 0 if the decision is NO\n")
-        append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision")
+        append("\"\n")
+
+        if (contextInfo != null) {
+            append("\nNeutral context from this device:\n")
+            append("- Current time: ").append(contextInfo.timeLabel).append('\n')
+            append("- This app today: ")
+                .append(contextInfo.appBlocksToday).append(" blocked opens, ")
+                .append(contextInfo.appDenialsToday).append(" refusals, ")
+                .append(contextInfo.appPassesToday).append(" passes (")
+                .append(contextInfo.appPassMinutesToday).append(" min)\n")
+            append("- All blocked apps today: ")
+                .append(contextInfo.totalPassesToday).append(" passes (")
+                .append(contextInfo.totalPassMinutesToday).append(" min)\n")
+            append("- Daily focus progress: ")
+                .append(contextInfo.focusMinutesToday).append(" / ")
+                .append(contextInfo.dailyGoalMinutes).append(" min\n")
+        }
+
+        append("\nRules:\n")
+        append("- Decide YES only if the reason describes something necessary right now ")
+        append("(study, work, an urgent message, navigation, a real deadline).\n")
+        append("- Decide NO if it is vague, entertainment, scrolling, or just a habit.\n")
+        if (allowClarify && !isMultiTurn) {
+            append("- You may decide ASK only if the message is short or ambiguous and could plausibly be legitimate ")
+            append("(for example \"need to check something\"), to ask ONE brief clarifying question. ")
+            append("Do not use ASK for obvious scrolling or entertainment.\n")
+        } else {
+            append("- Do NOT ask follow-up questions. Decide strictly YES or NO now.\n")
+        }
+
+        // تعليمات الصيغة دايمًا في آخر سطر بالظبط عشان الموديل يلتزم بيها.
+        append("\nAnswer with exactly these three lines and nothing else:\n")
+        if (allowClarify && !isMultiTurn) {
+            append("DECISION: YES or NO or ASK\n")
+            append("MINUTES: a number from 5 to 15, or 0 if the decision is NO or ASK\n")
+            append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision (or the single clarifying question if ASK)")
+        } else {
+            append("DECISION: YES or NO\n")
+            append("MINUTES: a number from 5 to 15, or 0 if the decision is NO\n")
+            append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision")
+        }
     }
 
-    private fun buildContents(appLabel: String, messages: List<Turn>): JSONArray {
+    private fun buildContents(
+        appLabel: String,
+        messages: List<Turn>,
+        contextInfo: ContextInfo?,
+        allowClarify: Boolean
+    ): JSONArray {
         val contents = JSONArray()
         val first = messages.first()
-        contents.put(entry("user", buildPrompt(appLabel, first.text)))
-        for (turn in messages.drop(1)) {
-            contents.put(entry(if (turn.fromUser) "user" else "model", turn.text))
+        val isMultiTurn = messages.size > 1
+        contents.put(entry("user", buildPrompt(appLabel, first.text, contextInfo, allowClarify, isMultiTurn)))
+        for ((idx, turn) in messages.drop(1).withIndex()) {
+            val isLast = idx == messages.size - 2
+            val text = if (turn.fromUser && isLast && !allowClarify) {
+                turn.text + "\n\n(Final turn — answer strictly with DECISION: YES or NO, MINUTES:, and REPLY: in Egyptian Arabic.)"
+            } else {
+                turn.text
+            }
+            contents.put(entry(if (turn.fromUser) "user" else "model", text))
         }
         return contents
     }
@@ -136,7 +206,6 @@ object GeminiClient {
                 "generationConfig",
                 JSONObject().apply {
                     put("temperature", 0.4)
-                    // موديلات Gemini 3/4 بتفكر قبل ما ترد، والتفكير بيتحسب من نفس الحد.
                     put("maxOutputTokens", 1024)
                     put(
                         "thinkingConfig",
@@ -175,7 +244,6 @@ object GeminiClient {
                 )
             if (candidates.length() == 0) throw IllegalStateException("Gemini رجع رد فاضي")
 
-            // بنجمع كل الأجزاء ما عدا أجزاء التفكير (thought) اللي بعض الموديلات بترجّعها.
             val candidate = candidates.getJSONObject(0)
             val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
             if (parts == null) {
@@ -212,16 +280,27 @@ object GeminiClient {
         return ApiError(code, message.take(200))
     }
 
-    private fun parse(answer: String): Verdict {
-        val upper = answer.uppercase()
-        val decision = when {
-            Regex("DECISION\\s*:?\\s*YES").containsMatchIn(upper) -> "YES"
-            Regex("DECISION\\s*:?\\s*NO").containsMatchIn(upper) -> "NO"
-            Regex("^\\s*YES\\b").containsMatchIn(upper) -> "YES"
-            Regex("^\\s*NO\\b").containsMatchIn(upper) -> "NO"
-            Regex("\\bYES\\b").containsMatchIn(upper) && !Regex("\\bNO\\b").containsMatchIn(upper) -> "YES"
+    /**
+     * القرار بيتقرا من سطر DECISION بس. الرد (REPLY) نص حر من الموديل، وأي كلمة
+     * "yes" جواه مش مسموح إنها تتحوّل لتصريح. لو مفيش سطر DECISION واضح، القرار NO.
+     */
+    private fun parseDecision(answer: String, allowClarify: Boolean): String {
+        val line = answer.lineSequence()
+            .map { it.trim().trimStart('*', '-', '_', '>', '#', '`', ' ') }
+            .firstOrNull { it.uppercase().startsWith("DECISION") } ?: return "NO"
+        val token = Regex("^DECISION\\s*[:\\-]?\\s*(YES|NO|ASK)\\b")
+            .find(line.uppercase())?.groupValues?.get(1)
+        return when (token) {
+            "YES" -> "YES"
+            "NO" -> "NO"
+            "ASK" -> if (allowClarify) "ASK" else "NO"
             else -> "NO"
         }
+    }
+
+    private fun parse(answer: String, allowClarify: Boolean): Verdict {
+        val upper = answer.uppercase()
+        val decision = parseDecision(answer, allowClarify)
         val minutesMatch = Regex("MINUTES\\s*:?\\s*(\\d{1,3})").find(upper)
         val minutes = if (decision == "YES") {
             (minutesMatch?.groupValues?.get(1)?.toIntOrNull() ?: 5).coerceIn(1, 60)

@@ -2,6 +2,8 @@ package com.alsayed.gatekeeper
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -27,11 +29,16 @@ object Prefs {
     private const val KEY_SESSION_MINUTES = "session_minutes"
     private const val KEY_SESSION_PAUSED_LEFT = "session_paused_left"
     private const val KEY_SESSION_PENDING = "session_pending_minutes"
+    private const val KEY_SESSION_ID = "session_id"
+    private const val KEY_SESSION_TASK = "session_task"
+    private const val KEY_LAST_SESSION_MINUTES = "last_session_minutes"
+    private const val KEY_CONTINUE_TASK = "continue_task"
 
     /** الاستراحة اللي بعد الجلسة: آخر لحظة فيها، طولها، وهل هي الطويلة. */
     private const val KEY_BREAK_END = "break_end_at"
     private const val KEY_BREAK_MINUTES = "break_minutes"
     private const val KEY_BREAK_LONG = "break_is_long"
+    private const val KEY_ALERTED_BREAK_END = "alerted_break_end_at"
 
     /** عدّاد الجلسات الكاملة في اليوم، عشان استراحة كل ٤ جلسات. */
     private const val KEY_SESSIONS_DAY = "sessions_day"
@@ -46,6 +53,9 @@ object Prefs {
     private const val KEY_PENDING_BREAK_SESSION = "pending_break_session_minutes"
     private const val KEY_PENDING_BREAK_DONE = "pending_break_completed_today"
     private const val KEY_PENDING_BREAK_AT = "pending_break_set_at"
+    private const val KEY_PENDING_BREAK_TASK = "pending_break_task"
+    private const val KEY_PENDING_BREAK_SESSION_ID = "pending_break_session_id"
+    private const val KEY_PENDING_BREAK_TASK_DONE = "pending_break_task_done"
 
     /** الاستراحة المعلّقة بتتساب قد إيه قبل ما تبقى قديمة ومتتحسبش (٣ ساعات). */
     private const val PENDING_BREAK_TTL_MS = 3L * 60L * 60L * 1000L
@@ -53,8 +63,26 @@ object Prefs {
     /** ترتيب نص إشعار نهاية الجلسة، عشان يلف على التلات نسخ (من 2.9). */
     private const val KEY_NOTIF_VARIANT = "session_end_notif_variant"
 
-    /** صوت الخلفية في الجلسة: off / rain / morning. */
+    /** صوت الخلفية في الجلسة: off / rain / morning / custom. */
     private const val KEY_SESSION_SOUND = "session_sound"
+    private const val KEY_SOUND_VOLUME = "sound_volume"
+    private const val KEY_SOUND_CUSTOM_URI = "sound_custom_uri"
+    private const val KEY_SOUND_CUSTOM_NAME = "sound_custom_name"
+
+    /** مزامنة وضع عدم الإزعاج تلقائيًا أثناء الجلسة. */
+    private const val KEY_DND_SYNC = "dnd_sync_enabled"
+    private const val KEY_DND_SET_BY_APP = "dnd_set_by_app"
+    private const val KEY_DND_PREV_FILTER = "dnd_prev_filter"
+
+    /** شاشة الحجب: وقفة التنفس ومدة الحجز الأساسية وسجل الرفضات للتصعيد الهادئ. */
+    private const val KEY_BREATH_PAUSE = "breath_pause_enabled"
+    private const val KEY_BASE_HOLD_MIN = "base_hold_minutes"
+    private const val KEY_DENIALS_PREFIX = "denials_ts_"
+    private const val DENIAL_WINDOW_MS = 60L * 60L * 1000L
+    private const val MAX_ESCALATED_HOLD_MIN = 15
+
+    /** قوالب الجلسات المفضلة (بدون مجموعات تطبيقات). */
+    private const val KEY_TEMPLATES = "session_templates_json"
 
     /** دليل الأذونات اللي بيظهر مرة واحدة بس عند بدء الجلسة. */
     private const val KEY_PERMISSION_RECAP = "permission_recap_shown"
@@ -71,6 +99,7 @@ object Prefs {
     private const val KEY_STAT_PASS_MINUTES = "stat_pass_minutes"
     private const val KEY_STREAK_LAST = "streak_last_day"
     private const val KEY_STREAK_COUNT = "streak_count"
+    private const val KEY_BEST_STREAK = "best_streak_count"
 
     /** بادئة مفاتيح سجل اليوم الواحد في آخر ٧ أيام: day_yyyy-MM-dd_<الحقل>. */
     private const val DAY_PREFIX = "day_"
@@ -79,7 +108,7 @@ object Prefs {
     private const val DAY_PASSES = "passes"
     private const val DAY_PASS_MINUTES = "pass_minutes"
 
-    /** عدد أيام السجل اللي بنقراها ونحتفظ بيها. */
+    /** عدد أيام السجل اللي بنقراها ونحتفظ بيها في Prefs. */
     private const val HISTORY_DAYS = 7
 
     /** أقصى نافذة فتح ممكنة، حتى لو الموديل رجّع رقم أكبر. */
@@ -87,6 +116,9 @@ object Prefs {
 
     /** أقصى طول جلسة تركيز (10 ساعات) — حماية من رقم غلط في الحقل المخصص. */
     private const val MAX_SESSION_MINUTES = 600
+
+    /** أقصى طول جلسة بعد استخدام +5m. */
+    private const val MAX_EXTENDED_SESSION_MINUTES = 720
 
     /** أقصى طول استراحة طويلة يطابق جلسة 600 دقيقة (120 * 3). */
     private const val MAX_LONG_BREAK_MINUTES = 360
@@ -179,6 +211,11 @@ object Prefs {
     fun isUnlocked(c: Context, pkg: String): Boolean =
         getExpiry(c, pkg) > System.currentTimeMillis()
 
+    fun hasAnyActiveUnlock(c: Context): Boolean {
+        val now = System.currentTimeMillis()
+        return getBlockedPackages(c).any { getExpiry(c, it) > now }
+    }
+
     // ---------- جلسة التركيز (Pomodoro) ----------
 
     /** وقت نهاية الجلسة بالميلي ثانية (0 لو مفيش جلسة). */
@@ -186,6 +223,26 @@ object Prefs {
 
     /** طول الجلسة بالدقايق اللي ابدأت بيه (للعداد والنسبة). */
     fun getSessionMinutes(c: Context): Int = sp(c).getInt(KEY_SESSION_MINUTES, 0)
+
+    /** آخر طول جلسة اختاره/بدأه المستخدم (لزر Start next session بعد البريك). */
+    fun lastSessionMinutes(c: Context): Int = sp(c).getInt(KEY_LAST_SESSION_MINUTES, 25).coerceIn(1, MAX_SESSION_MINUTES)
+
+    /** اسم التاسك بتاع الجلسة الشغالة (مش بيتعرض تحت العدّاد ولا في الإشعار). */
+    fun sessionTask(c: Context): String = sp(c).getString(KEY_SESSION_TASK, "") ?: ""
+
+    fun sessionId(c: Context): String = sp(c).getString(KEY_SESSION_ID, "") ?: ""
+
+    /** تاسك ماخلصتش في آخر جلسة — بتتعبّى تلقائي لو المستخدم بدأ جلسة متتابعة. */
+    fun continueTask(c: Context): String = sp(c).getString(KEY_CONTINUE_TASK, "") ?: ""
+
+    fun setContinueTask(c: Context, task: String) {
+        val clean = task.trim()
+        if (clean.isEmpty()) {
+            sp(c).edit().remove(KEY_CONTINUE_TASK).apply()
+        } else {
+            sp(c).edit().putString(KEY_CONTINUE_TASK, clean).apply()
+        }
+    }
 
     fun isSessionActive(c: Context): Boolean =
         getSessionEnd(c) > System.currentTimeMillis()
@@ -205,9 +262,12 @@ object Prefs {
      * بتبدأ جلسة تركيز: التطبيقات المقيدة كلها بتقفل لحد آخر الجلسة،
      * وأي نافذة فتح مفتوحة بتتلغي — الجلسة وقت تركيز، مش وقت استثناءات.
      */
-    fun startSession(c: Context, minutes: Int): Long {
+    fun startSession(c: Context, minutes: Int, task: String = ""): Long {
         val safe = minutes.coerceIn(1, MAX_SESSION_MINUTES)
-        val end = System.currentTimeMillis() + safe * 60_000L
+        val now = System.currentTimeMillis()
+        val end = now + safe * 60_000L
+        val cleanTask = task.trim()
+        val sid = "s_$now"
         val editor = sp(c).edit()
         for (pkg in getBlockedPackages(c)) {
             editor.remove(KEY_EXPIRY_PREFIX + pkg)
@@ -216,6 +276,7 @@ object Prefs {
         }
         editor.remove(KEY_SESSION_PAUSED_LEFT)
         editor.remove(KEY_ALERTED_SESSION_END)
+        editor.remove(KEY_ALERTED_BREAK_END)
         editor.remove(KEY_BREAK_END)
         editor.remove(KEY_BREAK_MINUTES)
         editor.remove(KEY_BREAK_LONG)
@@ -224,12 +285,53 @@ object Prefs {
         editor.remove(KEY_PENDING_BREAK_SESSION)
         editor.remove(KEY_PENDING_BREAK_DONE)
         editor.remove(KEY_PENDING_BREAK_AT)
+        editor.remove(KEY_PENDING_BREAK_TASK)
+        editor.remove(KEY_PENDING_BREAK_SESSION_ID)
+        editor.remove(KEY_PENDING_BREAK_TASK_DONE)
         editor.putLong(KEY_SESSION_END, end)
         editor.putInt(KEY_SESSION_MINUTES, safe)
+        editor.putInt(KEY_LAST_SESSION_MINUTES, safe)
         editor.putInt(KEY_SESSION_PENDING, safe)
+        editor.putString(KEY_SESSION_ID, sid)
+        editor.putString(KEY_SESSION_TASK, cleanTask)
         editor.apply()
         touchStreak(c)
         return end
+    }
+
+    /** يضيف دقائق (مثل +5m) للجلسة النشطة أو المتوقفة، ويرجّع وقت النهاية الجديد (أو 0 لو متوقفة). */
+    @Synchronized
+    fun addSessionMinutes(c: Context, extraMinutes: Int): Long {
+        val safeExtra = extraMinutes.coerceIn(1, 60)
+        val s = sp(c)
+        val currentTotal = s.getInt(KEY_SESSION_MINUTES, 0)
+        val newTotal = (currentTotal + safeExtra).coerceIn(1, MAX_EXTENDED_SESSION_MINUTES)
+        val addedMin = newTotal - currentTotal
+        if (addedMin <= 0) return getSessionEnd(c)
+        val addedMs = addedMin * 60_000L
+        val currentPending = s.getInt(KEY_SESSION_PENDING, currentTotal)
+        val newPending = (currentPending + addedMin).coerceAtMost(MAX_EXTENDED_SESSION_MINUTES)
+
+        return if (isSessionActive(c)) {
+            val newEnd = getSessionEnd(c) + addedMs
+            s.edit()
+                .putLong(KEY_SESSION_END, newEnd)
+                .putInt(KEY_SESSION_MINUTES, newTotal)
+                .putInt(KEY_SESSION_PENDING, newPending)
+                .remove(KEY_ALERTED_SESSION_END)
+                .apply()
+            newEnd
+        } else if (isSessionPaused(c)) {
+            val newLeft = pausedLeftMs(c) + addedMs
+            s.edit()
+                .putLong(KEY_SESSION_PAUSED_LEFT, newLeft)
+                .putInt(KEY_SESSION_MINUTES, newTotal)
+                .putInt(KEY_SESSION_PENDING, newPending)
+                .apply()
+            0L
+        } else {
+            0L
+        }
     }
 
     fun pauseSession(c: Context) {
@@ -267,7 +369,41 @@ object Prefs {
             .remove(KEY_SESSION_END)
             .remove(KEY_SESSION_MINUTES)
             .remove(KEY_SESSION_PAUSED_LEFT)
+            .remove(KEY_SESSION_ID)
+            .remove(KEY_SESSION_TASK)
             .apply()
+    }
+
+    /**
+     * إنهاء الجلسة بدري: يحسب الدقائق الفعلية المنقضية، يسجّلها في Prefs
+     * ويسجّلها كجلسة Partial في HistoryStore لو مرّت دقيقة على الأقل.
+     */
+    @Synchronized
+    fun endSessionEarlyAndRecord(c: Context): Int {
+        val total = getSessionMinutes(c).coerceAtLeast(1)
+        val left = if (isSessionPaused(c)) pausedLeftMs(c) else sessionLeftMs(c)
+        val totalMs = total * 60_000L
+        val elapsed = ((totalMs - left).coerceAtLeast(0L) / 60_000L).toInt()
+        val task = sessionTask(c)
+        val sid = sessionId(c).ifBlank { "s_${System.currentTimeMillis()}" }
+        val now = System.currentTimeMillis()
+        setPendingMinutes(c, elapsed)
+        endSession(c)
+        settleSession(c)
+        if (elapsed >= 1) {
+            HistoryStore.recordSession(
+                c,
+                id = sid,
+                timestamp = now,
+                minutes = elapsed,
+                plannedMinutes = total,
+                partial = true,
+                task = task,
+                taskDone = false
+            )
+            if (task.isNotBlank()) setContinueTask(c, task)
+        }
+        return elapsed
     }
 
     // ---------- الاستراحة اللي بعد الجلسة ----------
@@ -277,7 +413,6 @@ object Prefs {
 
     /**
      * طول الاستراحة العادية: حوالي ٢٠٪ من طول الجلسة، مقرّبة لأقرب ٥ دقايق، وبحد أدنى ٥.
-     * ٢٥ ← ٥، ٥٠ ← ١٠، ٩٠ ← ٢٠، وأي طول مخصص بيتحسب بنفس القاعدة.
      */
     fun breakMinutesFor(sessionMinutes: Int): Int {
         val raw = sessionMinutes.coerceAtLeast(1) * 0.2
@@ -323,15 +458,18 @@ object Prefs {
         return if (left < 0L) 0L else left
     }
 
-    /** بتبدأ استراحة من دلوقتي. الاستراحة الطويلة بتصفّر عدّاد الجلسات بعدها. */
-    fun startBreak(c: Context, minutes: Int, isLong: Boolean) {
+    /** بتبدأ استراحة من دلوقتي وبترجّع وقت نهايتها لجدولة المنبّه. */
+    fun startBreak(c: Context, minutes: Int, isLong: Boolean): Long {
         val safe = minutes.coerceIn(1, MAX_LONG_BREAK_MINUTES)
+        val end = System.currentTimeMillis() + safe * 60_000L
         sp(c).edit()
-            .putLong(KEY_BREAK_END, System.currentTimeMillis() + safe * 60_000L)
+            .putLong(KEY_BREAK_END, end)
             .putInt(KEY_BREAK_MINUTES, safe)
             .putBoolean(KEY_BREAK_LONG, isLong)
+            .remove(KEY_ALERTED_BREAK_END)
             .apply()
         if (isLong) resetCompletedSessions(c)
+        return end
     }
 
     fun endBreak(c: Context) {
@@ -342,16 +480,53 @@ object Prefs {
             .apply()
     }
 
-    /**
-     * بتقفل جلسة خلصت لآخرها: بتسجّل دقايقها، بتعدّ جلسة كاملة، وبتبدأ الاستراحة اللي بعدها
-     * (عادية، أو طويلة كل ٤ جلسات). بترجّع null لو مفيش جلسة مسجّلة تتقفل.
-     */
+    fun alertedBreakEnd(c: Context): Long = sp(c).getLong(KEY_ALERTED_BREAK_END, 0L)
+
+    fun markBreakEndAlerted(c: Context, endAt: Long) {
+        if (endAt <= 0L) return
+        sp(c).edit().putLong(KEY_ALERTED_BREAK_END, endAt).apply()
+    }
+
+    fun breakEndAlertPending(c: Context): Boolean {
+        val end = getBreakEnd(c)
+        if (end <= 0L) return false
+        if (System.currentTimeMillis() < end) return false
+        return alertedBreakEnd(c) != end
+    }
+
+    fun breakAlertWatch(c: Context): Boolean {
+        val end = getBreakEnd(c)
+        if (end <= 0L) return false
+        return System.currentTimeMillis() < end || alertedBreakEnd(c) != end
+    }
+
+    /** يحجز إطلاق تنبيه نهاية الاستراحة بشكل ذري ويقفل الاستراحة. */
+    @Synchronized
+    fun claimAndEndBreak(c: Context): Int? {
+        val end = getBreakEnd(c)
+        if (end <= 0L || System.currentTimeMillis() < end) return null
+        if (alertedBreakEnd(c) == end) return null
+        val mins = breakMinutes(c).coerceAtLeast(1)
+        sp(c).edit()
+            .putLong(KEY_ALERTED_BREAK_END, end)
+            .remove(KEY_BREAK_END)
+            .remove(KEY_BREAK_MINUTES)
+            .remove(KEY_BREAK_LONG)
+            .apply()
+        return mins
+    }
+
     fun completeSession(c: Context): BreakPlan? {
         val length = getSessionMinutes(c)
         if (length <= 0 && getSessionEnd(c) <= 0L && pausedLeftMs(c) <= 0L) return null
         val minutes = length.coerceAtLeast(1)
+        val task = sessionTask(c)
+        val sid = sessionId(c).ifBlank { "s_${System.currentTimeMillis()}" }
+        val now = System.currentTimeMillis()
         endSession(c)
         settleSession(c)
+        HistoryStore.recordSession(c, sid, now, minutes, minutes, partial = false, task = task, taskDone = false)
+        if (task.isNotBlank()) setContinueTask(c, task)
         val done = noteCompletedSession(c)
         val isLong = done % SESSIONS_PER_LONG_BREAK == 0
         val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
@@ -359,16 +534,17 @@ object Prefs {
         return BreakPlan(breakLength, isLong, minutes, done)
     }
 
-    /**
-     * زي [completeSession] بالظبط، بس من غير ما تبدأ الاستراحة: بتسجّل الجلسة وتعدّها،
-     * وبتسيب الاستراحة معلّقة لحد ما المستخدم يدوس "Start break" (من 2.9).
-     */
     fun completeSessionPendingBreak(c: Context): BreakPlan? {
         val length = getSessionMinutes(c)
         if (length <= 0 && getSessionEnd(c) <= 0L && pausedLeftMs(c) <= 0L) return null
         val minutes = length.coerceAtLeast(1)
+        val task = sessionTask(c)
+        val sid = sessionId(c).ifBlank { "s_${System.currentTimeMillis()}" }
+        val now = System.currentTimeMillis()
         endSession(c)
         settleSession(c)
+        HistoryStore.recordSession(c, sid, now, minutes, minutes, partial = false, task = task, taskDone = false)
+        if (task.isNotBlank()) setContinueTask(c, task)
         val done = noteCompletedSession(c)
         val isLong = done % SESSIONS_PER_LONG_BREAK == 0
         val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
@@ -377,16 +553,14 @@ object Prefs {
             .putBoolean(KEY_PENDING_BREAK_LONG, isLong)
             .putInt(KEY_PENDING_BREAK_SESSION, minutes)
             .putInt(KEY_PENDING_BREAK_DONE, done)
-            .putLong(KEY_PENDING_BREAK_AT, System.currentTimeMillis())
+            .putLong(KEY_PENDING_BREAK_AT, now)
+            .putString(KEY_PENDING_BREAK_TASK, task)
+            .putString(KEY_PENDING_BREAK_SESSION_ID, sid)
+            .putBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
             .apply()
         return BreakPlan(breakLength, isLong, minutes, done)
     }
 
-    /**
-     * يتحقق إذا كانت نهاية الجلسة مستحقة ولم يُنبَّه عليها بعد، ثم يسجّل علامة التنبيه
-     * ويقفل الجلسة ويسجّل دقائقها ويحفظ الاستراحة المعلّقة في عملية متزامنة واحدة.
-     * يرجّع خطة الاستراحة لو هذا الاستدعاء هو اللي استحق التنبيه، أو null غير ذلك.
-     */
     @Synchronized
     fun claimAndCompleteSessionEnd(c: Context): BreakPlan? {
         val end = getSessionEnd(c)
@@ -398,6 +572,8 @@ object Prefs {
         val s = sp(c)
         val minutes = getSessionMinutes(c).coerceAtLeast(1)
         val pendingMinutes = s.getInt(KEY_SESSION_PENDING, 0)
+        val task = s.getString(KEY_SESSION_TASK, "") ?: ""
+        val sid = (s.getString(KEY_SESSION_ID, "") ?: "").ifBlank { "s_$end" }
         val today = dayKey()
         val baseDone = if (s.getString(KEY_SESSIONS_DAY, "") == today) {
             s.getInt(KEY_SESSIONS_COUNT, 0)
@@ -431,18 +607,23 @@ object Prefs {
                 }
             }
         }
+        val curFocus = if (sameStatDay) s.getInt(KEY_STAT_FOCUS, 0) else 0
+        val curBlocks = if (sameStatDay) s.getInt(KEY_STAT_BLOCKS, 0) else 0
+        val curPasses = if (sameStatDay) s.getInt(KEY_STAT_PASSES, 0) else 0
+        val curPassMin = if (sameStatDay) s.getInt(KEY_STAT_PASS_MINUTES, 0) else 0
+        val newFocus = curFocus + pendingMinutes.coerceAtLeast(0)
         if (pendingMinutes > 0) {
-            val baseFocus = if (sameStatDay) s.getInt(KEY_STAT_FOCUS, 0) else 0
-            val newFocus = baseFocus + pendingMinutes
             editor
                 .putInt(KEY_STAT_FOCUS, newFocus)
                 .putInt(dayStatKey(today, DAY_FOCUS), newFocus)
             val last = s.getString(KEY_STREAK_LAST, "") ?: ""
             if (last != today) {
                 val nextStreak = if (last == dayKey(-1)) s.getInt(KEY_STREAK_COUNT, 0) + 1 else 1
+                val bestStreak = maxOf(s.getInt(KEY_BEST_STREAK, 0), nextStreak)
                 editor
                     .putString(KEY_STREAK_LAST, today)
                     .putInt(KEY_STREAK_COUNT, nextStreak)
+                    .putInt(KEY_BEST_STREAK, bestStreak)
             }
         }
 
@@ -451,7 +632,10 @@ object Prefs {
             .remove(KEY_SESSION_END)
             .remove(KEY_SESSION_MINUTES)
             .remove(KEY_SESSION_PAUSED_LEFT)
+            .remove(KEY_SESSION_TASK)
+            .remove(KEY_SESSION_ID)
             .putInt(KEY_SESSION_PENDING, 0)
+            .putInt(KEY_LAST_SESSION_MINUTES, minutes)
             .putString(KEY_SESSIONS_DAY, today)
             .putInt(KEY_SESSIONS_COUNT, done)
             .putInt(KEY_PENDING_BREAK_MINUTES, breakLength)
@@ -459,7 +643,16 @@ object Prefs {
             .putInt(KEY_PENDING_BREAK_SESSION, minutes)
             .putInt(KEY_PENDING_BREAK_DONE, done)
             .putLong(KEY_PENDING_BREAK_AT, now)
-            .apply()
+            .putString(KEY_PENDING_BREAK_TASK, task)
+            .putString(KEY_PENDING_BREAK_SESSION_ID, sid)
+            .putBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
+        if (task.isNotBlank()) {
+            editor.putString(KEY_CONTINUE_TASK, task)
+        }
+        editor.apply()
+
+        HistoryStore.syncDay(c, today, newFocus, curBlocks, curPasses, curPassMin)
+        HistoryStore.recordSession(c, sid, end, minutes, minutes, partial = false, task = task, taskDone = false)
 
         return BreakPlan(breakLength, isLong, minutes, done)
     }
@@ -479,6 +672,26 @@ object Prefs {
         )
     }
 
+    fun pendingBreakTask(c: Context): String = sp(c).getString(KEY_PENDING_BREAK_TASK, "") ?: ""
+
+    fun pendingBreakSessionId(c: Context): String = sp(c).getString(KEY_PENDING_BREAK_SESSION_ID, "") ?: ""
+
+    fun isPendingBreakTaskDone(c: Context): Boolean = sp(c).getBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
+
+    fun setPendingBreakTaskDone(c: Context, done: Boolean) {
+        val sid = pendingBreakSessionId(c)
+        val task = pendingBreakTask(c)
+        sp(c).edit().putBoolean(KEY_PENDING_BREAK_TASK_DONE, done).apply()
+        if (sid.isNotBlank()) {
+            HistoryStore.updateSessionTaskDone(c, sid, done)
+        }
+        if (done) {
+            setContinueTask(c, "")
+        } else if (task.isNotBlank()) {
+            setContinueTask(c, task)
+        }
+    }
+
     fun clearPendingBreak(c: Context) {
         sp(c).edit()
             .remove(KEY_PENDING_BREAK_MINUTES)
@@ -486,6 +699,9 @@ object Prefs {
             .remove(KEY_PENDING_BREAK_SESSION)
             .remove(KEY_PENDING_BREAK_DONE)
             .remove(KEY_PENDING_BREAK_AT)
+            .remove(KEY_PENDING_BREAK_TASK)
+            .remove(KEY_PENDING_BREAK_SESSION_ID)
+            .remove(KEY_PENDING_BREAK_TASK_DONE)
             .apply()
     }
 
@@ -500,16 +716,13 @@ object Prefs {
 
     // ---------- تنبيه آخر الجلسة ----------
 
-    /** آخر نهاية جلسة اتطلق لها تنبيه (0 لو مفيش). */
     fun alertedSessionEnd(c: Context): Long = sp(c).getLong(KEY_ALERTED_SESSION_END, 0L)
 
-    /** بتسجّل إن تنبيه نهاية الجلسة دي اتاخد خلاص. */
     fun markSessionEndAlerted(c: Context, endAt: Long) {
         if (endAt <= 0L) return
         sp(c).edit().putLong(KEY_ALERTED_SESSION_END, endAt).apply()
     }
 
-    /** الجلسة عدّت ومحتاجة تنبيه لسه ما اتطلقش. */
     fun sessionEndAlertPending(c: Context): Boolean {
         val end = getSessionEnd(c)
         if (end <= 0L) return false
@@ -517,25 +730,157 @@ object Prefs {
         return alertedSessionEnd(c) != end
     }
 
-    // ---------- صوت الجلسة ----------
+    // ---------- صوت الجلسة المحيطي ----------
 
-    /** صوت الخلفية المختار للجلسة (off افتراضيًا). */
     fun sessionSound(c: Context): String = sp(c).getString(KEY_SESSION_SOUND, "off") ?: "off"
 
     fun setSessionSound(c: Context, sound: String) {
         sp(c).edit().putString(KEY_SESSION_SOUND, sound).apply()
     }
 
-    /** في جلسة شغالة أو مستنية تنبيه — الخدمة بتفضل صاحية عليها. */
+    fun soundVolume(c: Context): Float = sp(c).getFloat(KEY_SOUND_VOLUME, 0.6f).coerceIn(0.05f, 1.0f)
+
+    fun setSoundVolume(c: Context, volume: Float) {
+        sp(c).edit().putFloat(KEY_SOUND_VOLUME, volume.coerceIn(0.05f, 1.0f)).apply()
+    }
+
+    fun soundCustomUri(c: Context): String = sp(c).getString(KEY_SOUND_CUSTOM_URI, "") ?: ""
+
+    fun soundCustomName(c: Context): String = sp(c).getString(KEY_SOUND_CUSTOM_NAME, "") ?: ""
+
+    fun setSoundCustom(c: Context, uri: String, name: String) {
+        sp(c).edit()
+            .putString(KEY_SOUND_CUSTOM_URI, uri.trim())
+            .putString(KEY_SOUND_CUSTOM_NAME, name.trim())
+            .apply()
+    }
+
+    fun clearSoundCustom(c: Context) {
+        val editor = sp(c).edit()
+            .remove(KEY_SOUND_CUSTOM_URI)
+            .remove(KEY_SOUND_CUSTOM_NAME)
+        if (sessionSound(c) == "custom") {
+            editor.putString(KEY_SESSION_SOUND, "off")
+        }
+        editor.apply()
+    }
+
+    // ---------- عدم الإزعاج التلقائي ----------
+
+    fun isDndSyncEnabled(c: Context): Boolean = sp(c).getBoolean(KEY_DND_SYNC, false)
+
+    fun setDndSyncEnabled(c: Context, enabled: Boolean) {
+        sp(c).edit().putBoolean(KEY_DND_SYNC, enabled).apply()
+    }
+
+    fun isDndSetByApp(c: Context): Boolean = sp(c).getBoolean(KEY_DND_SET_BY_APP, false)
+
+    fun getDndPrevFilter(c: Context): Int = sp(c).getInt(KEY_DND_PREV_FILTER, -1)
+
+    fun markDndApplied(c: Context, prevFilter: Int) {
+        sp(c).edit()
+            .putBoolean(KEY_DND_SET_BY_APP, true)
+            .putInt(KEY_DND_PREV_FILTER, prevFilter)
+            .apply()
+    }
+
+    fun clearDndApplied(c: Context) {
+        sp(c).edit()
+            .putBoolean(KEY_DND_SET_BY_APP, false)
+            .remove(KEY_DND_PREV_FILTER)
+            .apply()
+    }
+
+    // ---------- وقفة التنفس وتصعيد الحجز الهادئ ----------
+
+    fun isBreathPauseEnabled(c: Context): Boolean = sp(c).getBoolean(KEY_BREATH_PAUSE, true)
+
+    fun setBreathPauseEnabled(c: Context, enabled: Boolean) {
+        sp(c).edit().putBoolean(KEY_BREATH_PAUSE, enabled).apply()
+    }
+
+    fun baseHoldMinutes(c: Context): Int = sp(c).getInt(KEY_BASE_HOLD_MIN, 5).coerceIn(1, 15)
+
+    fun setBaseHoldMinutes(c: Context, minutes: Int) {
+        sp(c).edit().putInt(KEY_BASE_HOLD_MIN, minutes.coerceIn(1, 15)).apply()
+    }
+
+    /**
+     * يسجّل رفضًا جديدًا للتطبيق: أول رفضين في ساعة = المدة الأساسية (5 د)،
+     * ومن التالت في نفس الساعة تتصاعد لضعف المدة بسقف 15 دقيقة (10 د لو الأساسية 5).
+     */
+    fun recordDenialAndGetHoldMinutes(c: Context, pkg: String): Int {
+        val base = baseHoldMinutes(c)
+        if (pkg.isBlank()) return base
+        val s = sp(c)
+        val now = System.currentTimeMillis()
+        val raw = s.getString(KEY_DENIALS_PREFIX + pkg, "") ?: ""
+        val kept = raw.split(",")
+            .mapNotNull { it.toLongOrNull() }
+            .filter { now - it in 0..DENIAL_WINDOW_MS }
+            .toMutableList()
+        kept.add(now)
+        s.edit().putString(KEY_DENIALS_PREFIX + pkg, kept.joinToString(",")).apply()
+        return if (kept.size >= 3) (base * 2).coerceAtMost(MAX_ESCALATED_HOLD_MIN) else base
+    }
+
+    fun clearDenials(c: Context, pkg: String) {
+        if (pkg.isBlank()) return
+        sp(c).edit().remove(KEY_DENIALS_PREFIX + pkg).apply()
+    }
+
+    // ---------- قوالب الجلسات المفضلة (بدون مجموعات تطبيقات) ----------
+
+    fun getTemplates(c: Context): List<SessionTemplate> {
+        val raw = sp(c).getString(KEY_TEMPLATES, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<SessionTemplate>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").ifBlank { "tpl_$i" }
+                val name = obj.optString("name", "").trim()
+                val minutes = obj.optInt("min", 25).coerceIn(1, MAX_SESSION_MINUTES)
+                val scene = obj.optString("scene", "botanical")
+                val sound = obj.optString("sound", "off")
+                val task = obj.optString("task", "")
+                if (name.isNotBlank()) {
+                    out.add(SessionTemplate(id, name, minutes, scene, sound, task))
+                }
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveTemplates(c: Context, templates: List<SessionTemplate>) {
+        val arr = JSONArray()
+        for (t in templates) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", t.id)
+                    put("name", t.name.trim())
+                    put("min", t.minutes.coerceIn(1, MAX_SESSION_MINUTES))
+                    put("scene", t.sceneStyle)
+                    put("sound", t.soundKey)
+                    put("task", t.task.trim())
+                }
+            )
+        }
+        sp(c).edit().putString(KEY_TEMPLATES, arr.toString()).apply()
+    }
+
+    /** في جلسة شغالة أو استراحة أو مستنية تنبيه — الخدمة بتفضل صاحية عليها. */
     fun sessionAlertWatch(c: Context): Boolean {
         val end = getSessionEnd(c)
-        if (end <= 0L) return false
-        return System.currentTimeMillis() < end || alertedSessionEnd(c) != end
+        val sessionWatch = end > 0L && (System.currentTimeMillis() < end || alertedSessionEnd(c) != end)
+        return sessionWatch || breakAlertWatch(c)
     }
 
     // ---------- دليل الأذونات ----------
 
-    /** هل دليل الأذونات اللي بيظهر عند بدء الجلسة اتفرج عليه قبل كده (مرة واحدة في عمر التثبيت). */
     fun permissionRecapShown(c: Context): Boolean = sp(c).getBoolean(KEY_PERMISSION_RECAP, false)
 
     fun setPermissionRecapShown(c: Context, shown: Boolean) {
@@ -546,13 +891,11 @@ object Prefs {
 
     fun dailyGoalMinutes(c: Context): Int = sp(c).getInt(KEY_DAILY_GOAL, 120)
 
-    /** بيحفظ الهدف اليومي بالدقايق. القيمة اللي بتتبعت هي اللي بتتخزن زي ما هي. */
     fun setDailyGoalMinutes(c: Context, minutes: Int) {
         if (minutes <= 0) return
         sp(c).edit().putInt(KEY_DAILY_GOAL, minutes).apply()
     }
 
-    /** أول لحظة في اليوم (بالتوقيت المحلي) بالميلي ثانية. */
     private fun dayStartMs(): Long {
         val cal = Calendar.getInstance()
         cal.set(Calendar.HOUR_OF_DAY, 0)
@@ -572,13 +915,10 @@ object Prefs {
                 .putInt(KEY_STAT_BLOCKS, 0)
                 .putInt(KEY_STAT_PASSES, 0)
                 .putInt(KEY_STAT_PASS_MINUTES, 0)
-            // اليوم اللي خرج بره الـ٧ أيام مبقاش له لازمة، فبيتشال وقت التبديل.
             val stale = dayKey(-HISTORY_DAYS - 1)
             for (field in listOf(DAY_FOCUS, DAY_BLOCKS, DAY_PASSES, DAY_PASS_MINUTES)) {
                 editor.remove(dayStatKey(stale, field))
             }
-            // نافذة الفتح مبتعديش نص الليل: أي نافذة اتفتحت قبل أول اليوم بتتقفل
-            // (اللي اتفتحت النهاردة نفسه بتفضل شغالة عادي).
             val todayStart = dayStartMs()
             for (pkg in getBlockedPackages(c)) {
                 val grantedAt = s.getLong(KEY_EXPIRY_SET_PREFIX + pkg, 0L)
@@ -607,50 +947,56 @@ object Prefs {
         return sp(c).getInt(KEY_STAT_PASSES, 0)
     }
 
+    fun passMinutesToday(c: Context): Int {
+        rollDay(c)
+        return sp(c).getInt(KEY_STAT_PASS_MINUTES, 0)
+    }
+
     fun addFocusMinutes(c: Context, minutes: Int) {
         if (minutes <= 0) return
         rollDay(c)
         val s = sp(c)
+        val today = dayKey()
         val total = s.getInt(KEY_STAT_FOCUS, 0) + minutes
         s.edit()
             .putInt(KEY_STAT_FOCUS, total)
-            .putInt(dayStatKey(dayKey(), DAY_FOCUS), total)
+            .putInt(dayStatKey(today, DAY_FOCUS), total)
             .apply()
+        HistoryStore.syncDay(c, today, total, s.getInt(KEY_STAT_BLOCKS, 0), s.getInt(KEY_STAT_PASSES, 0), s.getInt(KEY_STAT_PASS_MINUTES, 0))
         touchStreak(c)
     }
 
     fun noteBlock(c: Context) {
         rollDay(c)
         val s = sp(c)
+        val today = dayKey()
         val total = s.getInt(KEY_STAT_BLOCKS, 0) + 1
         s.edit()
             .putInt(KEY_STAT_BLOCKS, total)
-            .putInt(dayStatKey(dayKey(), DAY_BLOCKS), total)
+            .putInt(dayStatKey(today, DAY_BLOCKS), total)
             .apply()
+        HistoryStore.syncDay(c, today, s.getInt(KEY_STAT_FOCUS, 0), total, s.getInt(KEY_STAT_PASSES, 0), s.getInt(KEY_STAT_PASS_MINUTES, 0))
         touchStreak(c)
     }
 
     fun notePass(c: Context, minutes: Int) {
         rollDay(c)
         val s = sp(c)
+        val today = dayKey()
         val passes = s.getInt(KEY_STAT_PASSES, 0) + 1
         val passMinutes = s.getInt(KEY_STAT_PASS_MINUTES, 0) + minutes
         s.edit()
             .putInt(KEY_STAT_PASSES, passes)
             .putInt(KEY_STAT_PASS_MINUTES, passMinutes)
-            .putInt(dayStatKey(dayKey(), DAY_PASSES), passes)
-            .putInt(dayStatKey(dayKey(), DAY_PASS_MINUTES), passMinutes)
+            .putInt(dayStatKey(today, DAY_PASSES), passes)
+            .putInt(dayStatKey(today, DAY_PASS_MINUTES), passMinutes)
             .apply()
+        HistoryStore.syncDay(c, today, s.getInt(KEY_STAT_FOCUS, 0), s.getInt(KEY_STAT_BLOCKS, 0), passes, passMinutes)
         touchStreak(c)
     }
 
-    /**
-     * آخر ٧ أيام بالترتيب: الأقدم الأول (dayKey(-6)) والنهاردة آخر واحد (dayKey()).
-     * كل يوم معاه وقته المحمي، عدد محاولات الحجب، عدد التصاريح، والدقايق اللي اتفتحت بيها.
-     * النهاردة بيتقرا من العدادات الحالية لو كانت أكبر، عشان الترقية في نص اليوم متضيّعش أرقامه.
-     */
-    fun last7Days(c: Context): List<DayStats> {
-        rollDay(c)
+    /** قراءة خام لآخر ٧ أيام بدون استدعاء HistoryStore (تُستخدم أثناء الترحيل الأول فقط). */
+    internal fun last7DaysRaw(c: Context): List<DayStats> {
         val s = sp(c)
         val out = ArrayList<DayStats>(HISTORY_DAYS)
         for (offset in -(HISTORY_DAYS - 1)..0) {
@@ -659,7 +1005,7 @@ object Prefs {
             var blocks = s.getInt(dayStatKey(date, DAY_BLOCKS), 0)
             var passes = s.getInt(dayStatKey(date, DAY_PASSES), 0)
             var passMinutes = s.getInt(dayStatKey(date, DAY_PASS_MINUTES), 0)
-            if (offset == 0) {
+            if (offset == 0 && s.getString(KEY_STAT_DAY, "") == date) {
                 focus = maxOf(focus, s.getInt(KEY_STAT_FOCUS, 0))
                 blocks = maxOf(blocks, s.getInt(KEY_STAT_BLOCKS, 0))
                 passes = maxOf(passes, s.getInt(KEY_STAT_PASSES, 0))
@@ -670,7 +1016,11 @@ object Prefs {
         return out
     }
 
-    /** عدد الأيام المتتالية اللي فيها حاجة اتعملت (جلسة أو حجب). */
+    fun last7Days(c: Context): List<DayStats> {
+        rollDay(c)
+        return last7DaysRaw(c)
+    }
+
     fun streakCount(c: Context): Int {
         val s = sp(c)
         val last = s.getString(KEY_STREAK_LAST, "") ?: ""
@@ -682,20 +1032,137 @@ object Prefs {
         }
     }
 
+    fun bestStreakCount(c: Context): Int {
+        val s = sp(c)
+        return maxOf(s.getInt(KEY_BEST_STREAK, 0), streakCount(c))
+    }
+
     private fun touchStreak(c: Context) {
         val s = sp(c)
+        val today = dayKey()
         val last = s.getString(KEY_STREAK_LAST, "") ?: ""
-        if (last == dayKey()) return
+        if (last == today) return
         val next = if (last == dayKey(-1)) s.getInt(KEY_STREAK_COUNT, 0) + 1 else 1
+        val best = maxOf(s.getInt(KEY_BEST_STREAK, 0), next)
         s.edit()
-            .putString(KEY_STREAK_LAST, dayKey())
+            .putString(KEY_STREAK_LAST, today)
             .putInt(KEY_STREAK_COUNT, next)
+            .putInt(KEY_BEST_STREAK, best)
             .apply()
+    }
+
+    // ---------- تصدير واستيراد الإعدادات للنسخة الاحتياطية ----------
+
+    fun exportPrefsJson(c: Context, includeApiKey: Boolean): JSONObject {
+        val s = sp(c)
+        val blockedArr = JSONArray()
+        getBlockedPackages(c).forEach { blockedArr.put(it) }
+        val goalsArr = JSONArray()
+        getGoals(c).forEach { goalsArr.put(it) }
+        return JSONObject().apply {
+            put(KEY_ONBOARDED, isOnboarded(c))
+            put(KEY_NAME, getName(c))
+            put(KEY_GOALS, goalsArr)
+            put(KEY_DAILY_GOAL, dailyGoalMinutes(c))
+            put(KEY_BLOCKED, blockedArr)
+            put(KEY_SESSION_SOUND, sessionSound(c))
+            put(KEY_SOUND_VOLUME, soundVolume(c).toDouble())
+            put(KEY_DND_SYNC, isDndSyncEnabled(c))
+            put(KEY_BREATH_PAUSE, isBreathPauseEnabled(c))
+            put(KEY_BASE_HOLD_MIN, baseHoldMinutes(c))
+            put(KEY_LAST_SESSION_MINUTES, lastSessionMinutes(c))
+            put(KEY_CONTINUE_TASK, continueTask(c))
+            put(KEY_BEST_STREAK, bestStreakCount(c))
+            put(KEY_TEMPLATES, s.getString(KEY_TEMPLATES, "[]") ?: "[]")
+            put(KEY_STAT_DAY, s.getString(KEY_STAT_DAY, "") ?: "")
+            put(KEY_STAT_FOCUS, s.getInt(KEY_STAT_FOCUS, 0))
+            put(KEY_STAT_BLOCKS, s.getInt(KEY_STAT_BLOCKS, 0))
+            put(KEY_STAT_PASSES, s.getInt(KEY_STAT_PASSES, 0))
+            put(KEY_STAT_PASS_MINUTES, s.getInt(KEY_STAT_PASS_MINUTES, 0))
+            put(KEY_STREAK_LAST, s.getString(KEY_STREAK_LAST, "") ?: "")
+            put(KEY_STREAK_COUNT, s.getInt(KEY_STREAK_COUNT, 0))
+            if (includeApiKey) {
+                put(KEY_API, getApiKey(c))
+            }
+        }
+    }
+
+    fun importPrefsJson(c: Context, obj: JSONObject, skipRuntimeTimers: Boolean): Boolean {
+        val editor = sp(c).edit()
+        var apiKeyImported = false
+        if (obj.has(KEY_ONBOARDED)) editor.putBoolean(KEY_ONBOARDED, obj.optBoolean(KEY_ONBOARDED, true))
+        if (obj.has(KEY_NAME)) editor.putString(KEY_NAME, obj.optString(KEY_NAME, ""))
+        if (obj.has(KEY_GOALS)) {
+            val arr = obj.optJSONArray(KEY_GOALS)
+            if (arr != null) {
+                val list = ArrayList<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val g = arr.optString(i, "").trim()
+                    if (g.isNotEmpty()) list.add(g)
+                }
+                editor.putString(KEY_GOALS, list.joinToString("|"))
+            }
+        }
+        if (obj.has(KEY_DAILY_GOAL)) {
+            val g = obj.optInt(KEY_DAILY_GOAL, 120)
+            if (g > 0) editor.putInt(KEY_DAILY_GOAL, g)
+        }
+        if (obj.has(KEY_BLOCKED)) {
+            val arr = obj.optJSONArray(KEY_BLOCKED)
+            if (arr != null) {
+                val set = HashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val p = arr.optString(i, "").trim()
+                    if (p.isNotEmpty()) set.add(p)
+                }
+                editor.putStringSet(KEY_BLOCKED, set)
+            }
+        }
+        if (obj.has(KEY_SESSION_SOUND)) {
+            val snd = obj.optString(KEY_SESSION_SOUND, "off")
+            // مسار الصوت المخصص مربوط بإذن الجهاز، فبيرجع off لو مش موجود هنا.
+            editor.putString(KEY_SESSION_SOUND, if (snd == "custom") "off" else snd)
+        }
+        if (obj.has(KEY_SOUND_VOLUME)) {
+            editor.putFloat(KEY_SOUND_VOLUME, obj.optDouble(KEY_SOUND_VOLUME, 0.6).toFloat().coerceIn(0.05f, 1.0f))
+        }
+        if (obj.has(KEY_DND_SYNC)) editor.putBoolean(KEY_DND_SYNC, obj.optBoolean(KEY_DND_SYNC, false))
+        if (obj.has(KEY_BREATH_PAUSE)) editor.putBoolean(KEY_BREATH_PAUSE, obj.optBoolean(KEY_BREATH_PAUSE, true))
+        if (obj.has(KEY_BASE_HOLD_MIN)) editor.putInt(KEY_BASE_HOLD_MIN, obj.optInt(KEY_BASE_HOLD_MIN, 5).coerceIn(1, 15))
+        if (obj.has(KEY_LAST_SESSION_MINUTES)) editor.putInt(KEY_LAST_SESSION_MINUTES, obj.optInt(KEY_LAST_SESSION_MINUTES, 25).coerceIn(1, MAX_SESSION_MINUTES))
+        if (obj.has(KEY_CONTINUE_TASK)) editor.putString(KEY_CONTINUE_TASK, obj.optString(KEY_CONTINUE_TASK, ""))
+        if (obj.has(KEY_BEST_STREAK)) editor.putInt(KEY_BEST_STREAK, obj.optInt(KEY_BEST_STREAK, 0).coerceAtLeast(0))
+        if (obj.has(KEY_TEMPLATES)) {
+            val rawTpl = obj.optString(KEY_TEMPLATES, "[]")
+            try {
+                JSONArray(rawTpl)
+                editor.putString(KEY_TEMPLATES, rawTpl)
+            } catch (_: Throwable) {
+            }
+        }
+        if (!skipRuntimeTimers) {
+            if (obj.has(KEY_STAT_DAY)) editor.putString(KEY_STAT_DAY, obj.optString(KEY_STAT_DAY, ""))
+            if (obj.has(KEY_STAT_FOCUS)) editor.putInt(KEY_STAT_FOCUS, obj.optInt(KEY_STAT_FOCUS, 0).coerceAtLeast(0))
+            if (obj.has(KEY_STAT_BLOCKS)) editor.putInt(KEY_STAT_BLOCKS, obj.optInt(KEY_STAT_BLOCKS, 0).coerceAtLeast(0))
+            if (obj.has(KEY_STAT_PASSES)) editor.putInt(KEY_STAT_PASSES, obj.optInt(KEY_STAT_PASSES, 0).coerceAtLeast(0))
+            if (obj.has(KEY_STAT_PASS_MINUTES)) editor.putInt(KEY_STAT_PASS_MINUTES, obj.optInt(KEY_STAT_PASS_MINUTES, 0).coerceAtLeast(0))
+            if (obj.has(KEY_STREAK_LAST)) editor.putString(KEY_STREAK_LAST, obj.optString(KEY_STREAK_LAST, ""))
+            if (obj.has(KEY_STREAK_COUNT)) editor.putInt(KEY_STREAK_COUNT, obj.optInt(KEY_STREAK_COUNT, 0).coerceAtLeast(0))
+        }
+        if (obj.has(KEY_API)) {
+            val k = obj.optString(KEY_API, "").trim()
+            if (k.length >= 10) {
+                editor.putString(KEY_API, k)
+                apiKeyImported = true
+            }
+        }
+        editor.apply()
+        return apiKeyImported
     }
 }
 
 /**
- * أرقام يوم واحد في سجل آخر ٧ أيام.
+ * أرقام يوم واحد في سجل الأيام.
  * date بصيغة yyyy-MM-dd بالتوقيت المحلي للجهاز.
  */
 data class DayStats(
@@ -712,4 +1179,14 @@ data class BreakPlan(
     val isLong: Boolean,
     val sessionMinutes: Int,
     val completedToday: Int
+)
+
+/** قالب جلسة محفوظ (بدون مجموعات تطبيقات). */
+data class SessionTemplate(
+    val id: String,
+    val name: String,
+    val minutes: Int,
+    val sceneStyle: String,
+    val soundKey: String,
+    val task: String
 )

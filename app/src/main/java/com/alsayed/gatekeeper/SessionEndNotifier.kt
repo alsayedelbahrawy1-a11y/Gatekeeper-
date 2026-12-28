@@ -94,11 +94,11 @@ object SessionEndNotifier {
                 open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val copy = copy(context, breakMinutes, isLong)
+            val texts = copy(context, breakMinutes, isLong)
             val notification = Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle(copy.first)
-                .setContentText(copy.second)
+                .setContentTitle(texts.first)
+                .setContentText(texts.second)
                 .setAutoCancel(true)
                 .setContentIntent(pending)
                 .setCategory(Notification.CATEGORY_ALARM)

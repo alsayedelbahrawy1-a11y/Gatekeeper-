@@ -46,6 +46,10 @@ object Prefs {
     private const val KEY_PENDING_BREAK_LONG = "pending_break_is_long"
     private const val KEY_PENDING_BREAK_SESSION = "pending_break_session_minutes"
     private const val KEY_PENDING_BREAK_DONE = "pending_break_completed_today"
+    private const val KEY_PENDING_BREAK_AT = "pending_break_set_at"
+
+    /** الاستراحة المعلّقة بتتساب قد إيه قبل ما تبقى قديمة ومتتحسبش (٣ ساعات). */
+    private const val PENDING_BREAK_TTL_MS = 3L * 60L * 60L * 1000L
 
     /** ترتيب نص إشعار نهاية الجلسة، عشان يلف على التلات نسخ (من 2.9). */
     private const val KEY_NOTIF_VARIANT = "session_end_notif_variant"
@@ -364,6 +368,7 @@ object Prefs {
             .putBoolean(KEY_PENDING_BREAK_LONG, isLong)
             .putInt(KEY_PENDING_BREAK_SESSION, minutes)
             .putInt(KEY_PENDING_BREAK_DONE, done)
+            .putLong(KEY_PENDING_BREAK_AT, System.currentTimeMillis())
             .apply()
         return BreakPlan(breakLength, isLong, minutes, done)
     }
@@ -373,6 +378,8 @@ object Prefs {
         val s = sp(c)
         val minutes = s.getInt(KEY_PENDING_BREAK_MINUTES, 0)
         if (minutes <= 0) return null
+        val setAt = s.getLong(KEY_PENDING_BREAK_AT, 0L)
+        if (setAt <= 0L || System.currentTimeMillis() - setAt > PENDING_BREAK_TTL_MS) return null
         return BreakPlan(
             minutes,
             s.getBoolean(KEY_PENDING_BREAK_LONG, false),
@@ -387,6 +394,7 @@ object Prefs {
             .remove(KEY_PENDING_BREAK_LONG)
             .remove(KEY_PENDING_BREAK_SESSION)
             .remove(KEY_PENDING_BREAK_DONE)
+            .remove(KEY_PENDING_BREAK_AT)
             .apply()
     }
 

@@ -134,7 +134,7 @@ class SessionSceneView(context: Context) : View(context) {
          * الوضع الرأسي زي ما هو.
          */
         private const val SILK_LAND_LIFT = 0.245f
-        private const val SILK_LAND_AMP = 0.62f
+        private const val SILK_LAND_AMP = 0.64f
     }
 
     private val frameRunnable = object : Runnable {

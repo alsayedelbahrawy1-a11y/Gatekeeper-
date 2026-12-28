@@ -1816,7 +1816,9 @@ class TitleHeaderRow(
         controls?.measure(childSpec, heightUnspec)
         val titleW = title.measuredWidth
         val controlsW = controls?.measuredWidth ?: 0
-        stacked = controls != null && titleW + hGapPx + controlsW > availW
+        // الصف بيفضل تحت العنوان على طول، مهما كان طول اسم الستايل أو الصوت،
+        // عشان مكانه ما يتغيّرش من ستايل لستايل.
+        stacked = controls != null
         val height = if (stacked) {
             title.measuredHeight + vGapPx + (controls?.measuredHeight ?: 0)
         } else {

@@ -57,6 +57,8 @@ class SessionSceneView(context: Context) : View(context) {
 
     private var style: SessionSceneStyle = SessionScenePrefs.get(context)
     private var progress: Float = 0f
+    private var bottomInsetPx: Float = 0f
+    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var isPaused: Boolean = false
     private var isRunning: Boolean = false
     private var frameScheduled: Boolean = false
@@ -181,6 +183,9 @@ class SessionSceneView(context: Context) : View(context) {
     )
 
     companion object {
+        /** أقل نسبة نمو بتتعرض: 35% من الرسمة باينة من أول ثانية. */
+        private const val FLOOR_MIN = 0.35f
+
         /**
          * الوضع الأفقي (2.9): الباندات اترفعت شوية عن 2.8 (0.28 ← 0.245 في معادلة المركز)،
          * والسعة اتقلّت شوية عشان قمم الموج تفضل تحت شريط التقدّم بمسافة واضحة.
@@ -275,6 +280,12 @@ class SessionSceneView(context: Context) : View(context) {
 
     private fun clamp01(t: Float): Float = t.coerceIn(0f, 1f)
 
+    /**
+     * نسبة النمو المعروضة: أرضية ظاهرة من أول ثانية (FLOOR_MIN) وبعدها بتكبر
+     * مع تقدّم الجلسة لحد 1f في الآخر. عشان المشهد ما يبقاش شاشة سودا في أول دقيقة.
+     */
+    private fun growthWithFloor(p: Float): Float = FLOOR_MIN + (1f - FLOOR_MIN) * clamp01(p)
+
     private fun smooth(t: Float): Float {
         val c = clamp01(t)
         return c * c * (3f - 2f * c)
@@ -363,10 +374,19 @@ class SessionSceneView(context: Context) : View(context) {
         if (w <= 0f || h <= 0f) return
 
         val pSmooth = smooth(progress)
+        val cut = bottomInsetPx.coerceIn(0f, h)
+        val save = if (cut > 0f) canvas.save() else -1
+        if (cut > 0f) canvas.clipRect(0f, 0f, w, h - cut)
         when (style) {
             SessionSceneStyle.BOTANICAL -> renderBotanical(canvas, w, h, pSmooth)
             SessionSceneStyle.SILK -> renderSilk(canvas, w, h)
             SessionSceneStyle.CONTOUR -> renderContour(canvas, w, h, pSmooth)
+        }
+        if (save >= 0) {
+            canvas.restoreToCount(save)
+            // الشريط السفلي بلونه الصريح: المشهد مبيعديش تحته ولا بيقطع البيل.
+            bandPaint.color = Ui.BG
+            canvas.drawRect(0f, h - cut, w, h, bandPaint)
         }
     }
 
@@ -498,6 +518,10 @@ class SessionSceneView(context: Context) : View(context) {
     private fun renderBotanical(canvas: Canvas, w: Float, h: Float, p: Float) {
         drawBaseBg(canvas, w, h, 0.76f, lerp(0.07f, 0.17f, p))
 
+        // النمو مش بيبدأ من صفر: من أول ثانية الرسمة باينة بنسبة FLOOR_MIN وبعدها بتكبر
+        // لحد شكلها الكامل في آخر الجلسة.
+        val g = growthWithFloor(p)
+
         val isLand = w > h
         val baseY = h * (if (isLand) 0.71f else 0.84f)
         val unit = sceneBase(w, h) * (if (isLand) 0.25f else 0.27f)
@@ -517,7 +541,7 @@ class SessionSceneView(context: Context) : View(context) {
         oval.set(cx - 4.5f * s, baseY - 1.8f * s, cx + 4.5f * s, baseY + 3.8f * s)
         canvas.drawOval(oval, fillPaint)
 
-        val trunkG = rangeProgress(p, 0.01f, 0.45f)
+        val trunkG = rangeProgress(g, 0.01f, 0.45f)
         val tTipX = cx + breeze * 0.35f
         val tTipY = baseY - unit * 0.78f
         val tCtrlX = cx - 8f * s + breeze * 0.15f
@@ -530,10 +554,10 @@ class SessionSceneView(context: Context) : View(context) {
 
         for (bi in botanicalBoughs.indices) {
             val b = botanicalBoughs[bi]
-            if (trunkG < b.t || p < b.s) continue
+            if (trunkG < b.t || g < b.s) continue
             val ox = quadX(cx, tCtrlX, tTipX, b.t)
             val oy = quadY(baseY, tCtrlY, tTipY, b.t)
-            val bg = rangeProgress(p, b.s, b.e)
+            val bg = rangeProgress(g, b.s, b.e)
             val sw = breeze * 0.55f
             val bcdx = b.cdx * unit
             val bcdy = b.cdy * unit
@@ -549,29 +573,29 @@ class SessionSceneView(context: Context) : View(context) {
             if (bg > 0.35f) {
                 val lx = quadX(ox, ox + bcdx + sw * 0.4f, ox + bedx + sw, 0.38f)
                 val ly = quadY(oy, oy + bcdy, oy + bedy, 0.38f)
-                drawBotanicalLeaf(canvas, lx, ly, if (bi % 2 == 0) -0.9f else 0.9f, 17f * s, rangeProgress(p, b.s + 0.12f, b.s + 0.32f), bi % 2 == 1, 0, s)
+                drawBotanicalLeaf(canvas, lx, ly, if (bi % 2 == 0) -0.9f else 0.9f, 17f * s, rangeProgress(g, b.s + 0.12f, b.s + 0.32f), bi % 2 == 1, 0, s)
             }
             if (bg > 0.75f) {
                 val lx = quadX(ox, ox + bcdx + sw * 0.4f, ox + bedx + sw, 0.78f)
                 val ly = quadY(oy, oy + bcdy, oy + bedy, 0.78f)
-                drawBotanicalLeaf(canvas, lx, ly, if (bi % 2 == 0) -0.4f else 0.4f, 20f * s, rangeProgress(p, b.s + 0.25f, b.s + 0.44f), bi % 2 == 0, 1, s)
+                drawBotanicalLeaf(canvas, lx, ly, if (bi % 2 == 0) -0.4f else 0.4f, 20f * s, rangeProgress(g, b.s + 0.25f, b.s + 0.44f), bi % 2 == 0, 1, s)
             }
 
-            if (b.bloomAt > 0f && drewBough && p >= b.bloomAt && bloomCount < bloomX.size) {
+            if (b.bloomAt > 0f && drewBough && g >= b.bloomAt && bloomCount < bloomX.size) {
                 bloomX[bloomCount] = bEndX
                 bloomY[bloomCount] = bEndY
                 bloomScale[bloomCount] = 0.62f
-                bloomG[bloomCount] = rangeProgress(p, b.bloomAt, 1.0f)
+                bloomG[bloomCount] = rangeProgress(g, b.bloomAt, 1.0f)
                 bloomPetals[bloomCount] = 5
                 bloomCount++
             }
 
             for (si in b.subs.indices) {
                 val sb = b.subs[si]
-                if (bg < sb.t || p < sb.s) continue
+                if (bg < sb.t || g < sb.s) continue
                 val sx = quadX(ox, ox + bcdx + sw * 0.4f, ox + bedx + sw, sb.t)
                 val sy = quadY(oy, oy + bcdy, oy + bedy, sb.t)
-                val sg = rangeProgress(p, sb.s, sb.e)
+                val sg = rangeProgress(g, sb.s, sb.e)
                 val scdx = sb.cdx * unit
                 val scdy = sb.cdy * unit
                 val sedx = sb.edx * unit
@@ -583,27 +607,27 @@ class SessionSceneView(context: Context) : View(context) {
                 val sEndX = curveEndX
                 val sEndY = curveEndY
                 if (sg > 0.45f && drewSub) {
-                    drawBotanicalLeaf(canvas, sEndX, sEndY, if ((si + bi) % 2 == 0) -0.65f else 0.65f, 15f * s, rangeProgress(p, sb.s + 0.14f, sb.s + 0.34f), si % 2 == 0, 0, s)
+                    drawBotanicalLeaf(canvas, sEndX, sEndY, if ((si + bi) % 2 == 0) -0.65f else 0.65f, 15f * s, rangeProgress(g, sb.s + 0.14f, sb.s + 0.34f), si % 2 == 0, 0, s)
                     val mx = quadX(sx, sx + scdx + sw * 0.6f, sx + sedx + sw * 1.1f, 0.55f)
                     val my = quadY(sy, sy + scdy, sy + sedy, 0.55f)
-                    drawBotanicalLeaf(canvas, mx, my, if ((si + bi) % 2 == 0) 0.8f else -0.8f, 13f * s, rangeProgress(p, sb.s + 0.10f, sb.s + 0.30f), si % 2 == 1, 1, s)
+                    drawBotanicalLeaf(canvas, mx, my, if ((si + bi) % 2 == 0) 0.8f else -0.8f, 13f * s, rangeProgress(g, sb.s + 0.10f, sb.s + 0.30f), si % 2 == 1, 1, s)
                 }
-                if (sb.bloomAt > 0f && drewSub && p >= sb.bloomAt && bloomCount < bloomX.size) {
+                if (sb.bloomAt > 0f && drewSub && g >= sb.bloomAt && bloomCount < bloomX.size) {
                     bloomX[bloomCount] = sEndX
                     bloomY[bloomCount] = sEndY
                     bloomScale[bloomCount] = 0.68f
-                    bloomG[bloomCount] = rangeProgress(p, sb.bloomAt, 1.0f)
+                    bloomG[bloomCount] = rangeProgress(g, sb.bloomAt, 1.0f)
                     bloomPetals[bloomCount] = 5
                     bloomCount++
                 }
             }
         }
 
-        if (trunkG >= 0.98f && p >= 0.68f && bloomCount < bloomX.size) {
+        if (trunkG >= 0.98f && g >= 0.68f && bloomCount < bloomX.size) {
             bloomX[bloomCount] = tTipX
             bloomY[bloomCount] = tTipY
             bloomScale[bloomCount] = 1.05f
-            bloomG[bloomCount] = rangeProgress(p, 0.68f, 1.0f)
+            bloomG[bloomCount] = rangeProgress(g, 0.68f, 1.0f)
             bloomPetals[bloomCount] = 7
             bloomCount++
         }
@@ -615,12 +639,24 @@ class SessionSceneView(context: Context) : View(context) {
 
     /* ==================== 2. TALL SILK WAVES ==================== */
 
+    /** ارتفاع الشريط السفلي اللي المشهد مبيرسمش تحته (أزرار التحكم والبيل). */
+    fun setBottomInset(px: Float) {
+        val v = if (px < 0f) 0f else px
+        if (v != bottomInsetPx) {
+            bottomInsetPx = v
+            invalidate()
+        }
+    }
+
     private fun renderSilk(canvas: Canvas, w: Float, h: Float) {
         drawBaseBg(canvas, w, h, 0.54f, 0.16f)
         ensureSilkShaders(w, h)
 
         val isLand = w > h
         val scale = sceneBase(w, h) / 386f
+        // الطول الموجي بيتقاس على نفس المرجع في الوضعين (أصغر بُعد)، مش على عرض
+        // الشاشة، عشان الموجة تبقى بنفس الطول في الرأسي والأفقي.
+        val waveRef = min(w, h)
         val steps = 80
         val piF = PI.toFloat()
 
@@ -635,9 +671,10 @@ class SessionSceneView(context: Context) : View(context) {
                 val u = s.toFloat() / steps
                 val x = u * w
                 val env = 0.25f + 0.75f * sin(u * piF)
+                val uWave = (x / waveRef).coerceAtLeast(0f)
                 val y = yCenter +
-                    sin(u * piF * b.freq + simTime * b.speed + b.phase) * amp * env +
-                    cos(u * piF * (b.freq * 1.65f) - simTime * b.speed * 0.7f + i) * (amp * 0.32f) * env
+                    sin(uWave * piF * b.freq + simTime * b.speed + b.phase) * amp * env +
+                    cos(uWave * piF * (b.freq * 1.65f) - simTime * b.speed * 0.7f + i) * (amp * 0.32f) * env
                 if (s == 0) {
                     path.moveTo(x, y)
                     fillPath.moveTo(x, y)
@@ -698,7 +735,9 @@ class SessionSceneView(context: Context) : View(context) {
         val cy = h * (if (isLand) 0.72f else 0.66f)
         val maxR = sceneBase(w, h) * (if (isLand) 0.26f else 0.42f)
         val rings = 12
-        val totalProgress = p * rings
+        // نفس فكرة النبات: جزء من الحلقات مرسوم من أول ثانية، والباقي بيكمل مع الوقت.
+        val totalProgress = growthWithFloor(p) * rings
+        val guideAlpha = lerp(52f, 20f, p).toInt().coerceIn(0, 255)
         val stepsPerRing = 96
         val twoPi = (PI * 2.0).toFloat()
 
@@ -714,7 +753,7 @@ class SessionSceneView(context: Context) : View(context) {
                 val py = contourY(cy, maxR, frac, a, isLand, p, s)
                 if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-            strokePaint.color = Color.argb(14, 198, 213, 176)
+            strokePaint.color = Color.argb(guideAlpha, 198, 213, 176)
             strokePaint.strokeWidth = 0.85f * s
             canvas.drawPath(path, strokePaint)
 

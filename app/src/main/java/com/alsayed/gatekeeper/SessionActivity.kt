@@ -829,6 +829,11 @@ class SessionActivity : Activity() {
         })
 
         root.addView(controls)
+
+        // المشهد مبيرسمش تحت شريط الأزرار والبِيل: الشريط بيبدأ من فوق البيل.
+        root.post {
+            scene.setBottomInset((root.height - pill.top).toFloat().coerceAtLeast(0f))
+        }
         chromeViews.add(track)
         chromeViews.add(pill)
         chromeViews.add(controls)
@@ -1533,6 +1538,10 @@ class SessionActivity : Activity() {
         root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         chromeViews.add(bottomRow)
 
+        root.post {
+            scene.setBottomInset((root.height - bottomRow.top).toFloat().coerceAtLeast(0f))
+        }
+
         return root
     }
 
@@ -1784,7 +1793,7 @@ class SessionActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.roundRect(
-                Color.parseColor("#B816180F"),
+                Color.parseColor("#16180F"),
                 Ui.dpf(this@SessionActivity, 22f),
                 Color.parseColor("#18F2F1E8"),
                 Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)

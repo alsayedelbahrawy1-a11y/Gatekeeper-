@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='31' versionName='4.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='32' versionName='4.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -141,11 +141,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.2.0
-          name: Awareness 4.2.0
+          tag_name: v4.3.0
+          name: Awareness 4.3.0
           body: |
-            نسخة 4.2: نهاية الاستراحة بترجّعك لتاب Focus، ومفيش شاشة إعداد قديمة تاني.
-            - **بعد الاستراحة:** بتفضل في حالة "Break finished" فيها `Start next session` و`Back to setup`، و`Back to setup` بيقفل شاشة الجلسة ويرجّعك لتاب Focus في التطبيق.
-            - **شاشة الإعداد القديمة اتشالت من المسار:** لو شاشة الجلسة اتفتحت ومفيش جلسة ولا استراحة ولا استراحة مستنية، بتقفل نفسها وترجّعك لتاب Focus بدل ما تعرض شاشة إعداد جوه الجلسة.
-            - **تصحيح النص:** "1 app blocked" و"1 app selected" بالمفرد بدل "1 apps".
+            نسخة 4.3: مشهد الجلسة بيبان من أول ثانية، وثلاث مشاكل تخطيط اتصلحت.
+            - **Botanical:** النمو بقى بيبدأ من أرضية 35% بدل الصفر، فالرسمة باينة من أول ثانية وبتكبر لحد شكلها الكامل في آخر الجلسة.
+            - **Contour:** نفس الأرضية للحلقات، ومعاها حد أدنى أوضح للحلقات الإرشادية، فمفيش شاشة سودا في أول دقيقة.
+            - **Silk Waves:** زي ما هي، بس الطول الموجي بقى واحد في الرأسي والأفقي (2160px / 720dp على شاشة 1080×2400).
+            - **صف الشرائح ثابت:** اسم الستايل وزرار الصوت والعين وX بقوا دايمًا تحت بلوك العنوان بفاصل 8dp، مش جنبه، فمكانهم ما بيتغيّرش مع طول الاسم.
+            - **الشريط السفلي:** البيل بقى بخلفية صلبة بدون شفافية، والمشهد مبيرسمش تحته خالص، فمفيش خط كونتور بيقطع البيل.
+            - **مفيش تجميد:** المشهد لسه بيتحرك وبيعرض تقدّم الجلسة، بس مبيختفيش في البداية.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -47,13 +47,7 @@ class GatekeeperService : AccessibilityService() {
             }
 
             // تنبيه آخر الجلسة بيتطلق من هنا، عشان يشتغل مهما كان اللي قدام الشاشة.
-            val sessionEnd = Prefs.getSessionEnd(this@GatekeeperService)
-            if (sessionEnd > 0L && now >= sessionEnd && Prefs.alertedSessionEnd(this@GatekeeperService) != sessionEnd) {
-                Prefs.markSessionEndAlerted(this@GatekeeperService, sessionEnd)
-                SessionEndAlert.fire(this@GatekeeperService)
-                val breakPlan = SessionEndNotifier.previewBreak(this@GatekeeperService)
-                SessionEndNotifier.post(this@GatekeeperService, breakPlan.first, breakPlan.second)
-            }
+            SessionEndDispatch.alertIfDue(this@GatekeeperService)
 
             if (hasActiveUnlock || Prefs.sessionAlertWatch(this@GatekeeperService)) {
                 handler.postDelayed(this, 1000L)

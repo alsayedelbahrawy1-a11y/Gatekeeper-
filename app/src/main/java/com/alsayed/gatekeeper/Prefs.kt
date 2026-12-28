@@ -41,6 +41,9 @@ object Prefs {
     /** آخر نهاية جلسة اتطلق لها تنبيه — عشان التنبيه ميلعبش مرتين لنفس الجلسة. */
     private const val KEY_ALERTED_SESSION_END = "alerted_session_end_at"
 
+    /** صوت الخلفية في الجلسة: off / rain / morning. */
+    private const val KEY_SESSION_SOUND = "session_sound"
+
     private const val KEY_ONBOARDED = "onboarding_done"
     private const val KEY_NAME = "user_name"
     private const val KEY_GOALS = "user_goals"
@@ -348,6 +351,15 @@ object Prefs {
         if (end <= 0L) return false
         if (System.currentTimeMillis() < end) return false
         return alertedSessionEnd(c) != end
+    }
+
+    // ---------- صوت الجلسة ----------
+
+    /** صوت الخلفية المختار للجلسة (off افتراضيًا). */
+    fun sessionSound(c: Context): String = sp(c).getString(KEY_SESSION_SOUND, "off") ?: "off"
+
+    fun setSessionSound(c: Context, sound: String) {
+        sp(c).edit().putString(KEY_SESSION_SOUND, sound).apply()
     }
 
     /** في جلسة شغالة أو مستنية تنبيه — الخدمة بتفضل صاحية عليها. */

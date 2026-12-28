@@ -74,6 +74,7 @@ class BlockActivity : Activity() {
             val active = Prefs.isSessionActive(this@BlockActivity)
             val paused = Prefs.isSessionPaused(this@BlockActivity)
             if (!active && !paused) {
+                SessionAlarm.cancel(this@BlockActivity)
                 Prefs.endSession(this@BlockActivity)
                 Prefs.settleSession(this@BlockActivity)
                 buildScreen()
@@ -81,16 +82,9 @@ class BlockActivity : Activity() {
             }
             val left = if (active) Prefs.sessionLeftMs(this@BlockActivity) else Prefs.pausedLeftMs(this@BlockActivity)
             if (active && left <= 0L) {
-                val endedAt = Prefs.getSessionEnd(this@BlockActivity)
-                val plan = Prefs.completeSession(this@BlockActivity)
-                if (plan != null) {
-                    val alreadyAlerted = endedAt > 0L && Prefs.alertedSessionEnd(this@BlockActivity) == endedAt
-                    Prefs.markSessionEndAlerted(this@BlockActivity, endedAt)
-                    if (!alreadyAlerted) {
-                        SessionEndAlert.fire(this@BlockActivity)
-                        SessionEndNotifier.post(this@BlockActivity, plan.minutes, plan.isLong)
-                    }
-                }
+                SessionEndDispatch.alertIfDue(this@BlockActivity)
+                SessionAlarm.cancel(this@BlockActivity)
+                Prefs.completeSession(this@BlockActivity)
                 buildScreen()
                 return
             }

@@ -1,6 +1,7 @@
 package com.alsayed.gatekeeper
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
@@ -22,22 +23,17 @@ class BreakView(
     private var lastFormatted: String = ""
     private var finished: Boolean = false
 
+    /** في الوضع الأفقي الشاشة قصيرة، فالحلقة بتصغر والكارت والكلام بيقفوا جنب بعض. */
+    private val isLandscape: Boolean =
+        activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     init {
         isClickable = true
         isFocusable = true
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         background = AmbientBackgroundDrawable()
 
-        val rootColumn = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(
-                Ui.dp(activity, 24),
-                Ui.dp(activity, 24),
-                Ui.dp(activity, 24),
-                Ui.dp(activity, 28)
-            )
-        }
+        val ringSize = Ui.dp(activity, if (isLandscape) 150 else 220)
 
         val headerTitle = Ui.capsLabel(
             activity,
@@ -57,23 +53,6 @@ class BreakView(
             setPadding(0, Ui.dp(activity, 6), 0, 0)
         }
 
-        rootColumn.addView(headerTitle)
-        rootColumn.addView(lengthSubtitle)
-        rootColumn.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
-
-        val card = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = Ui.cardBg(activity, Ui.SURFACE, 24, Ui.LINE)
-            setPadding(
-                Ui.dp(activity, 24),
-                Ui.dp(activity, 28),
-                Ui.dp(activity, 24),
-                Ui.dp(activity, 22)
-            )
-        }
-
-        val ringSize = Ui.dp(activity, 220)
         val ringHolder = FrameLayout(activity)
 
         ringView = RingMeterView(activity)
@@ -86,7 +65,7 @@ class BreakView(
         countdownView = TextView(activity).apply {
             text = initialClock
             typeface = Typeface.create("serif", Typeface.NORMAL)
-            textSize = 52f
+            textSize = if (isLandscape) 40f else 52f
             setTextColor(Ui.CREAM)
             gravity = Gravity.CENTER
             includeFontPadding = false
@@ -114,15 +93,6 @@ class BreakView(
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         )
 
-        card.addView(
-            ringHolder,
-            LinearLayout.LayoutParams(ringSize, ringSize).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-        )
-
-        card.addView(Ui.divider(activity, 20))
-
         val restMessage = TextView(activity).apply {
             text = if (isLongBreak) {
                 "Step away for a bit. Stretch, breathe, and reset."
@@ -135,6 +105,124 @@ class BreakView(
             gravity = Gravity.CENTER
             setLineSpacing(Ui.dpf(activity, 3f), 1.15f)
         }
+
+        val skipButton = Ui.sageButton(activity, "Skip break", null) {
+            onSkip()
+        }
+
+        if (isLandscape) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(
+                    Ui.dp(activity, 24),
+                    Ui.dp(activity, 12),
+                    Ui.dp(activity, 24),
+                    Ui.dp(activity, 12)
+                )
+            }
+
+            val card = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = Ui.cardBg(activity, Ui.SURFACE, 24, Ui.LINE)
+                setPadding(
+                    Ui.dp(activity, 14),
+                    Ui.dp(activity, 14),
+                    Ui.dp(activity, 14),
+                    Ui.dp(activity, 14)
+                )
+            }
+            card.addView(
+                ringHolder,
+                LinearLayout.LayoutParams(ringSize, ringSize).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+            row.addView(
+                card,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+
+            val column = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(Ui.dp(activity, 22), 0, 0, 0)
+            }
+            column.addView(headerTitle)
+            column.addView(lengthSubtitle)
+            column.addView(
+                restMessage,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = Ui.dp(activity, 10)
+                }
+            )
+            column.addView(
+                skipButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    Ui.dp(activity, 50)
+                ).apply {
+                    topMargin = Ui.dp(activity, 14)
+                }
+            )
+            row.addView(
+                column,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+
+            addView(
+                row,
+                LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER_VERTICAL
+                )
+            )
+            Ui.applyStatusBarInset(this)
+        } else {
+
+        val rootColumn = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(
+                Ui.dp(activity, 24),
+                Ui.dp(activity, 24),
+                Ui.dp(activity, 24),
+                Ui.dp(activity, 28)
+            )
+        }
+
+        rootColumn.addView(headerTitle)
+        rootColumn.addView(lengthSubtitle)
+        rootColumn.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = Ui.cardBg(activity, Ui.SURFACE, 24, Ui.LINE)
+            setPadding(
+                Ui.dp(activity, 24),
+                Ui.dp(activity, 28),
+                Ui.dp(activity, 24),
+                Ui.dp(activity, 22)
+            )
+        }
+
+        card.addView(
+            ringHolder,
+            LinearLayout.LayoutParams(ringSize, ringSize).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        )
+
+        card.addView(Ui.divider(activity, 20))
         card.addView(restMessage)
 
         rootColumn.addView(
@@ -147,9 +235,6 @@ class BreakView(
 
         rootColumn.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
 
-        val skipButton = Ui.sageButton(activity, "Skip break", null) {
-            onSkip()
-        }
         rootColumn.addView(
             skipButton,
             LinearLayout.LayoutParams(
@@ -160,6 +245,7 @@ class BreakView(
 
         addView(rootColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         Ui.applyStatusBarInset(this)
+        }
     }
 
     fun setLeft(leftMs: Long) {

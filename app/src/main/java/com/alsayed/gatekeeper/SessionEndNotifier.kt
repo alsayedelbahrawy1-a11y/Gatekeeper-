@@ -6,43 +6,44 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.Build
 
 /**
  * إشعار نهاية جلسة التركيز: بيظهر في شريط الإشعارات، والضغط عليه بيفتح شاشة الجلسة
- * (والاستراحة لو كانت لسه شغالة). القناة بتتعمل مرة واحدة، والاسم والوصف بالعربي.
+ * (والاستراحة لو كانت لسه شغالة).
+ *
+ * القناة ساكتة عن قصد: الرجّة والصوت بيتطلعوا من SessionEndAlert على ستريم المنبّه،
+ * فالإشعار بيدي شريط بس ومبيكررش نفس الصوت ولا نفس الرجّة. أهميته عالية عشان يطلع
+ * في وش المستخدم (heads-up) من غير ما يزوّد صوت.
  */
 object SessionEndNotifier {
 
-    const val CHANNEL_ID = "session_end"
+    /** قناة جديدة عشان اللي اتخلقت في 2.5 كانت بصوت ورجّة، وإعدادات القناة مبتتغيّرش بعد الإنشاء. */
+    const val CHANNEL_ID = "session_end_v2"
+    private const val LEGACY_CHANNEL_ID = "session_end"
     private const val NOTIFICATION_ID = 4210
-
-    private val soundAttributes: AudioAttributes by lazy {
-        AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-    }
 
     /** بتتعمل مرة واحدة بس، ولو موجودة بتتساب زي ما هي. */
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         try {
-            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) {
+                manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+                return
+            }
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "نهاية جلسة التركيز",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "تنبيه لما وقت الجلسة يخلص ويبدأ وقت الاستراحة"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 220L, 140L, 220L, 140L, 420L)
-                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), soundAttributes)
+                setSound(null, null)
+                enableVibration(false)
             }
             manager.createNotificationChannel(channel)
+            // القناة القديمة كانت بصوت ورجّة، فبنشيلها عشان ميلعبش التنبيه مرتين.
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
         } catch (_: Throwable) {
         }
     }

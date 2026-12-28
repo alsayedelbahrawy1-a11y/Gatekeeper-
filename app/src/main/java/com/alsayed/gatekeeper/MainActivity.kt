@@ -1279,7 +1279,7 @@ class MainActivity : Activity() {
                     }
                     p
                 } else focusDurationMin
-                Prefs.startSession(this, mins)
+                SessionAlarm.schedule(this, Prefs.startSession(this, mins))
             }
             startActivity(Intent(this, SessionActivity::class.java))
         })

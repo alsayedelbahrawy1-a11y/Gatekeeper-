@@ -39,13 +39,16 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='16' versionName='2.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='17' versionName='2.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
           echo "ok: VIBRATE permission is in the manifest"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.POST_NOTIFICATIONS'" || { echo "FAIL: POST_NOTIFICATIONS permission missing"; exit 1; }
           echo "ok: POST_NOTIFICATIONS permission is in the manifest"
+          echo "$BADGING" | grep -q "uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM'" || { echo "FAIL: SCHEDULE_EXACT_ALARM missing"; exit 1; }
+          echo "$BADGING" | grep -q "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'" || { echo "FAIL: RECEIVE_BOOT_COMPLETED missing"; exit 1; }
+          echo "ok: alarm and boot permissions are in the manifest"
           echo "--- icon resources"
           RES=$("$AAPT2" dump resources "$APK")
           echo "$RES" | grep -q "mipmap/ic_launcher" || { echo "FAIL: no mipmap/ic_launcher"; exit 1; }
@@ -53,17 +56,23 @@ jobs:
           echo "$RES" | grep -q "drawable/ic_launcher_background" || { echo "FAIL: no ic_launcher_background"; exit 1; }
           echo "$RES" | grep -q "drawable/ic_launcher_foreground" || { echo "FAIL: no ic_launcher_foreground"; exit 1; }
           echo "$RES" | grep -E "mipmap/ic_launcher|ic_launcher_background|ic_launcher_foreground" | sed 's/^ *//' | head -8
+          echo "--- ambient audio"
+          echo "$RES" | grep -q "raw/rain_loop" || { echo "FAIL: raw/rain_loop missing"; exit 1; }
+          echo "$RES" | grep -q "raw/morning_loop" || { echo "FAIL: raw/morning_loop missing"; exit 1; }
+          unzip -l "$APK" | grep -q "res/raw/rain_loop.ogg" || { echo "FAIL: rain_loop.ogg not packaged"; exit 1; }
+          unzip -l "$APK" | grep -q "res/raw/morning_loop.ogg" || { echo "FAIL: morning_loop.ogg not packaged"; exit 1; }
+          echo "ok: both ambient loops are in the APK"
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -89,15 +98,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.5.0
-          name: Awareness 2.5.0
+          tag_name: v2.6.0
+          name: Awareness 2.6.0
           body: |
-            نسخة 2.5 — تنبيه آخر الجلسة بقى يشتغل مهما كان اللي قدام الشاشة، وبإشعار في الشريط:
-            - **إشعار حقيقي:** لما الجلسة تخلص بيظهر إشعار في شريط الإشعارات — عنوانه «Focus session finished» وتحتيه طول الاستراحة («Break · 5 min» أو «Long break · 15 min»)، والضغط عليه بيفتح شاشة الجلسة على الاستراحة. بيختفي لوحده بعد ما تدوس عليه.
-            - **إذن الإشعارات:** بيتطلب مرة واحدة وقت ما تدوس Start Session على أندرويد ١٣ وطالع، ومش بيمنع بدء الجلسة لو رفضته.
-            - **التنبيه مش مربوط بشاشة الجلسة:** الرجّة والصوت بيتطلقوا من خدمة المراقبة كمان، فلو تطبيق تاني قدامك أو الشاشة مفتوحة على حاجة غير التطبيق، التنبيه بييجي في معاده.
-            - **الرجّة بقت تشتغل:** على أندرويد ١٢ وطالع الرجّة بقت بتتاخد من VibratorManager صح، والصوت بيتشغّل على ستريم المنبّه عشان يسمع والموبايل على صامت أو فايبريت.
-            - **مرة واحدة بس لكل جلسة:** التنبيه والإشعار بيتسجلوا لنهاية كل جلسة، فمش بيتكرروا لو الشاشة والخدمة شافوا نفس النهاية.
-            - **اللي لسه ناقص:** لو الموبايل نايم خالص، الخدمة مش بتصحّى لوحدها، فالتنبيه ممكن يوصل لما الموبايل يصحى. ولو المنبهات متقفلة من Do Not Disturb، مفيش حاجة تتخطاها من غير إذن DND ومش بنطلبه.
-            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD ٥ دقايق لكل تطبيق، نافذة الفتح، تحدي الشيل، الاستراحات وقواعدها، الخلفيات المتحركة والستايل، الشاشة اللي بتفضل صاحية، وسطر الترحيب. الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.4.
+            نسخة 2.6 — جلسة أفقية، منبّه حقيقي للجلسة، وصوت خلفية:
+            - **الوضع الأفقي:** شاشة الجلسة بقت بتلف مع الموبايل. العدّاد والعنوان وشريط التقدّم فوق على الشمال، والتطبيقات المقفولة وأزرار التوقف والإنهاء على اليمين، وشاشة الإعداد بقت عمودين، وشاشة الاستراحة بقت صف واحد بحلقة أصغر عشان تطلع في الشاشة القصيرة. تدوير في نص جلسة أو في نص استراحة بيكمّل من نفس الحالة.
+            - **منبّه حقيقي:** المنبّه بقى من AlarmManager بيصحّي الموبايل في وقت نهاية الجلسة حتى لو نايم، مع إشعار في الشريط. وبيتعاد تسليحه بعد ريستارت الجهاز.
+            - **إذن المنبّهات الدقيقة:** على أندرويد ١٢ وطالع، لو الإذن مقفول بيظهر سطر هادي في شاشة الإعداد بيقول إن التنبيه ممكن ميصحيش موبايل نايم، والضغط عليه بيفتح الإعداد. من غير إذن، المنبّه لسه بيصحّي الجهاز بس ممكن يتأخر.
+            - **صوت خلفية:** شريحة صوت جنب شريحة الستايل، بتلف Off ← Rain ← Morning، والاختيار بيتحفظ. الصوت بيلف على ستريم الموسيقى بصوت هادي، بيقف مع الإيقاف المؤقت، وبيرجع مع الكمل، وبيقف تمامًا مع نهاية الجلسة أو شاشة الاستراحة.
+            - **إشعار ساكت:** قناة الإشعارات بقت من غير صوت ولا رجّة، عشان الرجّة والصوت يطلعوا مرة واحدة بس من التطبيق نفسه.
+            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD، نافذة الفتح، تحدي الشيل، قواعد الاستراحة، الخلفيات المتحركة التلاتة، سطر الترحيب، والباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.5.
           files: app/build/outputs/apk/debug/app-debug.apk

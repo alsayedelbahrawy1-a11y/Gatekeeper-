@@ -2,13 +2,17 @@ package com.alsayed.gatekeeper
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -34,6 +38,7 @@ class SessionActivity : Activity() {
     private var breakOverlay: BreakView? = null
     private var sceneView: SessionSceneView? = null
     private var topSpacerLp: LinearLayout.LayoutParams? = null
+    private var exactAlarmNoticeShown = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -58,6 +63,11 @@ class SessionActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            val savedMinutes = savedInstanceState.getInt(STATE_MINUTES, chosenMinutes)
+            if (savedMinutes in 1..600) chosenMinutes = savedMinutes
+            showCustomInput = savedInstanceState.getBoolean(STATE_CUSTOM, showCustomInput)
+        }
         Ui.applyDarkWindow(this, Color.parseColor("#131C16"))
         val endedAt = Prefs.getSessionEnd(this)
         when {
@@ -66,6 +76,12 @@ class SessionActivity : Activity() {
             Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) -> renderActive()
             else -> renderSetup()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_MINUTES, chosenMinutes)
+        outState.putBoolean(STATE_CUSTOM, showCustomInput)
     }
 
     override fun onResume() {
@@ -80,7 +96,12 @@ class SessionActivity : Activity() {
             else -> {
                 sceneView?.startAnimating()
                 sceneView?.setPaused(Prefs.isSessionPaused(this))
-                if (Prefs.isSessionActive(this)) handler.post(tick)
+                if (Prefs.isSessionActive(this)) {
+                    SessionSound.start(this, Prefs.sessionSound(this))
+                    handler.post(tick)
+                } else if (!Prefs.isSessionPaused(this) && exactAlarmNoticeShown != !SessionAlarm.canScheduleExact(this)) {
+                    renderSetup()
+                }
             }
         }
     }
@@ -88,6 +109,7 @@ class SessionActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        SessionSound.stop()
         sceneView?.stopAnimating()
         super.onPause()
     }
@@ -98,6 +120,11 @@ class SessionActivity : Activity() {
         keepScreenOn(false)
         breakOverlay = null
         val scene = SessionSceneView(this)
+        val root = if (isLandscape()) buildSetupLandscape(scene) else buildSetupPortrait(scene)
+        presentScene(root, scene)
+    }
+
+    private fun buildSetupPortrait(scene: SessionSceneView): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -114,6 +141,9 @@ class SessionActivity : Activity() {
                 setTextColor(Ui.TEXT)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
+            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 10)
             })
             addView(
@@ -221,26 +251,21 @@ class SessionActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = Ui.dp(this@SessionActivity, 14)
         })
+        buildExactAlarmNotice()?.let { notice ->
+            root.addView(notice, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+        }
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         root.addView(buildAppsPill(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             bottomMargin = Ui.dp(this@SessionActivity, 18)
         })
         root.addView(Ui.creamButton(this, "Start Session", IconKind.PLAY) {
-            val minutes = if (showCustomInput) {
-                val parsed = customInput.text.toString().trim().toIntOrNull()
-                if (parsed == null || parsed !in 1..600) {
-                    Toast.makeText(this, "Enter a number from 1 to 600", Toast.LENGTH_SHORT).show()
-                    return@creamButton
-                }
-                parsed
-            } else chosenMinutes
-            askNotificationPermissionIfNeeded()
-            Prefs.startSession(this, minutes)
-            renderActive()
+            startSessionFrom(customInput)
         })
 
-        presentScene(root, scene)
+        return root
     }
 
     private fun renderActive() {
@@ -248,6 +273,20 @@ class SessionActivity : Activity() {
         keepScreenOn(true)
         breakOverlay = null
         val scene = SessionSceneView(this)
+        val root = if (isLandscape()) buildActiveLandscape(scene) else buildActivePortrait(scene)
+        presentScene(root, scene)
+        if (Prefs.isSessionActive(this)) SessionSound.start(this, Prefs.sessionSound(this))
+
+        val active = Prefs.isSessionActive(this)
+        val initialLeft = if (active) Prefs.sessionLeftMs(this) else Prefs.pausedLeftMs(this)
+        updateActiveDisplay(initialLeft, active)
+        if (active) {
+            handler.removeCallbacks(tick)
+            handler.post(tick)
+        }
+    }
+
+    private fun buildActivePortrait(scene: SessionSceneView): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -274,6 +313,9 @@ class SessionActivity : Activity() {
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
+            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 10)
             })
             addView(
@@ -307,13 +349,7 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
         }
 
-        val track = FrameLayout(this).apply {
-            background = Ui.roundRect(Color.parseColor("#44F2F1E8"), Ui.dpf(this@SessionActivity, 2f))
-        }
-        barFill = View(this).apply {
-            background = Ui.roundRect(Ui.CREAM, Ui.dpf(this@SessionActivity, 2f))
-        }
-        track.addView(barFill, FrameLayout.LayoutParams(0, Ui.dp(this, 3)))
+        val track = buildTrack()
 
         root.addView(countdownTv)
         root.addView(subtitleTv)
@@ -326,6 +362,13 @@ class SessionActivity : Activity() {
             bottomMargin = Ui.dp(this@SessionActivity, 18)
         })
 
+        root.addView(buildSessionControls())
+
+        return root
+    }
+
+    /** زرار التوقف وزرار الإنهاء البدري، نفس الشكل في الوضعين. */
+    private fun buildSessionControls(): View {
         val pauseIcon = VectorIconView(
             this,
             if (Prefs.isSessionPaused(this)) IconKind.PLAY else IconKind.PAUSE,
@@ -346,11 +389,15 @@ class SessionActivity : Activity() {
                 IconAnim.tapBounce(this)
                 if (Prefs.isSessionPaused(this@SessionActivity)) {
                     Prefs.resumeSession(this@SessionActivity)
+                    SessionAlarm.schedule(this@SessionActivity, Prefs.getSessionEnd(this@SessionActivity))
+                    SessionSound.start(this@SessionActivity, Prefs.sessionSound(this@SessionActivity))
                     pauseIcon.setState(IconKind.PAUSE, Ui.TEXT, true)
                     handler.removeCallbacks(tick)
                     handler.post(tick)
                 } else {
                     Prefs.pauseSession(this@SessionActivity)
+                    SessionAlarm.cancel(this@SessionActivity)
+                    SessionSound.pause()
                     pauseIcon.setState(IconKind.PLAY, Ui.TEXT, true)
                     handler.removeCallbacks(tick)
                     updateActiveDisplay(Prefs.pausedLeftMs(this@SessionActivity), false)
@@ -381,6 +428,8 @@ class SessionActivity : Activity() {
                 }
                 val elapsed = (total - (left / 60_000L).toInt()).coerceAtLeast(0)
                 Prefs.setPendingMinutes(this@SessionActivity, elapsed)
+                SessionAlarm.cancel(this@SessionActivity)
+                SessionSound.stop()
                 Prefs.endSession(this@SessionActivity)
                 Prefs.settleSession(this@SessionActivity)
                 val back = Intent(this@SessionActivity, MainActivity::class.java).apply {
@@ -391,23 +440,13 @@ class SessionActivity : Activity() {
             }
         }
 
-        root.addView(LinearLayout(this).apply {
+        return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(pauseBtn, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 12)
             })
             addView(endEarlyBtn, LinearLayout.LayoutParams(0, Ui.dp(this@SessionActivity, 52), 1f))
-        })
-
-        presentScene(root, scene)
-
-        val active = Prefs.isSessionActive(this)
-        val initialLeft = if (active) Prefs.sessionLeftMs(this) else Prefs.pausedLeftMs(this)
-        updateActiveDisplay(initialLeft, active)
-        if (active) {
-            handler.removeCallbacks(tick)
-            handler.post(tick)
         }
     }
 
@@ -466,6 +505,345 @@ class SessionActivity : Activity() {
         }
     }
 
+    // ---------- الوضع الأفقي ----------
+
+    private fun isLandscape(): Boolean =
+        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /** شريط التقدّم، مشترك بين الوضعين. */
+    private fun buildTrack(): FrameLayout {
+        val track = FrameLayout(this).apply {
+            background = Ui.roundRect(Color.parseColor("#44F2F1E8"), Ui.dpf(this@SessionActivity, 2f))
+        }
+        barFill = View(this).apply {
+            background = Ui.roundRect(Ui.CREAM, Ui.dpf(this@SessionActivity, 2f))
+        }
+        track.addView(barFill, FrameLayout.LayoutParams(0, Ui.dp(this, 3)))
+        return track
+    }
+
+    /**
+     * سطر هادي وقت الإعداد لما إذن المنبّهات الدقيقة يكون مقفول: تنبيه نهاية الجلسة
+     * ممكن ميصحيش موبايل نايم. الضغط عليه بيفتح الإعداد، ومفيش أي طلب متكرر.
+     */
+    private fun buildExactAlarmNotice(): View? {
+        if (SessionAlarm.canScheduleExact(this)) {
+            exactAlarmNoticeShown = false
+            return null
+        }
+        exactAlarmNoticeShown = true
+        return TextView(this).apply {
+            text = "Alerts may not wake a sleeping phone \u00B7 Allow"
+            typeface = Ui.SANS
+            textSize = 12f
+            setTextColor(Color.parseColor("#D9B678"))
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@SessionActivity, 10), 0, 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))
+                    )
+                } catch (_: Throwable) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_SETTINGS))
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+    }
+
+    /** بيبدأ الجلسة من الطول اللي في الشاشة، في الوضعين. */
+    private fun startSessionFrom(input: EditText) {
+        val minutes = if (showCustomInput) {
+            val parsed = input.text.toString().trim().toIntOrNull()
+            if (parsed == null || parsed !in 1..600) {
+                Toast.makeText(this, "Enter a number from 1 to 600", Toast.LENGTH_SHORT).show()
+                return
+            }
+            parsed
+        } else chosenMinutes
+        askNotificationPermissionIfNeeded()
+        SessionAlarm.schedule(this, Prefs.startSession(this, minutes))
+        renderActive()
+    }
+
+    /** شاشة إعداد الجلسة في الوضع الأفقي: الطول والشيبس على الشمال، والبدء على اليمين. */
+    private fun buildSetupLandscape(scene: SessionSceneView): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 16))
+        }
+
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        left.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@SessionActivity).apply {
+                text = "Focus Session"
+                typeface = Ui.SERIF
+                textSize = 24f
+                setTextColor(Ui.TEXT)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
+            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 10)
+            })
+            addView(
+                Ui.circleIconButton(
+                    this@SessionActivity,
+                    IconKind.CLOSE,
+                    sizeDp = 36,
+                    iconDp = 16,
+                    bgColor = Color.parseColor("#3316180F"),
+                    borderColor = Color.parseColor("#26F2F1E8"),
+                    tintColor = Ui.TEXT
+                ) { finish() }
+            )
+        })
+
+        val heroTv = TextView(this).apply {
+            text = Ui.formatDuration(chosenMinutes)
+            typeface = Ui.SERIF
+            textSize = 52f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@SessionActivity, 6), 0, 0)
+        }
+        left.addView(heroTv)
+        left.addView(TextView(this).apply {
+            text = "Protected apps stay locked until time ends"
+            typeface = Ui.SANS
+            textSize = 12f
+            setTextColor(Color.parseColor("#CBD3C4"))
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@SessionActivity, 2), 0, Ui.dp(this@SessionActivity, 10))
+        })
+
+        val chipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        val customInput = EditText(this).apply {
+            hint = "1 to 600 min"
+            setHintTextColor(Color.parseColor("#9BA194"))
+            setTextColor(Ui.TEXT)
+            typeface = Ui.SANS_MEDIUM
+            textSize = 14f
+            gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            visibility = if (showCustomInput) View.VISIBLE else View.GONE
+            background = Ui.roundRect(
+                Color.parseColor("#33141713"),
+                Ui.dpf(this@SessionActivity, 18f),
+                Color.parseColor("#55C6D5B0"),
+                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+            )
+            setPadding(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 10))
+        }
+
+        val presets = listOf(25, 50, 90, -1)
+        val chipButtons = mutableListOf<Pair<Int, TextView>>()
+        fun refreshChips() {
+            chipButtons.forEach { (v, tv) ->
+                val active = if (v == -1) showCustomInput else (!showCustomInput && chosenMinutes == v)
+                tv.background = Ui.roundRect(
+                    if (active) Ui.CREAM else Color.parseColor("#33141713"),
+                    Ui.dpf(this, 22f),
+                    if (active) Ui.CREAM else Color.parseColor("#44F2F1E8"),
+                    Ui.dp(this, 1).coerceAtLeast(1)
+                )
+                tv.setTextColor(if (active) Ui.INK else Ui.TEXT)
+            }
+            customInput.visibility = if (showCustomInput) View.VISIBLE else View.GONE
+        }
+
+        for (m in presets) {
+            val tv = TextView(this).apply {
+                text = if (m == -1) "Custom" else Ui.formatDuration(m)
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13.5f
+                gravity = Gravity.CENTER
+                setPadding(Ui.dp(this@SessionActivity, 15), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 15), Ui.dp(this@SessionActivity, 8))
+                isClickable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    if (m == -1) {
+                        showCustomInput = true
+                    } else {
+                        showCustomInput = false
+                        chosenMinutes = m
+                        heroTv.text = Ui.formatDuration(m)
+                    }
+                    refreshChips()
+                }
+            }
+            chipButtons.add(m to tv)
+            chipsRow.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = Ui.dp(this@SessionActivity, 4)
+                marginEnd = Ui.dp(this@SessionActivity, 4)
+            })
+        }
+        refreshChips()
+
+        left.addView(chipsRow)
+        left.addView(customInput, LinearLayout.LayoutParams(Ui.dp(this, 170), Ui.dp(this, 42)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = Ui.dp(this@SessionActivity, 8)
+        })
+        buildExactAlarmNotice()?.let { notice -> left.addView(notice) }
+        left.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        }
+        right.addView(buildAppsPill(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@SessionActivity, 12)
+        })
+        right.addView(Ui.creamButton(this, "Start Session", IconKind.PLAY) {
+            startSessionFrom(customInput)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)))
+
+        root.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(right, LinearLayout.LayoutParams(Ui.dp(this, 230), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+            marginStart = Ui.dp(this@SessionActivity, 20)
+        })
+        return root
+    }
+
+    /** شاشة الجلسة في الوضع الأفقي: العدّاد فوق على الشمال، والتحكم على اليمين. */
+    private fun buildActiveLandscape(scene: SessionSceneView): View {
+        val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 14))
+        }
+
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        left.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@SessionActivity).apply {
+                    text = "Session"
+                    typeface = Ui.SERIF
+                    textSize = 24f
+                    setTextColor(Ui.TEXT)
+                })
+                addView(TextView(this@SessionActivity).apply {
+                    text = "Regular \u00B7 ${Ui.formatDuration(totalMin)}"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 11.5f
+                    setTextColor(Color.parseColor("#C2CABA"))
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
+            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 10)
+            })
+            addView(
+                Ui.circleIconButton(
+                    this@SessionActivity,
+                    IconKind.CLOSE,
+                    sizeDp = 36,
+                    iconDp = 16,
+                    bgColor = Color.parseColor("#3816180F"),
+                    borderColor = Color.parseColor("#26F2F1E8"),
+                    tintColor = Ui.TEXT
+                ) { finish() }
+            )
+        })
+
+        countdownTv = TextView(this).apply {
+            typeface = Ui.SERIF
+            textSize = 54f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.CENTER
+        }
+        subtitleTv = TextView(this).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12f
+            setTextColor(Color.parseColor("#D1D8CA"))
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 8))
+        }
+
+        topSpacerLp = null
+        left.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.15f))
+        left.addView(countdownTv)
+        left.addView(subtitleTv)
+        left.addView(buildTrack(), LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        left.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        }
+        right.addView(buildAppsPill(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@SessionActivity, 10)
+        })
+        right.addView(buildSessionControls(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        root.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(right, LinearLayout.LayoutParams(Ui.dp(this, 230), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+            marginStart = Ui.dp(this@SessionActivity, 20)
+        })
+        return root
+    }
+
+    /** شريحة صوت الخلفية: Off ← Rain ← Morning، بنفس شكل شريحة الستايل. */
+    private fun buildSoundChip(): TextView {
+        return TextView(this).apply {
+            text = SessionSound.label(Prefs.sessionSound(this@SessionActivity))
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            letterSpacing = 0.04f
+            setTextColor(Color.parseColor("#D6DCCD"))
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(
+                Color.parseColor("#C416180F"),
+                Ui.dpf(this@SessionActivity, 18f),
+                Color.parseColor("#26F2F1E8"),
+                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+            )
+            setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                val next = SessionSound.next(Prefs.sessionSound(this@SessionActivity))
+                Prefs.setSessionSound(this@SessionActivity, next)
+                text = SessionSound.label(next)
+                if (Prefs.isSessionActive(this@SessionActivity)) {
+                    SessionSound.start(this@SessionActivity, next)
+                } else {
+                    SessionSound.stop()
+                }
+            }
+        }
+    }
+
     // ---------- الاستراحة اللي بعد الجلسة ----------
 
     private val breakTick = object : Runnable {
@@ -484,18 +862,21 @@ class SessionActivity : Activity() {
     /** الجلسة خلصت لآخرها: تنبيه، تسجيل الجلسة، وبعدها شاشة الاستراحة. */
     private fun completeSessionAndBreak(alert: Boolean) {
         handler.removeCallbacks(tick)
+        SessionSound.stop()
         val endedAt = Prefs.getSessionEnd(this)
+        val fired = if (alert) {
+            SessionEndDispatch.alertIfDue(this)
+        } else {
+            if (endedAt > 0L) Prefs.markSessionEndAlerted(this, endedAt)
+            false
+        }
+        SessionAlarm.cancel(this)
         val plan = Prefs.completeSession(this)
         if (plan == null) {
             renderSetup()
             return
         }
-        // الخدمة كمان بتراقب آخر الجلسة، فبنسجّل التنبيه قبل ما نطلقه هنا عشان ميلعبش مرتين.
-        val alreadyAlerted = endedAt > 0L && Prefs.alertedSessionEnd(this) == endedAt
-        Prefs.markSessionEndAlerted(this, endedAt)
-        if (alert && !alreadyAlerted) {
-            SessionEndAlert.fire(this)
-            SessionEndNotifier.post(this, plan.minutes, plan.isLong)
+        if (fired) {
             val label = if (plan.isLong) "Long break" else "Break"
             Toast.makeText(this, "Session complete \u00B7 $label ${plan.minutes} min", Toast.LENGTH_LONG).show()
         }
@@ -508,6 +889,7 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(breakTick)
         keepScreenOn(false)
         // الخلفية المتحركة مش بتفضل شغالة ورا شاشة الاستراحة.
+        SessionSound.stop()
         sceneView?.stopAnimating()
         sceneView = null
         val host = FrameLayout(this)
@@ -533,6 +915,7 @@ class SessionActivity : Activity() {
     /** تخطي الاستراحة أو خلوصها: الشاشة بتتشال والجلسة بترجع لإعداد جلسة جديدة. */
     private fun finishBreak() {
         handler.removeCallbacks(breakTick)
+        SessionAlarm.cancel(this)
         Prefs.endBreak(this)
         breakOverlay?.let { view -> (view.parent as? ViewGroup)?.removeView(view) }
         breakOverlay = null
@@ -578,6 +961,8 @@ class SessionActivity : Activity() {
 
     companion object {
         private const val REQ_NOTIFICATIONS = 4201
+        private const val STATE_MINUTES = "session_chosen_minutes"
+        private const val STATE_CUSTOM = "session_custom_open"
     }
 
     private fun buildAppsPill(): LinearLayout {

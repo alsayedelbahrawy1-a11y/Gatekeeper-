@@ -233,13 +233,13 @@ class MainActivity : Activity() {
         val built = mutableListOf<LinearLayout>()
         defs.forEachIndexed { idx, (label, kind) ->
             val iconView = VectorIconView(this, kind, Ui.DIM, filled = false, strokeDp = 1.75f)
-            val labelTv = TextView(this).apply {
+            val labelTv = Ui.singleLineEllipsize(TextView(this).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 10.5f
                 gravity = Gravity.CENTER
                 setPadding(0, Ui.dp(this@MainActivity, 3), 0, 0)
-            }
+            })
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -360,19 +360,19 @@ class MainActivity : Activity() {
         val name = Prefs.getName(this).ifBlank { "friend" }
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.noBreak(TextView(this@MainActivity).apply {
                 text = Ui.formatEnglishDate()
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12f
                 setTextColor(Ui.MUTED)
-            })
-            addView(TextView(this@MainActivity).apply {
+            }))
+            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                 text = Ui.timeGreeting(name)
                 typeface = Ui.SERIF
                 textSize = 27f
                 setTextColor(Ui.TEXT)
                 setPadding(0, Ui.dp(this@MainActivity, 1), 0, 0)
-            })
+            }))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         header.addView(FrameLayout(this).apply {
@@ -399,34 +399,34 @@ class MainActivity : Activity() {
         val pctRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.noBreak(TextView(this@MainActivity).apply {
                 text = pct.toString()
                 typeface = Ui.SERIF
                 textSize = 52f
                 setTextColor(Ui.TEXT)
                 includeFontPadding = false
-            })
-            addView(TextView(this@MainActivity).apply {
+            }))
+            addView(Ui.noBreak(TextView(this@MainActivity).apply {
                 text = "%"
                 typeface = Ui.SERIF
                 textSize = 24f
                 setTextColor(Ui.SAGE)
                 setPadding(Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 6), 0, 0)
-            })
+            }))
         }
 
         val centerBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             addView(pctRow)
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.noBreak(TextView(this@MainActivity).apply {
                 text = if (pct >= 100) "Goal reached" else "${Ui.formatDuration(focusMin)} of ${Ui.formatDuration(goalMin)}"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12.5f
                 setTextColor(if (pct >= 100) Ui.GREEN else Ui.MUTED)
                 gravity = Gravity.CENTER
                 setPadding(0, Ui.dp(this@MainActivity, 6), 0, 0)
-            })
+            }))
         }
         ringFrame.addView(
             centerBox,
@@ -529,12 +529,12 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10))
                     addView(Ui.capsLabel(this@MainActivity, "Open Windows", Ui.SAGE), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(TextView(this@MainActivity).apply {
+                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
                         text = "Auto-locks at 00:00"
                         typeface = Ui.SANS
                         textSize = 11f
                         setTextColor(Ui.DIM)
-                    })
+                    }))
                 })
             }
 
@@ -559,21 +559,21 @@ class MainActivity : Activity() {
                         setTextColor(Ui.TEXT)
                         Ui.singleLineEllipsize(this)
                     })
-                    addView(TextView(this@MainActivity).apply {
+                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
                         text = "Temporary pass"
                         typeface = Ui.SANS
                         textSize = 11f
                         setTextColor(Ui.DIM)
-                    })
+                    }))
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-                val timerTv = TextView(this).apply {
+                val timerTv = Ui.noBreak(TextView(this).apply {
                     text = Ui.formatClock(leftMs)
                     typeface = Ui.SERIF
                     textSize = 18f
                     setTextColor(Ui.SAGE)
                     setPadding(0, 0, Ui.dp(this@MainActivity, 10), 0)
-                }
+                })
                 openWindowTimerRefs[pkg] = timerTv
                 row.addView(timerTv)
 
@@ -616,7 +616,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
                 addView(Ui.capsLabel(this@MainActivity, "This Week", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = if (hasAnyFocus && selDay != null) {
                         "${Ui.dayNameLabel(selDay.date)}: ${Ui.formatDuration(selDay.focusMinutes)}"
                     } else {
@@ -625,7 +625,7 @@ class MainActivity : Activity() {
                     typeface = Ui.SANS_MEDIUM
                     textSize = 11.5f
                     setTextColor(if (hasAnyFocus) Ui.SAGE else Ui.DIM)
-                })
+                }))
             })
             if (week.isNotEmpty()) {
                 addView(MiniWeekBarsView(this@MainActivity, week, goalMin, safeSel) { idx ->
@@ -646,12 +646,12 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
                 addView(Ui.capsLabel(this@MainActivity, "Check-Ins Today", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = "${Ui.formatDuration(todayPassMinutes)} allowed"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 11.5f
                     setTextColor(Ui.ALLOW)
-                })
+                }))
             })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -693,13 +693,13 @@ class MainActivity : Activity() {
                         marginEnd = Ui.dp(this@MainActivity, 7)
                     }
                 )
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                     text = "$streak-day streak"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.TEXT)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(TextView(this@MainActivity).apply {
+                }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = "See stats \u2192"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12f
@@ -710,7 +710,7 @@ class MainActivity : Activity() {
                         updateTabStyles()
                         renderCurrentTab()
                     }
-                })
+                }))
             })
         }
         body.addView(attemptsCard, cardLp(12))
@@ -746,12 +746,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                 text = "Stats"
                 typeface = Ui.SERIF
                 textSize = 29f
                 setTextColor(Ui.TEXT)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.capsLabel(this@MainActivity, "Last 7 Days", Ui.MUTED, 10.5f))
         })
 
@@ -769,12 +769,12 @@ class MainActivity : Activity() {
                 })
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(TextView(this@MainActivity).apply {
+                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
                         text = "Just getting started"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 14f
                         setTextColor(Ui.TEXT)
-                    })
+                    }))
                     addView(TextView(this@MainActivity).apply {
                         text = "Complete your first focus session \u2014 your weekly rhythm will appear right here."
                         typeface = Ui.SANS
@@ -812,25 +812,25 @@ class MainActivity : Activity() {
                     background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f))
                     setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 10))
                     val dayTitle = Ui.dayNameLabel(selDay.date) + if (safeSel == week.lastIndex) " (Today)" else ""
-                    addView(TextView(this@MainActivity).apply {
+                    addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                         text = dayTitle
                         typeface = Ui.SANS_MEDIUM
                         textSize = 12f
                         setTextColor(Ui.TEXT)
-                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(TextView(this@MainActivity).apply {
+                    }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
                         text = "${Ui.formatDuration(selDay.focusMinutes)} focused"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 11.5f
                         setTextColor(Ui.SAGE)
                         setPadding(0, 0, Ui.dp(this@MainActivity, 12), 0)
-                    })
-                    addView(TextView(this@MainActivity).apply {
+                    }))
+                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
                         text = "${Ui.formatDuration(selDay.passMinutes)} allowed"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 11.5f
                         setTextColor(Ui.ALLOW)
-                    })
+                    }))
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = Ui.dp(this@MainActivity, 10)
                 })
@@ -843,19 +843,19 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
                 setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = value
                     typeface = Ui.SERIF
                     textSize = 30f
                     setTextColor(valueColor)
-                })
-                addView(TextView(this@MainActivity).apply {
+                }))
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = label
                     typeface = Ui.SANS
                     textSize = 12f
                     setTextColor(Ui.MUTED)
                     setPadding(0, Ui.dp(this@MainActivity, 5), 0, 0)
-                })
+                }))
             }
         }
 
@@ -883,7 +883,7 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.capsLabel(this@MainActivity, "Best Day", Ui.DIM, 10f))
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                     text = if (bestDay != null && bestDay.focusMinutes > 0) {
                         "${Ui.dayNameLabel(bestDay.date)} \u00B7 ${Ui.formatDuration(bestDay.focusMinutes)}"
                     } else {
@@ -893,7 +893,7 @@ class MainActivity : Activity() {
                     textSize = 21f
                     setTextColor(Ui.TEXT)
                     setPadding(0, Ui.dp(this@MainActivity, 2), 0, 0)
-                })
+                }))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }, cardLp(14))
 
@@ -931,26 +931,26 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.BOTTOM
                 setPadding(0, Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 10))
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = Ui.formatDuration(avgFocus)
                     typeface = Ui.SERIF
                     textSize = 30f
                     setTextColor(Ui.TEXT)
-                })
-                addView(TextView(this@MainActivity).apply {
+                }))
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = " / day avg"
                     typeface = Ui.SANS
                     textSize = 12f
                     setTextColor(Ui.MUTED)
                     setPadding(Ui.dp(this@MainActivity, 2), 0, 0, Ui.dp(this@MainActivity, 4))
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(TextView(this@MainActivity).apply {
+                }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = "Goal: ${Ui.formatDuration(goalMin)}"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12.5f
                     setTextColor(Ui.SAGE)
                     setPadding(0, 0, 0, Ui.dp(this@MainActivity, 4))
-                })
+                }))
             })
             addView(goalTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 6)))
         }, cardLp(12))
@@ -966,21 +966,21 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                 text = "Apps"
                 typeface = Ui.SERIF
                 textSize = 29f
                 setTextColor(Ui.TEXT)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            val countBadge = TextView(this@MainActivity).apply {
+            val countBadge = Ui.noBreak(TextView(this@MainActivity).apply {
                 text = "${selectedPackages.size} protected"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11.5f
                 setTextColor(Ui.SAGE)
                 background = Ui.roundRect(Color.parseColor("#1F281C"), Ui.dpf(this@MainActivity, 99f), Color.parseColor("#303D2B"), Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
                 setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5))
-            }
+            })
             appsCountLabelRef = countBadge
             addView(countBadge)
         })
@@ -1015,20 +1015,20 @@ class MainActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 99f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3))
         }
-        val allSeg = TextView(this).apply {
+        val allSeg = Ui.noBreak(TextView(this).apply {
             text = "All"
             typeface = Ui.SANS_MEDIUM
             textSize = 12f
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6))
             isClickable = true
-        }
-        val protSeg = TextView(this).apply {
+        })
+        val protSeg = Ui.noBreak(TextView(this).apply {
             text = "Protected"
             typeface = Ui.SANS_MEDIUM
             textSize = 12f
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 6))
             isClickable = true
-        }
+        })
         fun refreshSeg() {
             allSeg.background = if (!appFilterProtectedOnly) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(this, 99f)) else null
             allSeg.setTextColor(if (!appFilterProtectedOnly) Ui.TEXT else Ui.MUTED)
@@ -1143,12 +1143,12 @@ class MainActivity : Activity() {
         val breakLive = Prefs.isBreakActive(this)
         val sessionLive = Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || breakLive
 
-        body.addView(TextView(this).apply {
+        body.addView(Ui.singleLineEllipsize(TextView(this).apply {
             text = "Focus"
             typeface = Ui.SERIF
             textSize = 29f
             setTextColor(Ui.TEXT)
-        })
+        }))
         body.addView(TextView(this).apply {
             text = "Keep distracting apps strictly closed until your timer ends."
             typeface = Ui.SANS
@@ -1163,21 +1163,21 @@ class MainActivity : Activity() {
             setPadding(0, Ui.dp(this@MainActivity, 36), 0, Ui.dp(this@MainActivity, 8))
         }
         centerBlock.addView(Ui.capsLabel(this, "Session Length", Ui.SAGE))
-        val heroTv = TextView(this).apply {
+        val heroTv = Ui.noBreak(TextView(this).apply {
             text = Ui.formatDuration(focusDurationMin)
             typeface = Ui.SERIF
             textSize = 66f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 4))
-        }
-        val endsTv = TextView(this).apply {
+        })
+        val endsTv = Ui.noBreak(TextView(this).apply {
             text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
             typeface = Ui.SANS
             textSize = 13f
             setTextColor(Ui.MUTED)
             gravity = Gravity.CENTER
-        }
+        })
         focusEndsRef = endsTv
         centerBlock.addView(heroTv)
         centerBlock.addView(endsTv)
@@ -1197,9 +1197,8 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
         }
 
-        val chipsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        // صف الأطوال بيلفّ سطر تاني لو المكان ضاق، وكل شيب على سطر واحد.
+        val chipsRow = WrapLayout(this, Ui.dp(this, 8), Ui.dp(this, 8)).apply {
             setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0)
         }
         val presets = listOf(25, 50, 90, -1)
@@ -1227,6 +1226,7 @@ class MainActivity : Activity() {
                 textSize = 13.5f
                 setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
                 isClickable = true
+                Ui.noBreak(this)
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     if (m == -1) {
@@ -1241,10 +1241,7 @@ class MainActivity : Activity() {
                 }
             }
             chipTvs.add(m to tv)
-            chipsRow.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = Ui.dp(this@MainActivity, 4)
-                marginEnd = Ui.dp(this@MainActivity, 4)
-            })
+            chipsRow.addView(tv)
         }
         refreshChips()
         body.addView(chipsRow)
@@ -1277,12 +1274,12 @@ class MainActivity : Activity() {
             })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = if (blocked.isEmpty()) "No apps blocked" else "${blocked.size} apps blocked"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
-                })
+                }))
                 addView(TextView(this@MainActivity).apply {
                     text = "No Gatekeeper passes allowed"
                     typeface = Ui.SANS
@@ -1340,12 +1337,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                 text = "Settings"
                 typeface = Ui.SERIF
                 textSize = 29f
                 setTextColor(Ui.TEXT)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.statusBadge(this@MainActivity, "$permsReady/$permsTotal Ready", permsReady == permsTotal))
         })
 
@@ -1382,12 +1379,12 @@ class MainActivity : Activity() {
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                     text = title
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
-                })
+                }))
                 addView(TextView(this@MainActivity).apply {
                     text = desc
                     typeface = Ui.SANS
@@ -1418,7 +1415,7 @@ class MainActivity : Activity() {
         fun stateBadge(state: AppPermissions.State): View = when (state) {
             AppPermissions.State.ON -> Ui.statusBadge(this, state.label, true)
             AppPermissions.State.OFF -> Ui.statusBadge(this, state.label, false)
-            else -> TextView(this).apply {
+            else -> Ui.noBreak(TextView(this).apply {
                 text = state.label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11f
@@ -1430,7 +1427,7 @@ class MainActivity : Activity() {
                     Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
                 )
                 setPadding(Ui.dp(this@MainActivity, 11), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 11), Ui.dp(this@MainActivity, 5))
-            }
+            })
         }
 
         fun permStateRow(icon: IconKind, title: String, desc: String, state: AppPermissions.State, onTap: () -> Unit) {
@@ -1460,12 +1457,12 @@ class MainActivity : Activity() {
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
                     text = title
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
-                })
+                }))
                 addView(TextView(this@MainActivity).apply {
                     text = desc
                     typeface = Ui.SANS
@@ -1505,12 +1502,12 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(Ui.capsLabel(this@MainActivity, "Daily Goal", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(this@MainActivity).apply {
                     text = Ui.formatDuration(goalMin)
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.SAGE)
-                })
+                }))
             })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1539,12 +1536,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(Ui.capsLabel(this@MainActivity, "Gemini API", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.noBreak(TextView(this@MainActivity).apply {
                 text = if (hasKey) "Connected" else "Missing"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11.5f
                 setTextColor(if (hasKey) Ui.GREEN else Ui.RED)
-            })
+            }))
         })
 
         if (!editingApiKey && hasKey) {

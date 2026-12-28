@@ -239,13 +239,13 @@ class OnboardingActivity : Activity() {
                 setBackgroundColor(Ui.LINE_STRONG)
                 layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1), 1f)
             })
-            addView(TextView(this@OnboardingActivity).apply {
+            addView(Ui.noBreak(TextView(this@OnboardingActivity).apply {
                 text = "Choose up to 3"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11.5f
                 setTextColor(Ui.DIM)
                 setPadding(Ui.dp(this@OnboardingActivity, 12), 0, Ui.dp(this@OnboardingActivity, 12), 0)
-            })
+            }))
             addView(View(this@OnboardingActivity).apply {
                 setBackgroundColor(Ui.LINE_STRONG)
                 layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1), 1f)
@@ -267,14 +267,14 @@ class OnboardingActivity : Activity() {
         }
 
         for (label in goalOptions) {
-            val tv = TextView(this).apply {
+            val tv = Ui.noBreak(TextView(this).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 13f
                 setPadding(Ui.dp(this@OnboardingActivity, 17), Ui.dp(this@OnboardingActivity, 10), Ui.dp(this@OnboardingActivity, 17), Ui.dp(this@OnboardingActivity, 10))
                 isClickable = true
                 isFocusable = true
-            }
+            })
             styleChip(tv, selectedGoals.contains(label))
             tv.setOnClickListener {
                 IconAnim.tapBounce(tv)
@@ -542,13 +542,13 @@ class OnboardingActivity : Activity() {
             setPadding(Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20), Ui.dp(this@OnboardingActivity, 20))
         }
 
-        card.addView(TextView(this).apply {
+        card.addView(Ui.noBreak(TextView(this).apply {
             text = "Your setup"
             typeface = Ui.SERIF
             textSize = 21f
             setTextColor(Ui.TEXT)
             setPadding(0, 0, 0, Ui.dp(this@OnboardingActivity, 12))
-        })
+        }))
 
         fun summaryRow(icon: IconKind, tint: Int, bg: Int, border: Int, title: String, desc: String) {
             val row = LinearLayout(this).apply {

@@ -49,14 +49,14 @@ class SessionDoneView(
             gravity = Gravity.CENTER
         })
 
-        card.addView(TextView(activity).apply {
+        card.addView(Ui.noBreak(TextView(activity).apply {
             text = "Time for a break"
             typeface = Ui.SERIF
             textSize = if (isLandscape) 25f else 30f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(activity, 8), 0, 0)
-        })
+        }))
 
         card.addView(TextView(activity).apply {
             text = "Your session is done. Nothing starts until you tap."
@@ -68,7 +68,7 @@ class SessionDoneView(
         })
 
         card.addView(
-            TextView(activity).apply {
+            Ui.noBreak(TextView(activity).apply {
                 text = if (isLongBreak) "Long break \u00B7 $safeMinutes min" else "Break \u00B7 $safeMinutes min"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 13.5f
@@ -86,7 +86,7 @@ class SessionDoneView(
                     Ui.dp(activity, 14),
                     Ui.dp(activity, 8)
                 )
-            },
+            }),
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

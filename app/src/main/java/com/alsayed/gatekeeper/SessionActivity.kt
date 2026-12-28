@@ -222,32 +222,39 @@ class SessionActivity : Activity() {
             setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 28))
         }
 
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(this@SessionActivity).apply {
-                text = "Focus Session"
-                typeface = Ui.SERIF
-                textSize = 27f
-                setTextColor(Ui.TEXT)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
-            })
-            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 10)
-            })
+        // العنوان بياخد حقه الأول؛ لو الشيبسين وزرار الإغلاق مش كفاية معاه في سطر،
+        // بينزلوا سطر لوحدهم بدل ما يعصروه ويكسّروا كلمة "Focus Session".
+        val topBar = Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(
-                Ui.circleIconButton(
-                    this@SessionActivity,
-                    IconKind.CLOSE,
-                    sizeDp = 40,
-                    iconDp = 18,
-                    bgColor = Color.parseColor("#3316180F"),
-                    borderColor = Color.parseColor("#26F2F1E8"),
-                    tintColor = Ui.TEXT
-                ) { finish() }
+                Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
+                    text = "Focus Session"
+                    typeface = Ui.SERIF
+                    textSize = 27f
+                    setTextColor(Ui.TEXT)
+                }),
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                })
+                addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 10)
+                })
+                addView(
+                    Ui.circleIconButton(
+                        this@SessionActivity,
+                        IconKind.CLOSE,
+                        sizeDp = 40,
+                        iconDp = 18,
+                        bgColor = Color.parseColor("#3316180F"),
+                        borderColor = Color.parseColor("#26F2F1E8"),
+                        tintColor = Ui.TEXT
+                    ) { finish() }
+                )
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(topBar)
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
@@ -258,6 +265,7 @@ class SessionActivity : Activity() {
             textSize = 66f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
+            Ui.noBreak(this)
         }
         root.addView(heroTv)
         root.addView(TextView(this).apply {
@@ -269,10 +277,8 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 6), 0, Ui.dp(this@SessionActivity, 24))
         })
 
-        val chipsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
+        // صف أطوال الجلسة بيلفّ سطر تاني لو المكان ضاق، فـ"Custom" بيفضل على سطر واحد.
+        val chipsRow = WrapLayout(this, Ui.dp(this, 8), Ui.dp(this, 8))
 
         val customInput = EditText(this).apply {
             hint = "1 to 600 min"
@@ -320,6 +326,7 @@ class SessionActivity : Activity() {
                 gravity = Gravity.CENTER
                 setPadding(Ui.dp(this@SessionActivity, 17), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 17), Ui.dp(this@SessionActivity, 10))
                 isClickable = true
+                Ui.noBreak(this)
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     if (m == -1) {
@@ -333,10 +340,7 @@ class SessionActivity : Activity() {
                 }
             }
             chipButtons.add(m to tv)
-            chipsRow.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = Ui.dp(this@SessionActivity, 4)
-                marginEnd = Ui.dp(this@SessionActivity, 4)
-            })
+            chipsRow.addView(tv)
         }
         refreshChips()
 
@@ -392,44 +396,48 @@ class SessionActivity : Activity() {
         }
 
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // كلمة "Session" مبتتكسرش: عنوانها بياخد عرضه الأول، والشيبسين وزرارين صغيرين
+        // بينزلوا سطر تحت لو مش لاقيين مكان جنبه.
+        val header = Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(this@SessionActivity).apply {
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
                     text = "Session"
                     typeface = Ui.SERIF
                     textSize = 29f
                     setTextColor(Ui.TEXT)
-                })
-                addView(TextView(this@SessionActivity).apply {
+                }))
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
                     text = "Regular \u00B7 ${Ui.formatDuration(totalMin)}"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12.5f
                     setTextColor(Color.parseColor("#C2CABA"))
+                }))
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
                 })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
-            })
-            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 10)
-            })
-            addView(buildFocusButton(32, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 32), Ui.dp(this@SessionActivity, 32)).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 6)
-            })
-            addView(
-                Ui.circleIconButton(
-                    this@SessionActivity,
-                    IconKind.CLOSE,
-                    sizeDp = 40,
-                    iconDp = 18,
-                    bgColor = Color.parseColor("#3816180F"),
-                    borderColor = Color.parseColor("#26F2F1E8"),
-                    tintColor = Ui.TEXT
-                ) { finish() }
-            )
+                addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 10)
+                })
+                addView(buildFocusButton(32, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 32), Ui.dp(this@SessionActivity, 32)).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 6)
+                })
+                addView(
+                    Ui.circleIconButton(
+                        this@SessionActivity,
+                        IconKind.CLOSE,
+                        sizeDp = 40,
+                        iconDp = 18,
+                        bgColor = Color.parseColor("#3816180F"),
+                        borderColor = Color.parseColor("#26F2F1E8"),
+                        tintColor = Ui.TEXT
+                    ) { finish() }
+                )
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(header)
         chromeViews.add(header)
@@ -443,6 +451,7 @@ class SessionActivity : Activity() {
             textSize = 66f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
+            Ui.noBreak(this)
         }
         subtitleTv = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
@@ -450,6 +459,7 @@ class SessionActivity : Activity() {
             setTextColor(Color.parseColor("#D1D8CA"))
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
+            Ui.noBreak(this)
         }
 
         val track = buildTrack()
@@ -535,7 +545,7 @@ class SessionActivity : Activity() {
 
     /** زرار الإنهاء البدري، نفس الشكل في الوضعين. */
     private fun buildEndEarlyButton(): TextView {
-        val endEarlyBtn = TextView(this).apply {
+        val endEarlyBtn = Ui.singleLineEllipsize(TextView(this).apply {
             text = "End early"
             typeface = Ui.SANS_MEDIUM
             textSize = 15f
@@ -578,7 +588,7 @@ class SessionActivity : Activity() {
                 startActivity(back)
                 finish()
             }
-        }
+        })
 
         return endEarlyBtn
     }
@@ -669,7 +679,7 @@ class SessionActivity : Activity() {
 
     /** شريحة صغيرة بتقول اسم الخلفية الحالية، والضغط عليها بينقّل للتانية. */
     private fun buildStyleChip(scene: SessionSceneView): TextView {
-        return TextView(this).apply {
+        return Ui.noBreak(TextView(this).apply {
             text = scene.getStyle().label
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
@@ -694,7 +704,7 @@ class SessionActivity : Activity() {
                     requestLayout()
                 }
             }
-        }
+        })
     }
 
     // ---------- الوضع الأفقي ----------
@@ -871,32 +881,38 @@ class SessionActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        left.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(this@SessionActivity).apply {
-                text = "Focus Session"
-                typeface = Ui.SERIF
-                textSize = 24f
-                setTextColor(Ui.TEXT)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
-            })
-            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 10)
-            })
+        // نفس قاعدة الوضع الرأسي: العنوان الأول، والكنترولات تنزل سطر لو المكان ضاق.
+        left.addView(Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(
-                Ui.circleIconButton(
-                    this@SessionActivity,
-                    IconKind.CLOSE,
-                    sizeDp = 36,
-                    iconDp = 16,
-                    bgColor = Color.parseColor("#3316180F"),
-                    borderColor = Color.parseColor("#26F2F1E8"),
-                    tintColor = Ui.TEXT
-                ) { finish() }
+                Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
+                    text = "Focus Session"
+                    typeface = Ui.SERIF
+                    textSize = 24f
+                    setTextColor(Ui.TEXT)
+                }),
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                })
+                addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 10)
+                })
+                addView(
+                    Ui.circleIconButton(
+                        this@SessionActivity,
+                        IconKind.CLOSE,
+                        sizeDp = 36,
+                        iconDp = 16,
+                        bgColor = Color.parseColor("#3316180F"),
+                        borderColor = Color.parseColor("#26F2F1E8"),
+                        tintColor = Ui.TEXT
+                    ) { finish() }
+                )
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         })
 
         val heroTv = TextView(this).apply {
@@ -906,6 +922,7 @@ class SessionActivity : Activity() {
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@SessionActivity, 6), 0, 0)
+            Ui.noBreak(this)
         }
         left.addView(heroTv)
         left.addView(TextView(this).apply {
@@ -917,10 +934,8 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 2), 0, Ui.dp(this@SessionActivity, 10))
         })
 
-        val chipsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
+        // صف أطوال الجلسة بيلفّ سطر تاني لو المكان ضاق، فـ"Custom" بيفضل على سطر واحد.
+        val chipsRow = WrapLayout(this, Ui.dp(this, 8), Ui.dp(this, 8))
 
         val customInput = EditText(this).apply {
             hint = "1 to 600 min"
@@ -968,6 +983,7 @@ class SessionActivity : Activity() {
                 gravity = Gravity.CENTER
                 setPadding(Ui.dp(this@SessionActivity, 15), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 15), Ui.dp(this@SessionActivity, 8))
                 isClickable = true
+                Ui.noBreak(this)
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     if (m == -1) {
@@ -981,10 +997,7 @@ class SessionActivity : Activity() {
                 }
             }
             chipButtons.add(m to tv)
-            chipsRow.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = Ui.dp(this@SessionActivity, 4)
-                marginEnd = Ui.dp(this@SessionActivity, 4)
-            })
+            chipsRow.addView(tv)
         }
         refreshChips()
 
@@ -1027,44 +1040,46 @@ class SessionActivity : Activity() {
         }
 
         // فوق: عنوان الجلسة على الشمال، والشيبسين وزرار الإغلاق على اليمين.
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val header = Ui.TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(this@SessionActivity).apply {
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
                     text = "Session"
                     typeface = Ui.SERIF
                     textSize = 24f
                     setTextColor(Ui.TEXT)
-                })
-                addView(TextView(this@SessionActivity).apply {
+                }))
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
                     text = "Regular \u00B7 ${Ui.formatDuration(totalMin)}"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 11.5f
                     setTextColor(Color.parseColor("#C2CABA"))
+                }))
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
                 })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
-            })
-            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 10)
-            })
-            addView(buildFocusButton(36, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 36), Ui.dp(this@SessionActivity, 36)).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
-            })
-            addView(
-                Ui.circleIconButton(
-                    this@SessionActivity,
-                    IconKind.CLOSE,
-                    sizeDp = 36,
-                    iconDp = 16,
-                    bgColor = Color.parseColor("#3816180F"),
-                    borderColor = Color.parseColor("#26F2F1E8"),
-                    tintColor = Ui.TEXT
-                ) { finish() }
-            )
+                addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 10)
+                })
+                addView(buildFocusButton(36, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 36), Ui.dp(this@SessionActivity, 36)).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                })
+                addView(
+                    Ui.circleIconButton(
+                        this@SessionActivity,
+                        IconKind.CLOSE,
+                        sizeDp = 36,
+                        iconDp = 16,
+                        bgColor = Color.parseColor("#3816180F"),
+                        borderColor = Color.parseColor("#26F2F1E8"),
+                        tintColor = Ui.TEXT
+                    ) { finish() }
+                )
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         chromeViews.add(header)
@@ -1074,6 +1089,7 @@ class SessionActivity : Activity() {
             textSize = 78f
             setTextColor(Ui.TEXT)
             gravity = Gravity.START
+            Ui.noBreak(this)
         }
         subtitleTv = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
@@ -1081,6 +1097,7 @@ class SessionActivity : Activity() {
             setTextColor(Color.parseColor("#D1D8CA"))
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
+            Ui.noBreak(this)
         }
 
         // العدّاد على الشمال (بعيد عن نص الشاشة) وكبير، والوصف وشريط التقدّم تحته على نفس الحيطة.
@@ -1114,7 +1131,7 @@ class SessionActivity : Activity() {
 
     /** شريحة صوت الخلفية: Off ← Rain ← Morning، بنفس شكل شريحة الستايل. */
     private fun buildSoundChip(): TextView {
-        return TextView(this).apply {
+        return Ui.noBreak(TextView(this).apply {
             text = SessionSound.label(Prefs.sessionSound(this@SessionActivity))
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
@@ -1141,7 +1158,7 @@ class SessionActivity : Activity() {
                     SessionSound.stop()
                 }
             }
-        }
+        })
     }
 
     // ---------- الاستراحة اللي بعد الجلسة ----------
@@ -1351,13 +1368,13 @@ class SessionActivity : Activity() {
                     if (idx > 0) marginStart = Ui.dp(this@SessionActivity, -4)
                 })
             }
-            addView(TextView(this@SessionActivity).apply {
+            addView(Ui.noBreak(TextView(this@SessionActivity).apply {
                 text = if (blocked.isEmpty()) "No apps selected" else "${blocked.size} apps selected"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12.5f
                 setTextColor(Ui.TEXT)
                 setPadding(Ui.dp(this@SessionActivity, 8), 0, 0, 0)
-            })
+            }))
         }
     }
 }

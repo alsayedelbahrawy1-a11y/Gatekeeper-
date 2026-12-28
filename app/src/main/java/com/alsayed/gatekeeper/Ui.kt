@@ -23,6 +23,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.Layout
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
@@ -186,12 +187,12 @@ object Ui {
                     LinearLayout.LayoutParams(dp(ctx, 17), dp(ctx, 17)).apply { marginEnd = dp(ctx, 8) }
                 )
             }
-            addView(TextView(ctx).apply {
+            addView(singleLineEllipsize(TextView(ctx).apply {
                 text = label
                 typeface = SANS_MEDIUM
                 textSize = 15f
                 setTextColor(fg)
-            })
+            }))
             if (enabled) {
                 setOnClickListener {
                     IconAnim.tapBounce(this)
@@ -215,12 +216,12 @@ object Ui {
                     LinearLayout.LayoutParams(dp(ctx, 17), dp(ctx, 17)).apply { marginEnd = dp(ctx, 8) }
                 )
             }
-            addView(TextView(ctx).apply {
+            addView(singleLineEllipsize(TextView(ctx).apply {
                 text = label
                 typeface = SANS_MEDIUM
                 textSize = 15f
                 setTextColor(INK)
-            })
+            }))
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 onClick()
@@ -229,7 +230,7 @@ object Ui {
     }
 
     fun ghostButton(ctx: Context, label: String, textColor: Int = MUTED, onClick: () -> Unit): TextView {
-        return TextView(ctx).apply {
+        return singleLineEllipsize(TextView(ctx).apply {
             text = label
             typeface = SANS_MEDIUM
             textSize = 13.5f
@@ -242,7 +243,7 @@ object Ui {
                 IconAnim.tapBounce(this)
                 onClick()
             }
-        }
+        })
     }
 
     fun pillAction(
@@ -272,12 +273,12 @@ object Ui {
                     LinearLayout.LayoutParams(dp(ctx, 13), dp(ctx, 13)).apply { marginEnd = dp(ctx, 5) }
                 )
             }
-            addView(TextView(ctx).apply {
+            addView(singleLineEllipsize(TextView(ctx).apply {
                 text = label
                 typeface = SANS_MEDIUM
                 textSize = 12f
                 setTextColor(textColor)
-            })
+            }))
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 onClick()
@@ -302,12 +303,12 @@ object Ui {
                     LinearLayout.LayoutParams(dp(ctx, 12), dp(ctx, 12)).apply { marginEnd = dp(ctx, 4) }
                 )
             }
-            addView(TextView(ctx).apply {
+            addView(singleLineEllipsize(TextView(ctx).apply {
                 text = label
                 typeface = SANS_MEDIUM
                 textSize = 11f
                 setTextColor(if (ok) GREEN else INK)
-            })
+            }))
         }
     }
 
@@ -343,13 +344,13 @@ object Ui {
     }
 
     fun capsLabel(ctx: Context, label: String, color: Int = DIM, sizeSp: Float = 11f): TextView {
-        return TextView(ctx).apply {
+        return singleLineEllipsize(TextView(ctx).apply {
             text = label.uppercase(Locale.US)
             typeface = SANS_MEDIUM
             textSize = sizeSp
             letterSpacing = 0.16f
             setTextColor(color)
-        }
+        })
     }
 
     fun dotLabel(ctx: Context, dotColor: Int, label: String, textColor: Int = MUTED, sizeSp: Float = 12f): LinearLayout {
@@ -359,12 +360,12 @@ object Ui {
             addView(View(ctx).apply {
                 background = roundRect(dotColor, dpf(ctx, 4f))
             }, LinearLayout.LayoutParams(dp(ctx, 7), dp(ctx, 7)).apply { marginEnd = dp(ctx, 6) })
-            addView(TextView(ctx).apply {
+            addView(singleLineEllipsize(TextView(ctx).apply {
                 text = label
                 typeface = SANS_MEDIUM
                 textSize = sizeSp
                 setTextColor(textColor)
-            })
+            }))
         }
     }
 
@@ -386,13 +387,13 @@ object Ui {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(HourglassMarkView(ctx), LinearLayout.LayoutParams(dp(ctx, markSizeDp), dp(ctx, markSizeDp)))
-            addView(TextView(ctx).apply {
+            addView(singleLineEllipsize(TextView(ctx).apply {
                 text = name
                 typeface = SANS_MEDIUM
                 textSize = 12.5f
                 setTextColor(MUTED)
                 setPadding(dp(ctx, 8), 0, 0, 0)
-            })
+            }))
         }
     }
 
@@ -426,6 +427,7 @@ object Ui {
             textSize = 50f
             setTextColor(TEXT)
             gravity = Gravity.CENTER
+            noBreak(this)
         }
 
         val subLbl = TextView(ctx).apply {
@@ -435,6 +437,7 @@ object Ui {
             setTextColor(MUTED)
             gravity = Gravity.CENTER
             setPadding(0, dp(ctx, 4), 0, 0)
+            noBreak(this)
         }
 
         val previewTv = TextView(ctx).apply {
@@ -586,6 +589,7 @@ object Ui {
                         4 -> Gravity.END
                         else -> Gravity.CENTER
                     }
+                    noBreak(this)
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
         }
@@ -600,6 +604,7 @@ object Ui {
                 setPadding(dp(ctx, 15), dp(ctx, 9), dp(ctx, 15), dp(ctx, 9))
                 isClickable = true
                 isFocusable = true
+                noBreak(this)
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     if (m == -1) {
@@ -659,12 +664,12 @@ object Ui {
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(TextView(activity).apply {
+                addView(singleLineEllipsize(TextView(activity).apply {
                     text = "Daily Focus Goal"
                     typeface = SERIF
                     textSize = 23f
                     setTextColor(TEXT)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(circleIconButton(activity, IconKind.CLOSE, 34, 16) { dialog.dismiss() })
             })
             addView(makeCustomGoalEditor(activity, current, Prefs.focusMinutesToday(activity)) {
@@ -824,9 +829,21 @@ object Ui {
         return count
     }
 
-    fun singleLineEllipsize(tv: TextView) {
+    /**
+     * لافتة قصيرة ثابتة: سطر واحد، وكسر بسيط من غير شرطة نهاية سطر، فمستحيل
+     * الكلمة الواحدة تتقسم على سطرين (زي "Session" أو "Custom").
+     */
+    fun noBreak(tv: TextView): TextView {
         tv.maxLines = 1
+        tv.breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+        tv.hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
+        return tv
+    }
+
+    fun singleLineEllipsize(tv: TextView): TextView {
+        noBreak(tv)
         tv.ellipsize = TextUtils.TruncateAt.END
+        return tv
     }
 }
 
@@ -1640,6 +1657,67 @@ class WrapLayout(
                 x += cw + hGapPx
             }
             y += rowHeights[ri] + vGapPx
+        }
+    }
+}
+
+/**
+ * صف هيدر بيدّي العنوان حقّه الأول: العنوان بياخد عرضه الطبيعي، والكنترولات (الشيبس
+ * والأزرار) بتلزق على الطرف. لو مش كفاية مكان في سطر واحد، الكنترولات بتنزل سطر
+ * لوحدها بدل ما تعصر العنوان وتكسّر كلمة منه.
+ * المتوقع طفلين بالترتيب: العنوان، والكنترولات.
+ */
+class TitleHeaderRow(
+    context: Context,
+    private val hGapPx: Int,
+    private val vGapPx: Int
+) : ViewGroup(context) {
+
+    private var stacked = false
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val availW = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+        val childSpec = MeasureSpec.makeMeasureSpec(availW, MeasureSpec.AT_MOST)
+        val heightUnspec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val title = getChildAt(0)
+        val controls = if (childCount > 1) getChildAt(1) else null
+        title.measure(childSpec, heightUnspec)
+        controls?.measure(childSpec, heightUnspec)
+        val titleW = title.measuredWidth
+        val controlsW = controls?.measuredWidth ?: 0
+        stacked = controls != null && titleW + hGapPx + controlsW > availW
+        val height = if (stacked) {
+            title.measuredHeight + vGapPx + (controls?.measuredHeight ?: 0)
+        } else {
+            maxOf(title.measuredHeight, controls?.measuredHeight ?: 0)
+        }
+        setMeasuredDimension(
+            MeasureSpec.getSize(widthMeasureSpec),
+            height + paddingTop + paddingBottom
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val availW = (r - l) - paddingLeft - paddingRight
+        val title = getChildAt(0)
+        val controls = if (childCount > 1) getChildAt(1) else null
+        if (stacked && controls != null) {
+            val tw = title.measuredWidth.coerceAtMost(availW)
+            title.layout(paddingLeft, paddingTop, paddingLeft + tw, paddingTop + title.measuredHeight)
+            val cw = controls.measuredWidth.coerceAtMost(availW)
+            val cy = paddingTop + title.measuredHeight + vGapPx
+            val cx = paddingLeft + (availW - cw).coerceAtLeast(0)
+            controls.layout(cx, cy, cx + cw, cy + controls.measuredHeight)
+        } else {
+            val rowH = b - t - paddingTop - paddingBottom
+            val ty = paddingTop + ((rowH - title.measuredHeight) / 2).coerceAtLeast(0)
+            title.layout(paddingLeft, ty, paddingLeft + title.measuredWidth, ty + title.measuredHeight)
+            if (controls != null) {
+                val cw = controls.measuredWidth
+                val cx = paddingLeft + (availW - cw).coerceAtLeast(0)
+                val cy = paddingTop + ((rowH - controls.measuredHeight) / 2).coerceAtLeast(0)
+                controls.layout(cx, cy, cx + cw, cy + controls.measuredHeight)
+            }
         }
     }
 }

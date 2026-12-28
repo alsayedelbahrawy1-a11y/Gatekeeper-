@@ -44,14 +44,14 @@ class BreakView(
             gravity = Gravity.CENTER
         }
 
-        val lengthSubtitle = TextView(activity).apply {
+        val lengthSubtitle = Ui.noBreak(TextView(activity).apply {
             text = "$safeMinutes minute break"
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             textSize = 14f
             setTextColor(Ui.DIM)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(activity, 6), 0, 0)
-        }
+        })
 
         val ringHolder = FrameLayout(activity)
 
@@ -62,7 +62,7 @@ class BreakView(
         val initialClock = Ui.formatClock(totalMs)
         lastFormatted = initialClock
 
-        countdownView = TextView(activity).apply {
+        countdownView = Ui.noBreak(TextView(activity).apply {
             text = initialClock
             typeface = Typeface.create("serif", Typeface.NORMAL)
             textSize = if (isLandscape) 40f else 52f
@@ -70,16 +70,16 @@ class BreakView(
             gravity = Gravity.CENTER
             includeFontPadding = false
             fontFeatureSettings = "tnum"
-        }
+        })
 
-        val remainingHint = TextView(activity).apply {
+        val remainingHint = Ui.noBreak(TextView(activity).apply {
             text = "remaining"
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             textSize = 12f
             setTextColor(Ui.DIM)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(activity, 6), 0, 0)
-        }
+        })
 
         val centerStack = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL

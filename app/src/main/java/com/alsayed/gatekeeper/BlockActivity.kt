@@ -188,20 +188,20 @@ class BlockActivity : Activity() {
                 addView(HourglassMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)).apply {
                     marginEnd = Ui.dp(this@BlockActivity, 7)
                 })
-                addView(TextView(this@BlockActivity).apply {
+                addView(Ui.noBreak(TextView(this@BlockActivity).apply {
                     text = "Gatekeeper \u00B7 Check In"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12.5f
                     setTextColor(Ui.TEXT)
-                })
+                }))
             })
-            addView(TextView(this@BlockActivity).apply {
+            addView(Ui.singleLineEllipsize(TextView(this@BlockActivity).apply {
                 text = "$appLabel \u00B7 Blocked"
                 typeface = Ui.SANS
                 textSize = 11f
                 setTextColor(Ui.MUTED)
                 setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
-            })
+            }))
         }
         topBar.addView(pillCenter, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         return topBar
@@ -297,14 +297,14 @@ class BlockActivity : Activity() {
 
         root.addView(Ui.capsLabel(this, "Session Lock", Ui.SAGE))
 
-        sessionSubtitleTv = TextView(this).apply {
+        sessionSubtitleTv = Ui.noBreak(TextView(this).apply {
             text = if (Prefs.isSessionActive(this@BlockActivity)) "Focus session active" else "Session paused"
             typeface = Ui.SANS_MEDIUM
             textSize = 15f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 14))
-        }
+        })
         root.addView(sessionSubtitleTv)
 
         sessionTimerTv = TextView(this).apply {
@@ -557,13 +557,13 @@ class BlockActivity : Activity() {
                     Ui.singleLineEllipsize(this)
                 })
             })
-            addView(TextView(this@BlockActivity).apply {
+            addView(Ui.noBreak(TextView(this@BlockActivity).apply {
                 text = "$minutes min"
                 typeface = Ui.SERIF
                 textSize = 38f
                 setTextColor(Ui.INK)
                 setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
-            })
+            }))
         }
 
         val pullCircle = FrameLayout(this).apply {
@@ -660,13 +660,13 @@ class BlockActivity : Activity() {
             addView(VectorIconView(this@BlockActivity, IconKind.LOCK, Color.parseColor("#B5544A"), strokeDp = 2.1f), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)))
         })
 
-        ticket.addView(TextView(this).apply {
+        ticket.addView(Ui.noBreak(TextView(this).apply {
             text = "Not right now"
             typeface = Ui.SERIF
             textSize = 32f
             setTextColor(Ui.INK)
             setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
-        })
+        }))
 
         ticket.addView(TextView(this).apply {
             text = "Hold is saved per app. Closing & reopening won\u2019t reset the timer."
@@ -691,7 +691,7 @@ class BlockActivity : Activity() {
         }
         holdTimerTv = timerTv
 
-        val okBtn = TextView(this).apply {
+        val okBtn = Ui.noBreak(TextView(this).apply {
             text = "Done"
             typeface = Ui.SANS_MEDIUM
             textSize = 13.5f
@@ -704,7 +704,7 @@ class BlockActivity : Activity() {
                 IconAnim.tapBounce(this)
                 goHomeAndFinish()
             }
-        }
+        })
 
         ticket.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

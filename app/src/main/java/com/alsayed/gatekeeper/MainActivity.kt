@@ -620,7 +620,7 @@ class MainActivity : Activity() {
                 row.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(Ui.dp(this@MainActivity, 11), 0, Ui.dp(this@MainActivity, 8), 0)
-                    addView(TextView(this).apply {
+                    addView(TextView(this@MainActivity).apply {
                         text = Ui.safeAppLabel(this@MainActivity, pkg)
                         typeface = Ui.SANS_MEDIUM
                         textSize = 14f

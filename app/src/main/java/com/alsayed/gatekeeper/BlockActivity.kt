@@ -54,6 +54,17 @@ class BlockActivity : Activity() {
         uiPrefs().edit().remove(holdKey(pkg)).apply()
     }
 
+    private fun completeExpiredSessionIfNeeded(): Boolean {
+        val endedAt = Prefs.getSessionEnd(this)
+        if (endedAt in 1L..System.currentTimeMillis()) {
+            SessionEndDispatch.alertIfDue(this)
+            SessionAlarm.cancel(this)
+            Prefs.completeSessionPendingBreak(this)
+            return true
+        }
+        return false
+    }
+
     private val holdTick = object : Runnable {
         override fun run() {
             val leftMs = getHoldUntil(targetPkg) - System.currentTimeMillis()
@@ -71,12 +82,13 @@ class BlockActivity : Activity() {
 
     private val sessionTick = object : Runnable {
         override fun run() {
+            if (completeExpiredSessionIfNeeded()) {
+                buildScreen()
+                return
+            }
             val active = Prefs.isSessionActive(this@BlockActivity)
             val paused = Prefs.isSessionPaused(this@BlockActivity)
             if (!active && !paused) {
-                SessionAlarm.cancel(this@BlockActivity)
-                Prefs.endSession(this@BlockActivity)
-                Prefs.settleSession(this@BlockActivity)
                 buildScreen()
                 return
             }
@@ -91,7 +103,7 @@ class BlockActivity : Activity() {
             sessionTimerTv?.text = Ui.formatClock(left)
             sessionSubtitleTv?.text = if (active) "Focus session active" else "Session paused"
             if (active) {
-                handler.postDelayed(this, 1000L)
+                handler.postDelayed(this, left.coerceIn(50L, 1000L))
             }
         }
     }
@@ -140,6 +152,8 @@ class BlockActivity : Activity() {
         sessionTimerTv = null
         sessionSubtitleTv = null
         breakTimerTv = null
+
+        completeExpiredSessionIfNeeded()
 
         if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)) {
             buildSessionLockScreen()
@@ -227,7 +241,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this@BlockActivity).apply {
+            addView(TextView(this).apply {
                 this.text = text
                 typeface = Ui.SANS
                 textSize = 14.5f
@@ -246,7 +260,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this@BlockActivity).apply {
+            addView(TextView(this).apply {
                 this.text = text
                 typeface = Ui.SANS_MEDIUM
                 textSize = 14.5f
@@ -265,7 +279,7 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
-            addView(TextView(this@BlockActivity).apply {
+            addView(TextView(this).apply {
                 this.text = text
                 typeface = Ui.SANS
                 textSize = 13f
@@ -768,6 +782,12 @@ class BlockActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != requestToken) return@runOnUiThread
                 isSending = false
+
+                completeExpiredSessionIfNeeded()
+                if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || Prefs.isBreakActive(this)) {
+                    buildScreen()
+                    return@runOnUiThread
+                }
 
                 res.onSuccess { verdict ->
                     if (verdict.decision == "YES" && verdict.minutes > 0) {

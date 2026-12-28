@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
@@ -18,7 +19,6 @@ class GatekeeperService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerRunning = false
-    private var lastSeenAppPkg: String? = null
     private var lastBlockedPkg: String? = null
     private var lastKickTime: Long = 0L
 
@@ -40,7 +40,7 @@ class GatekeeperService : AccessibilityService() {
                     hasActiveUnlock = true
                 } else {
                     Prefs.clearExpiry(this@GatekeeperService, pkg)
-                    if (isAppVisible(pkg)) {
+                    if (isScreenInteractive() && isAppVisible(pkg)) {
                         forceExitToHome(pkg)
                     }
                 }
@@ -83,8 +83,6 @@ class GatekeeperService : AccessibilityService() {
         if (pkg == packageName || pkg == "com.android.systemui" || pkg == "com.samsung.android.app.cocktailbarservice") return
         if (isKeyboardPackage(pkg)) return
 
-        lastSeenAppPkg = pkg
-
         val blocked = Prefs.getBlockedPackages(this)
         if (!blocked.contains(pkg)) return
 
@@ -94,7 +92,7 @@ class GatekeeperService : AccessibilityService() {
         }
 
         val now = System.currentTimeMillis()
-        if (pkg == lastBlockedPkg && now - lastKickTime < 1500L) return
+        if (pkg == lastBlockedPkg && now - lastKickTime < 400L) return
         lastBlockedPkg = pkg
         lastKickTime = now
 
@@ -110,6 +108,15 @@ class GatekeeperService : AccessibilityService() {
         }
     }
 
+    private fun isScreenInteractive(): Boolean {
+        return try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+            pm.isInteractive
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     private fun isAppVisible(targetPkg: String): Boolean {
         try {
             for (w in windows) {
@@ -121,13 +128,16 @@ class GatekeeperService : AccessibilityService() {
         } catch (_: Exception) {
         }
 
-        val rootPkg = rootInActiveWindow?.packageName?.toString()
-        if (rootPkg == targetPkg) return true
-
-        return lastSeenAppPkg == targetPkg
+        val rootPkg = try {
+            rootInActiveWindow?.packageName?.toString()
+        } catch (_: Exception) {
+            null
+        }
+        return rootPkg == targetPkg
     }
 
     private fun forceExitToHome(pkg: String) {
+        if (!isScreenInteractive()) return
         val label = try {
             val info = packageManager.getApplicationInfo(pkg, 0)
             packageManager.getApplicationLabel(info).toString()
@@ -139,7 +149,7 @@ class GatekeeperService : AccessibilityService() {
         Toast.makeText(this, "⏰ وقتك خلص في $label!", Toast.LENGTH_LONG).show()
 
         handler.postDelayed({
-            if (isAppVisible(pkg)) {
+            if (isScreenInteractive() && isAppVisible(pkg)) {
                 performGlobalAction(GLOBAL_ACTION_HOME)
                 val home = Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)

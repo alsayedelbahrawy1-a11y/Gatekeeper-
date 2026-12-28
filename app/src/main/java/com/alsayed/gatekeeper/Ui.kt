@@ -97,19 +97,35 @@ object Ui {
         val initR = view.paddingRight
         val initB = view.paddingBottom
         view.setOnApplyWindowInsetsListener { v, insets ->
-            val top = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                insets.getInsets(WindowInsets.Type.statusBars()).top
+            val top: Int
+            val left: Int
+            val right: Int
+            val bottom: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sysBars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                top = sysBars.top
+                left = sysBars.left
+                right = sysBars.right
+                bottom = maxOf(sysBars.bottom, ime.bottom)
             } else {
+                val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    insets.displayCutout
+                } else {
+                    null
+                }
                 @Suppress("DEPRECATION")
-                insets.systemWindowInsetTop
-            }
-            val bottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
-            } else {
+                top = maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0)
                 @Suppress("DEPRECATION")
-                insets.systemWindowInsetBottom
+                left = maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
+                @Suppress("DEPRECATION")
+                right = maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
+                @Suppress("DEPRECATION")
+                bottom = maxOf(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
             }
-            v.setPadding(initL, initT + top, initR, initB + bottom)
+            v.setPadding(initL + left, initT + top, initR + right, initB + bottom)
             insets
         }
         view.requestApplyInsets()

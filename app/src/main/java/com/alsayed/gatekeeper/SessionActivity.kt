@@ -95,6 +95,9 @@ class SessionActivity : Activity() {
             focusMode = savedInstanceState.getBoolean(STATE_FOCUS, focusMode)
         }
         Ui.applyDarkWindow(this, Color.parseColor("#131C16"))
+        if (savedInstanceState == null && handleStartIntent(intent)) {
+            return
+        }
         val endedAt = Prefs.getSessionEnd(this)
         when {
             Prefs.pendingBreakPlan(this) != null -> showSessionDonePrompt()
@@ -118,7 +121,26 @@ class SessionActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (handleStartIntent(intent)) return
         refreshScreen()
+    }
+
+    /** بيبدأ جلسة قادمة من تاب Focus جوه SessionActivity عشان إذن الإشعارات ودليل الأذونات يشتغلوا من مكان واحد. */
+    private fun handleStartIntent(intent: Intent?): Boolean {
+        if (intent == null || !intent.hasExtra(EXTRA_START_MINUTES)) return false
+        val minutes = intent.getIntExtra(EXTRA_START_MINUTES, 0)
+        intent.removeExtra(EXTRA_START_MINUTES)
+        if (minutes !in 1..600) return false
+        if (Prefs.pendingBreakPlan(this) != null ||
+            Prefs.getSessionEnd(this) in 1L..System.currentTimeMillis() ||
+            Prefs.isBreakActive(this) ||
+            Prefs.isSessionActive(this) ||
+            Prefs.isSessionPaused(this)
+        ) {
+            return false
+        }
+        startSessionMinutes(minutes)
+        return true
     }
 
     private fun refreshScreen() {
@@ -770,6 +792,10 @@ class SessionActivity : Activity() {
             }
             parsed
         } else chosenMinutes
+        startSessionMinutes(minutes)
+    }
+
+    private fun startSessionMinutes(minutes: Int) {
         val askedRuntime = askNotificationPermissionIfNeeded()
         Prefs.clearPendingBreak(this)
         SessionAlarm.schedule(this, Prefs.startSession(this, minutes))
@@ -1340,6 +1366,7 @@ class SessionActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_START_MINUTES = "extra_start_minutes"
         private const val REQ_NOTIFICATIONS = 4201
         private const val STATE_MINUTES = "session_chosen_minutes"
         private const val STATE_CUSTOM = "session_custom_open"

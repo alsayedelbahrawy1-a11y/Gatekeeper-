@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private var appFilterProtectedOnly = false
     private var editingApiKey = false
     private var focusDurationMin = 25
+    private var skipNextAppRefresh = false
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
@@ -72,25 +73,52 @@ class MainActivity : Activity() {
             finish()
             return
         }
-        if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
+        if (savedInstanceState != null) {
+            currentTab = savedInstanceState.getInt(STATE_TAB, currentTab).coerceIn(0, 4)
+            selectedDayIdx = savedInstanceState.getInt(STATE_DAY_IDX, selectedDayIdx).coerceIn(0, 6)
+            searchQuery = savedInstanceState.getString(STATE_SEARCH, searchQuery) ?: ""
+            appFilterProtectedOnly = savedInstanceState.getBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
+            focusDurationMin = savedInstanceState.getInt(STATE_FOCUS_MIN, focusDurationMin).coerceIn(1, 600)
+        } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
             currentTab = SETTINGS_TAB
             pendingPermissionsScroll = true
         }
         Ui.applyDarkWindow(this)
         selectedPackages.clear()
         selectedPackages.addAll(Prefs.getBlockedPackages(this))
-        allApps = loadLaunchableApps()
+        refreshInstalledApps()
+        skipNextAppRefresh = true
         buildShell()
         renderCurrentTab()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_TAB, currentTab)
+        outState.putInt(STATE_DAY_IDX, selectedDayIdx)
+        outState.putString(STATE_SEARCH, searchQuery)
+        outState.putBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
+        outState.putInt(STATE_FOCUS_MIN, focusDurationMin)
+    }
+
     override fun onResume() {
         super.onResume()
-        if (!Prefs.isSessionActive(this) && !Prefs.isSessionPaused(this)) {
+        if (Prefs.getSessionEnd(this) in 1L..System.currentTimeMillis()) {
+            SessionEndDispatch.alertIfDue(this)
+        }
+        if (!Prefs.isSessionActive(this) &&
+            !Prefs.isSessionPaused(this) &&
+            Prefs.getSessionEnd(this) <= 0L
+        ) {
             Prefs.settleSession(this)
         }
         selectedPackages.clear()
         selectedPackages.addAll(Prefs.getBlockedPackages(this))
+        if (skipNextAppRefresh) {
+            skipNextAppRefresh = false
+        } else {
+            refreshInstalledApps()
+        }
         renderCurrentTab()
         if (pendingPermissionsScroll) {
             pendingPermissionsScroll = false
@@ -144,17 +172,23 @@ class MainActivity : Activity() {
 
     private fun updateLiveTimers() {
         val now = System.currentTimeMillis()
+        val sessionExpiredNow = Prefs.getSessionEnd(this) in 1L..now
+        if (sessionExpiredNow) {
+            SessionEndDispatch.alertIfDue(this)
+        }
+        val pendingBreak = Prefs.pendingBreakPlan(this) != null
         val sessionActive = Prefs.isSessionActive(this)
         val sessionPaused = Prefs.isSessionPaused(this)
         val breakActive = Prefs.isBreakActive(this)
         sessionCtaTextRef?.text = when {
+            pendingBreak -> "Session complete \u00B7 Break"
             breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(this))}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(this))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(this))}"
             else -> "Start Focus Session"
         }
 
-        var needRefresh = false
+        var needRefresh = sessionExpiredNow
         val breakEnd = Prefs.getBreakEnd(this)
         if (breakEnd in 1 until now) needRefresh = true
         for ((pkg, tv) in openWindowTimerRefs) {
@@ -177,6 +211,28 @@ class MainActivity : Activity() {
         }
         if (needRefresh) {
             renderTodayTab()
+        }
+    }
+
+    private fun isPackageInstalled(pkg: String): Boolean = try {
+        packageManager.getApplicationInfo(pkg, 0)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun refreshInstalledApps() {
+        val apps = loadLaunchableApps()
+        allApps = apps
+        if (apps.isNotEmpty()) {
+            val installed = apps.mapTo(HashSet(apps.size)) { it.second }
+            val stale = selectedPackages.filterNot { pkg ->
+                installed.contains(pkg) || isPackageInstalled(pkg)
+            }
+            if (stale.isNotEmpty()) {
+                selectedPackages.removeAll(stale.toSet())
+                Prefs.setBlockedPackages(this, selectedPackages)
+            }
         }
     }
 
@@ -490,16 +546,18 @@ class MainActivity : Activity() {
             body.addView(warnCard, cardLp(14))
         }
 
+        val pendingBreak = Prefs.pendingBreakPlan(this) != null
         val sessionActive = Prefs.isSessionActive(this)
         val sessionPaused = Prefs.isSessionPaused(this)
         val breakActive = Prefs.isBreakActive(this)
         val ctaLabel = when {
+            pendingBreak -> "Session complete \u00B7 Break"
             breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(this))}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(this))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(this))}"
             else -> "Start Focus Session"
         }
-        val sessionBtn = if (breakActive || sessionActive || sessionPaused) {
+        val sessionBtn = if (pendingBreak || breakActive || sessionActive || sessionPaused) {
             Ui.sageButton(this, ctaLabel, IconKind.STOPWATCH) {
                 startActivity(Intent(this, SessionActivity::class.java))
             }
@@ -1140,8 +1198,9 @@ class MainActivity : Activity() {
 
     private fun renderFocusTab() {
         val (scroll, body) = newTabScroll()
+        val pendingBreak = Prefs.pendingBreakPlan(this) != null
         val breakLive = Prefs.isBreakActive(this)
-        val sessionLive = Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || breakLive
+        val sessionLive = Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || breakLive || pendingBreak
 
         body.addView(Ui.singleLineEllipsize(TextView(this).apply {
             text = "Focus"
@@ -1298,11 +1357,13 @@ class MainActivity : Activity() {
         })
 
         val focusCta = when {
+            pendingBreak -> "Session complete \u00B7 Break"
             breakLive -> "Open Break"
             sessionLive -> "Open Active Session"
             else -> "Start Focus Session"
         }
         body.addView(Ui.creamButton(this, focusCta, IconKind.PLAY) {
+            val openIntent = Intent(this, SessionActivity::class.java)
             if (!sessionLive) {
                 val mins = if (customOpen) {
                     val p = customInput.text.toString().trim().toIntOrNull()
@@ -1312,9 +1373,9 @@ class MainActivity : Activity() {
                     }
                     p
                 } else focusDurationMin
-                SessionAlarm.schedule(this, Prefs.startSession(this, mins))
+                openIntent.putExtra(SessionActivity.EXTRA_START_MINUTES, mins)
             }
-            startActivity(Intent(this, SessionActivity::class.java))
+            startActivity(openIntent)
         })
 
         contentHost.removeAllViews()
@@ -1655,5 +1716,11 @@ class MainActivity : Activity() {
 
         /** رقم تاب الإعدادات في الشريط السفلي. */
         private const val SETTINGS_TAB = 4
+
+        private const val STATE_TAB = "main_tab"
+        private const val STATE_DAY_IDX = "main_day_idx"
+        private const val STATE_SEARCH = "main_search"
+        private const val STATE_PROTECTED_ONLY = "main_protected_only"
+        private const val STATE_FOCUS_MIN = "main_focus_min"
     }
 }

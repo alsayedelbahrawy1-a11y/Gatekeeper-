@@ -25,6 +25,9 @@ class OnboardingActivity : Activity() {
     private var selectedGoals = mutableListOf<String>()
     private var goalMinutes = 120
     private var userName = ""
+    private var apiKeyDraft = ""
+    private var nameInputView: EditText? = null
+    private var apiKeyInputView: EditText? = null
 
     private val goalOptions = listOf(
         "Reduce screen time",
@@ -42,7 +45,26 @@ class OnboardingActivity : Activity() {
         userName = Prefs.getName(this)
         selectedGoals = Prefs.getGoals(this).toMutableList()
         goalMinutes = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+        apiKeyDraft = Prefs.getApiKey(this)
+        if (savedInstanceState != null) {
+            step = savedInstanceState.getInt(STATE_STEP, 0).coerceIn(0, totalSteps - 1)
+            userName = savedInstanceState.getString(STATE_NAME, userName) ?: userName
+            savedInstanceState.getStringArrayList(STATE_GOALS)?.let { saved ->
+                selectedGoals = saved.toMutableList()
+            }
+            goalMinutes = savedInstanceState.getInt(STATE_GOAL_MINUTES, goalMinutes).coerceIn(5, 960)
+        }
         renderStep()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        nameInputView?.let { userName = it.text.toString() }
+        apiKeyInputView?.let { apiKeyDraft = it.text.toString() }
+        outState.putInt(STATE_STEP, step)
+        outState.putString(STATE_NAME, userName)
+        outState.putStringArrayList(STATE_GOALS, ArrayList(selectedGoals))
+        outState.putInt(STATE_GOAL_MINUTES, goalMinutes)
     }
 
     override fun onResume() {
@@ -64,6 +86,9 @@ class OnboardingActivity : Activity() {
     }
 
     private fun renderStep() {
+        nameInputView = null
+        apiKeyInputView = null
+
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -184,6 +209,7 @@ class OnboardingActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 28f), Ui.LINE_STRONG, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@OnboardingActivity, 20), 0, Ui.dp(this@OnboardingActivity, 20), 0)
         }
+        nameInputView = nameInput
 
         val sendBtn = Ui.circleIconButton(
             this,
@@ -496,7 +522,7 @@ class OnboardingActivity : Activity() {
 
         val input = EditText(this).apply {
             hint = "Paste Gemini API key..."
-            setText(Prefs.getApiKey(this@OnboardingActivity))
+            setText(apiKeyDraft)
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
             typeface = Ui.SANS
@@ -506,6 +532,7 @@ class OnboardingActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@OnboardingActivity, 16f), Ui.LINE_STRONG, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 14), Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 14))
         }
+        apiKeyInputView = input
         body.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)))
 
         val errTv = TextView(this).apply {
@@ -525,6 +552,7 @@ class OnboardingActivity : Activity() {
                 errTv.visibility = View.VISIBLE
                 return@creamButton
             }
+            apiKeyDraft = k
             Prefs.setApiKey(this, k)
             step = 7
             renderStep()
@@ -617,5 +645,12 @@ class OnboardingActivity : Activity() {
             startActivity(intent)
             finish()
         })
+    }
+
+    companion object {
+        private const val STATE_STEP = "onb_step"
+        private const val STATE_NAME = "onb_name"
+        private const val STATE_GOALS = "onb_goals"
+        private const val STATE_GOAL_MINUTES = "onb_goal_minutes"
     }
 }

@@ -89,7 +89,6 @@ object SessionCountdownNotifier {
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setSilent(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_STOPWATCH)
                 .setContentIntent(pending)

@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='17' versionName='2.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='18' versionName='2.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -65,14 +65,14 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -84,6 +84,13 @@ jobs:
           else
             echo "FAIL: Good morning greeting missing from the dex"; exit 1
           fi
+          for label in "Exact alarms" "Not needed" "Open Settings"; do
+            if strings /tmp/apkdex/classes*.dex | grep -q "$label"; then
+              echo "ok: \"$label\" is in the dex"
+            else
+              echo "FAIL: \"$label\" missing from the dex"; exit 1
+            fi
+          done
           echo "--- signature"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | head -4
@@ -98,14 +105,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.0
-          name: Awareness 2.6.0
+          tag_name: v2.7.0
+          name: Awareness 2.7.0
           body: |
-            نسخة 2.6 — جلسة أفقية، منبّه حقيقي للجلسة، وصوت خلفية:
-            - **الوضع الأفقي:** شاشة الجلسة بقت بتلف مع الموبايل. العدّاد والعنوان وشريط التقدّم فوق على الشمال، والتطبيقات المقفولة وأزرار التوقف والإنهاء على اليمين، وشاشة الإعداد بقت عمودين، وشاشة الاستراحة بقت صف واحد بحلقة أصغر عشان تطلع في الشاشة القصيرة. تدوير في نص جلسة أو في نص استراحة بيكمّل من نفس الحالة.
-            - **منبّه حقيقي:** المنبّه بقى من AlarmManager بيصحّي الموبايل في وقت نهاية الجلسة حتى لو نايم، مع إشعار في الشريط. وبيتعاد تسليحه بعد ريستارت الجهاز.
-            - **إذن المنبّهات الدقيقة:** على أندرويد ١٢ وطالع، لو الإذن مقفول بيظهر سطر هادي في شاشة الإعداد بيقول إن التنبيه ممكن ميصحيش موبايل نايم، والضغط عليه بيفتح الإعداد. من غير إذن، المنبّه لسه بيصحّي الجهاز بس ممكن يتأخر.
-            - **صوت خلفية:** شريحة صوت جنب شريحة الستايل، بتلف Off ← Rain ← Morning، والاختيار بيتحفظ. الصوت بيلف على ستريم الموسيقى بصوت هادي، بيقف مع الإيقاف المؤقت، وبيرجع مع الكمل، وبيقف تمامًا مع نهاية الجلسة أو شاشة الاستراحة.
-            - **إشعار ساكت:** قناة الإشعارات بقت من غير صوت ولا رجّة، عشان الرجّة والصوت يطلعوا مرة واحدة بس من التطبيق نفسه.
-            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD، نافذة الفتح، تحدي الشيل، قواعد الاستراحة، الخلفيات المتحركة التلاتة، سطر الترحيب، والباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.5.
+            نسخة 2.7: شاشة أفقية متوازنة، وخلفية أكبر، وأذونات باينة.
+            - **الوضع الأفقي:** العدّاد والعنوان وشريط التقدّم بقوا في وسط المساحة اللي على الشمال، والتطبيقات المقفولة مع أزرار التوقف والإنهاء بقت كتلة واحدة تحت على اليمين، والفراغ اللي كان في النص اختفى.
+            - **الخلفية في الأفقي:** الرسمة بقت بتتكبّر من بُعد الشاشة الأكبر بدل أصغر بُعد، فبقت تملأ الشاشة العريضة وواقفة على الأرض، والعدّاد وشريط التقدّم فضلوا فوقيها. نفس الرسمة ونفس التلات ستايلات ونفس النمو مع تقدّم الجلسة.
+            - **الأذونات:** قسم الأذونات في الإعدادات بقى فيه صفين جداد (الإشعارات والمنبّهات الدقيقة)، كل صف بيقول حالته (شغال / مقفول / مش مطلوب على الإصدار ده)، والضغط على الصف المقفول بيفتح المكان الصح في إعدادات النظام، والصفوف بتتحدّث لوحدها لما ترجع للتطبيق.
+            - **دليل بدء الجلسة:** أول ما تبدأ جلسة والإشعارات أو المنبّهات الدقيقة مقفولة، بيظهر ديالوج واحد بيقول الناقص وزرار واحد بيفتح قسم الأذونات. بيظهر مرة واحدة بس في عمر التثبيت، ومش بيمنع بدء الجلسة. سطر التنبيه القديم في شاشة الإعداد فضل زي ما هو.
+            - **اللي متغيّرش:** الحجب عند الفتح، سبب واحد وحكم واحد، الـHOLD، نافذة الفتح، تحدي الشيل، قواعد الاستراحة، الخلفيات التلاتة، الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.6.
           files: app/build/outputs/apk/debug/app-debug.apk

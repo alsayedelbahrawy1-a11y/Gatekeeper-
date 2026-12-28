@@ -3,10 +3,12 @@ package com.alsayed.gatekeeper
 import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +19,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -39,6 +42,8 @@ class SessionActivity : Activity() {
     private var sceneView: SessionSceneView? = null
     private var topSpacerLp: LinearLayout.LayoutParams? = null
     private var exactAlarmNoticeShown = false
+    private var permissionsDialog: Dialog? = null
+    private var pendingPermissionsRecap = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -367,8 +372,8 @@ class SessionActivity : Activity() {
         return root
     }
 
-    /** زرار التوقف وزرار الإنهاء البدري، نفس الشكل في الوضعين. */
-    private fun buildSessionControls(): View {
+    /** زرار التوقف/الكمل، نفس الشكل في الوضعين. */
+    private fun buildPauseButton(): FrameLayout {
         val pauseIcon = VectorIconView(
             this,
             if (Prefs.isSessionPaused(this)) IconKind.PLAY else IconKind.PAUSE,
@@ -404,7 +409,11 @@ class SessionActivity : Activity() {
                 }
             }
         }
+        return pauseBtn
+    }
 
+    /** زرار الإنهاء البدري، نفس الشكل في الوضعين. */
+    private fun buildEndEarlyButton(): TextView {
         val endEarlyBtn = TextView(this).apply {
             text = "End early"
             typeface = Ui.SANS_MEDIUM
@@ -440,13 +449,18 @@ class SessionActivity : Activity() {
             }
         }
 
+        return endEarlyBtn
+    }
+
+    /** صف التحكم في الوضع الرأسي: وقفة + إنهاء بدري. */
+    private fun buildSessionControls(): View {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(pauseBtn, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
+            addView(buildPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 12)
             })
-            addView(endEarlyBtn, LinearLayout.LayoutParams(0, Ui.dp(this@SessionActivity, 52), 1f))
+            addView(buildEndEarlyButton(), LinearLayout.LayoutParams(0, Ui.dp(this@SessionActivity, 52), 1f))
         }
     }
 
@@ -566,9 +580,99 @@ class SessionActivity : Activity() {
             }
             parsed
         } else chosenMinutes
-        askNotificationPermissionIfNeeded()
+        val askedRuntime = askNotificationPermissionIfNeeded()
         SessionAlarm.schedule(this, Prefs.startSession(this, minutes))
         renderActive()
+        // دليل الأذونات: بعد ما الجلسة تبدأ، مرة واحدة بس في عمر التثبيت، ومش بيمنع البدء.
+        if (askedRuntime) {
+            pendingPermissionsRecap = true
+        } else {
+            handler.postDelayed({ maybeShowPermissionsRecap() }, 500L)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFICATIONS && pendingPermissionsRecap) {
+            pendingPermissionsRecap = false
+            handler.postDelayed({ maybeShowPermissionsRecap() }, 300L)
+        }
+    }
+
+    /**
+     * دليل الأذونات اللي المستخدم مش لاقي ليها سويتش: بيظهر مرة واحدة بس في عمر
+     * التثبيت لو الإشعارات أو المنبّهات الدقيقة ناقصة، وبيودّي على قسم الأذونات
+     * في شاشة إعدادات التطبيق. مش بيمنع بدء الجلسة ولا بيوقف حاجة شغالة.
+     */
+    private fun maybeShowPermissionsRecap() {
+        if (isFinishing || isDestroyed) return
+        if (Prefs.permissionRecapShown(this)) return
+        val missing = AppPermissions.missingLabels(this)
+        if (missing.isEmpty()) return
+        Prefs.setPermissionRecapShown(this, true)
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = Ui.cardBg(this@SessionActivity, Ui.BG, 24, Ui.LINE_STRONG)
+            setPadding(Ui.dp(this@SessionActivity, 20), Ui.dp(this@SessionActivity, 20), Ui.dp(this@SessionActivity, 20), Ui.dp(this@SessionActivity, 18))
+            addView(TextView(this@SessionActivity).apply {
+                text = if (missing.size == 1) "One permission is off" else "Two permissions are off"
+                typeface = Ui.SERIF
+                textSize = 23f
+                setTextColor(Ui.TEXT)
+            })
+            addView(TextView(this@SessionActivity).apply {
+                text = "The session starts anyway, but these keep alerts reliable in the background:"
+                typeface = Ui.SANS
+                textSize = 13f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@SessionActivity, 8), 0, 0)
+            })
+            missing.forEach { label ->
+                addView(TextView(this@SessionActivity).apply {
+                    text = "\u00B7  $label"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 14f
+                    setTextColor(Ui.SAGE)
+                    setPadding(0, Ui.dp(this@SessionActivity, 10), 0, 0)
+                })
+            }
+            addView(
+                Ui.creamButton(this@SessionActivity, "Open Settings") {
+                    dialog.dismiss()
+                    AppPermissions.openAppSettingsSection(this@SessionActivity)
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SessionActivity, 52)).apply {
+                    topMargin = Ui.dp(this@SessionActivity, 18)
+                }
+            )
+        }
+
+        val frame = FrameLayout(this).apply {
+            setPadding(Ui.dp(this@SessionActivity, 18), 0, Ui.dp(this@SessionActivity, 18), 0)
+            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        dialog.setContentView(frame)
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+        permissionsDialog = dialog
+    }
+
+    override fun onDestroy() {
+        permissionsDialog?.dismiss()
+        permissionsDialog = null
+        handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
+        super.onDestroy()
     }
 
     /** شاشة إعداد الجلسة في الوضع الأفقي: الطول والشيبس على الشمال، والبدء على اليمين. */
@@ -723,20 +827,21 @@ class SessionActivity : Activity() {
         return root
     }
 
-    /** شاشة الجلسة في الوضع الأفقي: العدّاد فوق على الشمال، والتحكم على اليمين. */
+    /**
+     * شاشة الجلسة في الوضع الأفقي: العنوان والشيبسين فوق، العدّاد في وسط المساحة الفاضلة،
+     * وتحتهم صف واحد فيه التطبيقات المقفولة مع أزرار التوقف والإنهاء.
+     */
     private fun buildActiveLandscape(scene: SessionSceneView): View {
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 14))
-        }
-
-        val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 16))
         }
 
-        left.addView(LinearLayout(this).apply {
+        // فوق: عنوان الجلسة على الشمال، والشيبسين وزرار الإغلاق على اليمين.
+        root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(LinearLayout(this@SessionActivity).apply {
@@ -771,7 +876,7 @@ class SessionActivity : Activity() {
                     tintColor = Ui.TEXT
                 ) { finish() }
             )
-        })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
@@ -787,28 +892,29 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 8))
         }
 
+        // وسط: العدّاد في نص المساحة اللي فاضلة بين الهيدر وصف التحكم.
         topSpacerLp = null
-        left.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.15f))
-        left.addView(countdownTv)
-        left.addView(subtitleTv)
-        left.addView(buildTrack(), LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)).apply {
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(subtitleTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(buildTrack(), LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })
-        left.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
-        val right = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        }
-        right.addView(buildAppsPill(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this@SessionActivity, 10)
-        })
-        right.addView(buildSessionControls(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        // تحت: صف واحد فيه التطبيقات المقفولة والتوقف والإنهاء البدري، على اليمين.
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            addView(buildAppsPill())
+            addView(buildPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
+                marginStart = Ui.dp(this@SessionActivity, 12)
+            })
+            addView(buildEndEarlyButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 150), Ui.dp(this@SessionActivity, 52)).apply {
+                marginStart = Ui.dp(this@SessionActivity, 10)
+            })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        root.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        root.addView(right, LinearLayout.LayoutParams(Ui.dp(this, 230), LinearLayout.LayoutParams.MATCH_PARENT).apply {
-            marginStart = Ui.dp(this@SessionActivity, 20)
-        })
         return root
     }
 
@@ -949,13 +1055,15 @@ class SessionActivity : Activity() {
         }
     }
 
-    /** طلب إذن الإشعارات وقت بدء الجلسة، مرة واحدة، ومن غير ما يمنع بدء الجلسة. */
-    private fun askNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        try {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+    /** طلب إذن الإشعارات وقت بدء الجلسة، مرة واحدة، ومن غير ما يمنع بدء الجلسة. بيرجّع هل طلب فعلًا. */
+    private fun askNotificationPermissionIfNeeded(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        return try {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+            true
         } catch (_: Throwable) {
+            false
         }
     }
 

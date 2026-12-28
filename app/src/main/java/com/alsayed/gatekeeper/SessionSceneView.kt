@@ -201,12 +201,21 @@ class SessionSceneView(context: Context) : View(context) {
         return smooth((p - start) / (end - start))
     }
 
+    /**
+     * مرجع الحجم اللي الرسمة بتتكبّر بيه. في الوضع الرأسي أصغر بُعد زي الأصل،
+     * وفي الأفقي أكبر بُعد (محدود) عشان الرسمة تملأ الشاشة العريضة بدل ما تبقى صغيرة في النص.
+     */
+    private fun sceneBase(w: Float, h: Float): Float {
+        if (w <= h) return min(w, h)
+        return min(max(w, h) * 0.60f, min(w, h) * 1.35f)
+    }
+
     private fun ensureSilkShaders(w: Float, h: Float) {
         if (w == cachedW && h == cachedH && silkVeilShaders[0] != null) return
         val isLand = w > h
-        val scale = min(w, h) / 386f
+        val scale = sceneBase(w, h) / 386f
         silkBands.forEachIndexed { i, b ->
-            val yCenter = h * (if (isLand) b.y + 0.04f else b.y)
+            val yCenter = h * (if (isLand) b.y + 0.16f else b.y)
             val amp = b.amp * (if (isLand) 0.70f else 1.0f) * scale
             val aTop = (b.fillAlpha * 255f).toInt().coerceIn(0, 255)
             val aMid = (b.fillAlpha * 0.45f * 255f).toInt().coerceIn(0, 255)
@@ -221,7 +230,7 @@ class SessionSceneView(context: Context) : View(context) {
                 Shader.TileMode.CLAMP
             )
         }
-        val cY = h * (if (isLand) 0.36f else 0.38f)
+        val cY = h * (if (isLand) 0.42f else 0.38f)
         val rMask = min(w, h) * 0.42f
         silkMaskPaint.shader = RadialGradient(
             w * 0.5f, cY, rMask.coerceAtLeast(1f),
@@ -404,8 +413,8 @@ class SessionSceneView(context: Context) : View(context) {
         drawBaseBg(canvas, w, h, 0.76f, lerp(0.07f, 0.17f, p))
 
         val isLand = w > h
-        val baseY = h * (if (isLand) 0.86f else 0.84f)
-        val unit = min(w, h) * (if (isLand) 0.25f else 0.27f)
+        val baseY = h * (if (isLand) 1.10f else 0.84f)
+        val unit = sceneBase(w, h) * (if (isLand) 0.25f else 0.27f)
         val s = unit / 104f
         val cx = w * 0.5f
         val breeze = sin(simTime * 1.15f) * 4.5f * s
@@ -516,13 +525,13 @@ class SessionSceneView(context: Context) : View(context) {
         ensureSilkShaders(w, h)
 
         val isLand = w > h
-        val scale = min(w, h) / 386f
+        val scale = sceneBase(w, h) / 386f
         val steps = 80
         val piF = PI.toFloat()
 
         for (i in silkBands.indices) {
             val b = silkBands[i]
-            val yCenter = h * (if (isLand) b.y + 0.04f else b.y)
+            val yCenter = h * (if (isLand) b.y + 0.16f else b.y)
             val amp = b.amp * (if (isLand) 0.70f else 1.0f) * scale
 
             path.reset()
@@ -560,7 +569,7 @@ class SessionSceneView(context: Context) : View(context) {
             canvas.drawPath(path, strokePaint)
         }
 
-        val cY = h * (if (isLand) 0.36f else 0.38f)
+        val cY = h * (if (isLand) 0.42f else 0.38f)
         val rMask = min(w, h) * 0.42f
         canvas.drawCircle(w * 0.5f, cY, rMask, silkMaskPaint)
     }
@@ -589,10 +598,10 @@ class SessionSceneView(context: Context) : View(context) {
         drawBaseBg(canvas, w, h, 0.66f, lerp(0.06f, 0.16f, p))
 
         val isLand = w > h
-        val s = min(w, h) / 386f
+        val s = sceneBase(w, h) / 386f
         val cx = w * 0.5f
-        val cy = h * (if (isLand) 0.68f else 0.66f)
-        val maxR = min(w, h) * (if (isLand) 0.34f else 0.42f)
+        val cy = h * (if (isLand) 0.88f else 0.66f)
+        val maxR = sceneBase(w, h) * (if (isLand) 0.26f else 0.42f)
         val rings = 12
         val totalProgress = p * rings
         val stepsPerRing = 96

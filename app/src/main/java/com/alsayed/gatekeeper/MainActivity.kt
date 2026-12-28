@@ -41,6 +41,9 @@ class MainActivity : Activity() {
     private lateinit var tabContainers: List<LinearLayout>
 
     private var sessionCtaTextRef: TextView? = null
+    private var settingsScrollRef: ScrollView? = null
+    private var permissionsCardRef: View? = null
+    private var pendingPermissionsScroll = false
     private val openWindowTimerRefs = mutableMapOf<String, TextView>()
     private val openWindowDrainRefs = mutableMapOf<String, View>()
     private var appsCountLabelRef: TextView? = null
@@ -69,6 +72,10 @@ class MainActivity : Activity() {
             finish()
             return
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
+            currentTab = SETTINGS_TAB
+            pendingPermissionsScroll = true
+        }
         Ui.applyDarkWindow(this)
         selectedPackages.clear()
         selectedPackages.addAll(Prefs.getBlockedPackages(this))
@@ -85,7 +92,34 @@ class MainActivity : Activity() {
         selectedPackages.clear()
         selectedPackages.addAll(Prefs.getBlockedPackages(this))
         renderCurrentTab()
+        if (pendingPermissionsScroll) {
+            pendingPermissionsScroll = false
+            scrollToPermissions()
+        }
         startTickerIfNeeded()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent == null) return
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false)) {
+            currentTab = SETTINGS_TAB
+            pendingPermissionsScroll = true
+            updateTabStyles()
+            renderCurrentTab()
+            pendingPermissionsScroll = false
+            scrollToPermissions()
+        }
+    }
+
+    /** بينزّل شاشة الإعدادات لحد قسم الأذونات (بيفتح من دليل بدء الجلسة). */
+    private fun scrollToPermissions() {
+        val scroll = settingsScrollRef ?: return
+        val card = permissionsCardRef ?: return
+        scroll.post {
+            scroll.smoothScrollTo(0, (card.top - Ui.dp(this, 8)).coerceAtLeast(0))
+        }
     }
 
     override fun onPause() {
@@ -271,6 +305,8 @@ class MainActivity : Activity() {
         appsCountLabelRef = null
         appsListContainerRef = null
         focusEndsRef = null
+        settingsScrollRef = null
+        permissionsCardRef = null
         when (currentTab) {
             0 -> renderTodayTab()
             1 -> renderStatsTab()
@@ -1291,7 +1327,14 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun renderSettingsTab() {
         val (scroll, body) = newTabScroll()
+        settingsScrollRef = scroll
         val permsGranted = Ui.countPermissionsGranted(this)
+        val notifState = AppPermissions.notificationsState(this)
+        val alarmState = AppPermissions.exactAlarmsState(this)
+        val extraTotal = listOf(notifState, alarmState).count { it != AppPermissions.State.NOT_NEEDED }
+        val extraOn = listOf(notifState, alarmState).count { it == AppPermissions.State.ON }
+        val permsReady = permsGranted + extraOn
+        val permsTotal = 3 + extraTotal
 
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1303,7 +1346,7 @@ class MainActivity : Activity() {
                 textSize = 29f
                 setTextColor(Ui.TEXT)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.statusBadge(this@MainActivity, "$permsGranted/3 Ready", permsGranted == 3))
+            addView(Ui.statusBadge(this@MainActivity, "$permsReady/$permsTotal Ready", permsReady == permsTotal))
         })
 
         val permsCard = LinearLayout(this).apply {
@@ -1367,6 +1410,90 @@ class MainActivity : Activity() {
         permRow(IconKind.BATTERY, "Unrestricted Battery", "Stops timer delays \u00B7 <1%/day", Ui.isBatteryUnrestricted(this)) {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         }
+
+        /**
+         * صف إذن بحالة من النظام (شغال / مقفول / مش مطلوب على الإصدار ده).
+         * الصف بيتفتح بس لما الإذن يكون مقفول، وبيودّي للمكان الصح في إعدادات النظام.
+         */
+        fun stateBadge(state: AppPermissions.State): View = when (state) {
+            AppPermissions.State.ON -> Ui.statusBadge(this, state.label, true)
+            AppPermissions.State.OFF -> Ui.statusBadge(this, state.label, false)
+            else -> TextView(this).apply {
+                text = state.label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11f
+                setTextColor(Ui.DIM)
+                background = Ui.roundRect(
+                    Ui.SURFACE_3,
+                    Ui.dpf(this@MainActivity, 99f),
+                    Ui.LINE,
+                    Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
+                )
+                setPadding(Ui.dp(this@MainActivity, 11), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 11), Ui.dp(this@MainActivity, 5))
+            }
+        }
+
+        fun permStateRow(icon: IconKind, title: String, desc: String, state: AppPermissions.State, onTap: () -> Unit) {
+            val off = state == AppPermissions.State.OFF
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = off
+                isFocusable = off
+                setPadding(0, Ui.dp(this@MainActivity, 9), 0, Ui.dp(this@MainActivity, 9))
+                if (off) {
+                    setOnClickListener {
+                        IconAnim.tapBounce(this)
+                        try { onTap() } catch (_: Exception) {}
+                    }
+                }
+            }
+            row.addView(
+                Ui.iconChip(
+                    this, icon,
+                    tint = if (off) Ui.AMBER else Ui.GREEN,
+                    bg = if (off) Color.parseColor("#231E14") else Color.parseColor("#182317"),
+                    border = if (off) Color.parseColor("#3E331F") else Color.parseColor("#2B3E28")
+                ),
+                LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) }
+            )
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = title
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(Ui.TEXT)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = desc
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(stateBadge(state))
+            permsCard.addView(row)
+        }
+
+        val notifRowState = AppPermissions.notificationsState(this)
+        val alarmRowState = AppPermissions.exactAlarmsState(this)
+        permsCard.addView(Ui.divider(this, 2))
+        permStateRow(
+            IconKind.BELL,
+            "Notifications",
+            "Needed on Android 13+ \u00B7 session alerts and reminders",
+            notifRowState
+        ) { AppPermissions.openNotificationSettings(this) }
+        permsCard.addView(Ui.divider(this, 2))
+        permStateRow(
+            IconKind.STOPWATCH,
+            "Exact alarms",
+            "Needed on Android 12+ \u00B7 wakes a sleeping phone at session end",
+            alarmRowState
+        ) { AppPermissions.openExactAlarmSettings(this) }
+
         body.addView(permsCard, cardLp(14))
 
         val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
@@ -1523,5 +1650,13 @@ class MainActivity : Activity() {
 
         contentHost.removeAllViews()
         contentHost.addView(scroll)
+    }
+
+    companion object {
+        /** يفتح شاشة الإعدادات على قسم الأذونات مباشرة. */
+        const val EXTRA_OPEN_PERMISSIONS = "open_permissions_section"
+
+        /** رقم تاب الإعدادات في الشريط السفلي. */
+        private const val SETTINGS_TAB = 4
     }
 }

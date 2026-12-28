@@ -41,7 +41,8 @@ enum class IconKind {
     CHEVRON_RIGHT,
     GLOBE,
     CHAT,
-    STOPWATCH
+    STOPWATCH,
+    BELL
 }
 
 object IconAnim {
@@ -474,6 +475,19 @@ class VectorIconView(
                 path.lineTo(9.5f, 9f)
                 path.close()
                 canvas.drawPath(path, strokePaint)
+            }
+            IconKind.BELL -> {
+                path.reset()
+                path.moveTo(5.8f, 17.4f)
+                path.cubicTo(7.6f, 16.1f, 7.5f, 13.1f, 7.5f, 11.2f)
+                path.cubicTo(7.5f, 8.4f, 9.4f, 6.6f, 12f, 6.6f)
+                path.cubicTo(14.6f, 6.6f, 16.5f, 8.4f, 16.5f, 11.2f)
+                path.cubicTo(16.5f, 13.1f, 16.4f, 16.1f, 18.2f, 17.4f)
+                path.close()
+                if (filled) canvas.drawPath(path, softFillPaint)
+                canvas.drawPath(path, strokePaint)
+                canvas.drawLine(10.3f, 20f, 13.7f, 20f, strokePaint)
+                canvas.drawLine(12f, 3.6f, 12f, 6.6f, strokePaint)
             }
             IconKind.ROTATE -> {
                 rect.set(4.5f, 4.5f, 19.5f, 19.5f)

@@ -44,6 +44,9 @@ object Prefs {
     /** صوت الخلفية في الجلسة: off / rain / morning. */
     private const val KEY_SESSION_SOUND = "session_sound"
 
+    /** دليل الأذونات اللي بيظهر مرة واحدة بس عند بدء الجلسة. */
+    private const val KEY_PERMISSION_RECAP = "permission_recap_shown"
+
     private const val KEY_ONBOARDED = "onboarding_done"
     private const val KEY_NAME = "user_name"
     private const val KEY_GOALS = "user_goals"
@@ -367,6 +370,15 @@ object Prefs {
         val end = getSessionEnd(c)
         if (end <= 0L) return false
         return System.currentTimeMillis() < end || alertedSessionEnd(c) != end
+    }
+
+    // ---------- دليل الأذونات ----------
+
+    /** هل دليل الأذونات اللي بيظهر عند بدء الجلسة اتفرج عليه قبل كده (مرة واحدة في عمر التثبيت). */
+    fun permissionRecapShown(c: Context): Boolean = sp(c).getBoolean(KEY_PERMISSION_RECAP, false)
+
+    fun setPermissionRecapShown(c: Context, shown: Boolean) {
+        sp(c).edit().putBoolean(KEY_PERMISSION_RECAP, shown).apply()
     }
 
     // ---------- أرقام اليوم والسلسلة ----------

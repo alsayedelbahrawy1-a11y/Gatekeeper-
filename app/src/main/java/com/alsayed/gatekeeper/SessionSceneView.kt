@@ -59,6 +59,7 @@ class SessionSceneView(context: Context) : View(context) {
     private var progress: Float = 0f
     private var isPaused: Boolean = false
     private var isRunning: Boolean = false
+    private var frameScheduled: Boolean = false
     private var simTime: Float = 0f
     private var lastFrameMs: Long = 0L
 
@@ -72,6 +73,28 @@ class SessionSceneView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(Color.argb(255, 243, 239, 226), Color.argb(0, 243, 239, 226)),
+            null,
+            Shader.TileMode.CLAMP
+        )
+    }
+    private val nibGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(
+                Color.argb(242, 243, 239, 226),
+                Color.argb(107, 198, 213, 176),
+                Color.argb(0, 198, 213, 176)
+            ),
+            floatArrayOf(0f, 0.4f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
     private val silkMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val fillPath = Path()
@@ -84,6 +107,15 @@ class SessionSceneView(context: Context) : View(context) {
     private var cachedSilkW = 0f
     private var cachedSilkH = 0f
     private val silkVeilShaders = arrayOfNulls<Shader>(6)
+
+    // Reusable scratch fields so onDraw allocates nothing per frame.
+    private var curveEndX = 0f
+    private var curveEndY = 0f
+    private val bloomX = FloatArray(8)
+    private val bloomY = FloatArray(8)
+    private val bloomScale = FloatArray(8)
+    private val bloomG = FloatArray(8)
+    private val bloomPetals = IntArray(8)
 
     private data class SubBough(
         val t: Float,
@@ -108,6 +140,25 @@ class SessionSceneView(context: Context) : View(context) {
         val w: Float,
         val bloomAt: Float = -1f,
         val subs: List<SubBough> = emptyList()
+    )
+
+    private val botanicalBoughs = listOf(
+        MainBough(0.26f, -0.26f, -0.12f, -0.62f, -0.32f, 0.12f, 0.56f, 1.7f, subs = listOf(
+            SubBough(0.45f, -0.10f, -0.18f, -0.24f, -0.34f, 0.34f, 0.74f, 1.1f, 0.72f),
+            SubBough(0.72f, -0.16f,  0.02f, -0.32f, -0.12f, 0.44f, 0.80f, 1.0f)
+        )),
+        MainBough(0.34f,  0.28f, -0.14f,  0.64f, -0.28f, 0.16f, 0.60f, 1.7f, subs = listOf(
+            SubBough(0.42f,  0.12f, -0.18f,  0.26f, -0.36f, 0.38f, 0.76f, 1.1f, 0.76f),
+            SubBough(0.74f,  0.18f,  0.02f,  0.34f, -0.10f, 0.48f, 0.82f, 1.0f)
+        )),
+        MainBough(0.55f,  0.12f, -0.18f, -0.18f, -0.42f, 0.25f, 0.68f, 1.4f, subs = listOf(
+            SubBough(0.55f, -0.14f, -0.12f, -0.30f, -0.18f, 0.50f, 0.84f, 0.95f)
+        )),
+        MainBough(0.62f, -0.10f, -0.20f,  0.28f, -0.42f, 0.28f, 0.72f, 1.4f, subs = listOf(
+            SubBough(0.52f,  0.14f, -0.10f,  0.30f, -0.16f, 0.52f, 0.86f, 0.95f)
+        )),
+        MainBough(0.85f, -0.10f, -0.16f, -0.22f, -0.30f, 0.40f, 0.78f, 1.25f, bloomAt = 0.82f),
+        MainBough(0.88f,  0.10f, -0.15f,  0.20f, -0.28f, 0.42f, 0.80f, 1.25f)
     )
 
     private data class SilkBand(
@@ -139,17 +190,37 @@ class SessionSceneView(context: Context) : View(context) {
         private const val SILK_LAND_AMP = 0.64f
     }
 
+    private fun needsContinuousAnimation(): Boolean =
+        isRunning && !isPaused && style != SessionSceneStyle.CONTOUR
+
+    private fun ensureFrameLoop() {
+        if (!needsContinuousAnimation()) {
+            removeCallbacks(frameRunnable)
+            frameScheduled = false
+            return
+        }
+        if (frameScheduled) return
+        frameScheduled = true
+        lastFrameMs = SystemClock.uptimeMillis()
+        removeCallbacks(frameRunnable)
+        postOnAnimation(frameRunnable)
+    }
+
     private val frameRunnable = object : Runnable {
         override fun run() {
-            if (!isRunning) return
+            frameScheduled = false
+            if (!needsContinuousAnimation()) return
             val now = SystemClock.uptimeMillis()
-            if (lastFrameMs > 0L && !isPaused) {
+            if (lastFrameMs > 0L) {
                 val dt = ((now - lastFrameMs) / 1000f).coerceIn(0f, 0.05f)
                 simTime += dt
             }
             lastFrameMs = now
             invalidate()
-            postOnAnimationDelayed(this, 16L)
+            if (needsContinuousAnimation()) {
+                frameScheduled = true
+                postOnAnimation(this)
+            }
         }
     }
 
@@ -159,6 +230,7 @@ class SessionSceneView(context: Context) : View(context) {
             SessionScenePrefs.set(context, newStyle)
             cachedGlowY = -1f
             invalidate()
+            ensureFrameLoop()
         }
     }
 
@@ -173,19 +245,19 @@ class SessionSceneView(context: Context) : View(context) {
     }
 
     fun setPaused(paused: Boolean) {
+        if (isPaused == paused) return
         isPaused = paused
+        ensureFrameLoop()
     }
 
     fun startAnimating() {
-        if (isRunning) return
         isRunning = true
-        lastFrameMs = SystemClock.uptimeMillis()
-        removeCallbacks(frameRunnable)
-        postOnAnimation(frameRunnable)
+        ensureFrameLoop()
     }
 
     fun stopAnimating() {
         isRunning = false
+        frameScheduled = false
         removeCallbacks(frameRunnable)
     }
 
@@ -314,8 +386,8 @@ class SessionSceneView(context: Context) : View(context) {
         canvas: Canvas,
         x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float,
         g: Float, widthPx: Float, color: Int
-    ): Pair<Float, Float>? {
-        if (g <= 0.01f) return null
+    ): Boolean {
+        if (g <= 0.01f) return false
         val steps = 18
         strokePaint.color = color
         strokePaint.strokeWidth = widthPx
@@ -330,7 +402,9 @@ class SessionSceneView(context: Context) : View(context) {
             path.lineTo(ex, ey)
         }
         canvas.drawPath(path, strokePaint)
-        return ex to ey
+        curveEndX = ex
+        curveEndY = ey
+        return true
     }
 
     private fun drawBotanicalLeaf(
@@ -376,14 +450,12 @@ class SessionSceneView(context: Context) : View(context) {
     ) {
         if (g <= 0.01f) return
         val auraR = (34f * scale * g * s).coerceAtLeast(1f)
-        fillPaint.shader = RadialGradient(
-            x, y, auraR,
-            intArrayOf(Color.argb((82 * g).toInt().coerceIn(0, 255), 243, 239, 226), Color.argb(0, 243, 239, 226)),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(x, y, auraR, fillPaint)
-        fillPaint.shader = null
+        auraPaint.alpha = (82f * g).toInt().coerceIn(0, 255)
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(auraR, auraR)
+        canvas.drawCircle(0f, 0f, 1f, auraPaint)
+        canvas.restore()
 
         for (i in 0 until petalCount) {
             val ang = (i - (petalCount - 1) * 0.5f) * lerp(0.12f, 0.52f, g) + sin(simTime * 1.2f + i) * 0.025f
@@ -450,85 +522,94 @@ class SessionSceneView(context: Context) : View(context) {
         val tTipY = baseY - unit * 0.78f
         val tCtrlX = cx - 8f * s + breeze * 0.15f
         val tCtrlY = baseY - unit * 0.40f
-        drawPartialCurve(canvas, cx, baseY, tCtrlX, tCtrlY, tTipX, tTipY, trunkG, 2.4f * s, colSage)
-            ?: return
+        if (!drawPartialCurve(canvas, cx, baseY, tCtrlX, tCtrlY, tTipX, tTipY, trunkG, 2.4f * s, colSage)) {
+            return
+        }
 
-        val boughs = listOf(
-            MainBough(0.26f, -unit * 0.26f, -unit * 0.12f, -unit * 0.62f, -unit * 0.32f, 0.12f, 0.56f, 1.7f * s, subs = listOf(
-                SubBough(0.45f, -unit * 0.10f, -unit * 0.18f, -unit * 0.24f, -unit * 0.34f, 0.34f, 0.74f, 1.1f * s, 0.72f),
-                SubBough(0.72f, -unit * 0.16f,  unit * 0.02f, -unit * 0.32f, -unit * 0.12f, 0.44f, 0.80f, 1.0f * s)
-            )),
-            MainBough(0.34f,  unit * 0.28f, -unit * 0.14f,  unit * 0.64f, -unit * 0.28f, 0.16f, 0.60f, 1.7f * s, subs = listOf(
-                SubBough(0.42f,  unit * 0.12f, -unit * 0.18f,  unit * 0.26f, -unit * 0.36f, 0.38f, 0.76f, 1.1f * s, 0.76f),
-                SubBough(0.74f,  unit * 0.18f,  unit * 0.02f,  unit * 0.34f, -unit * 0.10f, 0.48f, 0.82f, 1.0f * s)
-            )),
-            MainBough(0.55f,  unit * 0.12f, -unit * 0.18f, -unit * 0.18f, -unit * 0.42f, 0.25f, 0.68f, 1.4f * s, subs = listOf(
-                SubBough(0.55f, -unit * 0.14f, -unit * 0.12f, -unit * 0.30f, -unit * 0.18f, 0.50f, 0.84f, 0.95f * s)
-            )),
-            MainBough(0.62f, -unit * 0.10f, -unit * 0.20f,  unit * 0.28f, -unit * 0.42f, 0.28f, 0.72f, 1.4f * s, subs = listOf(
-                SubBough(0.52f,  unit * 0.14f, -unit * 0.10f,  unit * 0.30f, -unit * 0.16f, 0.52f, 0.86f, 0.95f * s)
-            )),
-            MainBough(0.85f, -unit * 0.10f, -unit * 0.16f, -unit * 0.22f, -unit * 0.30f, 0.40f, 0.78f, 1.25f * s, bloomAt = 0.82f),
-            MainBough(0.88f,  unit * 0.10f, -unit * 0.15f,  unit * 0.20f, -unit * 0.28f, 0.42f, 0.80f, 1.25f * s)
-        )
+        var bloomCount = 0
 
-        val blooms = mutableListOf<FloatArray>() // x, y, sc, g, count
-
-        for (bi in boughs.indices) {
-            val b = boughs[bi]
+        for (bi in botanicalBoughs.indices) {
+            val b = botanicalBoughs[bi]
             if (trunkG < b.t || p < b.s) continue
             val ox = quadX(cx, tCtrlX, tTipX, b.t)
             val oy = quadY(baseY, tCtrlY, tTipY, b.t)
             val bg = rangeProgress(p, b.s, b.e)
             val sw = breeze * 0.55f
-            val endPt = drawPartialCurve(
-                canvas, ox, oy, ox + b.cdx + sw * 0.4f, oy + b.cdy,
-                ox + b.edx + sw, oy + b.edy, bg, b.w, Color.argb(235, 198, 213, 176)
+            val bcdx = b.cdx * unit
+            val bcdy = b.cdy * unit
+            val bedx = b.edx * unit
+            val bedy = b.edy * unit
+            val drewBough = drawPartialCurve(
+                canvas, ox, oy, ox + bcdx + sw * 0.4f, oy + bcdy,
+                ox + bedx + sw, oy + bedy, bg, b.w * s, Color.argb(235, 198, 213, 176)
             )
+            val bEndX = curveEndX
+            val bEndY = curveEndY
 
             if (bg > 0.35f) {
-                val lx = quadX(ox, ox + b.cdx + sw * 0.4f, ox + b.edx + sw, 0.38f)
-                val ly = quadY(oy, oy + b.cdy, oy + b.edy, 0.38f)
+                val lx = quadX(ox, ox + bcdx + sw * 0.4f, ox + bedx + sw, 0.38f)
+                val ly = quadY(oy, oy + bcdy, oy + bedy, 0.38f)
                 drawBotanicalLeaf(canvas, lx, ly, if (bi % 2 == 0) -0.9f else 0.9f, 17f * s, rangeProgress(p, b.s + 0.12f, b.s + 0.32f), bi % 2 == 1, 0, s)
             }
             if (bg > 0.75f) {
-                val lx = quadX(ox, ox + b.cdx + sw * 0.4f, ox + b.edx + sw, 0.78f)
-                val ly = quadY(oy, oy + b.cdy, oy + b.edy, 0.78f)
+                val lx = quadX(ox, ox + bcdx + sw * 0.4f, ox + bedx + sw, 0.78f)
+                val ly = quadY(oy, oy + bcdy, oy + bedy, 0.78f)
                 drawBotanicalLeaf(canvas, lx, ly, if (bi % 2 == 0) -0.4f else 0.4f, 20f * s, rangeProgress(p, b.s + 0.25f, b.s + 0.44f), bi % 2 == 0, 1, s)
             }
 
-            if (b.bloomAt > 0f && endPt != null && p >= b.bloomAt) {
-                blooms.add(floatArrayOf(endPt.first, endPt.second, 0.62f, rangeProgress(p, b.bloomAt, 1.0f), 5f))
+            if (b.bloomAt > 0f && drewBough && p >= b.bloomAt && bloomCount < bloomX.size) {
+                bloomX[bloomCount] = bEndX
+                bloomY[bloomCount] = bEndY
+                bloomScale[bloomCount] = 0.62f
+                bloomG[bloomCount] = rangeProgress(p, b.bloomAt, 1.0f)
+                bloomPetals[bloomCount] = 5
+                bloomCount++
             }
 
             for (si in b.subs.indices) {
                 val sb = b.subs[si]
                 if (bg < sb.t || p < sb.s) continue
-                val sx = quadX(ox, ox + b.cdx + sw * 0.4f, ox + b.edx + sw, sb.t)
-                val sy = quadY(oy, oy + b.cdy, oy + b.edy, sb.t)
+                val sx = quadX(ox, ox + bcdx + sw * 0.4f, ox + bedx + sw, sb.t)
+                val sy = quadY(oy, oy + bcdy, oy + bedy, sb.t)
                 val sg = rangeProgress(p, sb.s, sb.e)
-                val sEnd = drawPartialCurve(
-                    canvas, sx, sy, sx + sb.cdx + sw * 0.6f, sy + sb.cdy,
-                    sx + sb.edx + sw * 1.1f, sy + sb.edy, sg, sb.w, Color.argb(199, 198, 213, 176)
+                val scdx = sb.cdx * unit
+                val scdy = sb.cdy * unit
+                val sedx = sb.edx * unit
+                val sedy = sb.edy * unit
+                val drewSub = drawPartialCurve(
+                    canvas, sx, sy, sx + scdx + sw * 0.6f, sy + scdy,
+                    sx + sedx + sw * 1.1f, sy + sedy, sg, sb.w * s, Color.argb(199, 198, 213, 176)
                 )
-                if (sg > 0.45f && sEnd != null) {
-                    drawBotanicalLeaf(canvas, sEnd.first, sEnd.second, if ((si + bi) % 2 == 0) -0.65f else 0.65f, 15f * s, rangeProgress(p, sb.s + 0.14f, sb.s + 0.34f), si % 2 == 0, 0, s)
-                    val mx = quadX(sx, sx + sb.cdx + sw * 0.6f, sx + sb.edx + sw * 1.1f, 0.55f)
-                    val my = quadY(sy, sy + sb.cdy, sy + sb.edy, 0.55f)
+                val sEndX = curveEndX
+                val sEndY = curveEndY
+                if (sg > 0.45f && drewSub) {
+                    drawBotanicalLeaf(canvas, sEndX, sEndY, if ((si + bi) % 2 == 0) -0.65f else 0.65f, 15f * s, rangeProgress(p, sb.s + 0.14f, sb.s + 0.34f), si % 2 == 0, 0, s)
+                    val mx = quadX(sx, sx + scdx + sw * 0.6f, sx + sedx + sw * 1.1f, 0.55f)
+                    val my = quadY(sy, sy + scdy, sy + sedy, 0.55f)
                     drawBotanicalLeaf(canvas, mx, my, if ((si + bi) % 2 == 0) 0.8f else -0.8f, 13f * s, rangeProgress(p, sb.s + 0.10f, sb.s + 0.30f), si % 2 == 1, 1, s)
                 }
-                if (sb.bloomAt > 0f && sEnd != null && p >= sb.bloomAt) {
-                    blooms.add(floatArrayOf(sEnd.first, sEnd.second, 0.68f, rangeProgress(p, sb.bloomAt, 1.0f), 5f))
+                if (sb.bloomAt > 0f && drewSub && p >= sb.bloomAt && bloomCount < bloomX.size) {
+                    bloomX[bloomCount] = sEndX
+                    bloomY[bloomCount] = sEndY
+                    bloomScale[bloomCount] = 0.68f
+                    bloomG[bloomCount] = rangeProgress(p, sb.bloomAt, 1.0f)
+                    bloomPetals[bloomCount] = 5
+                    bloomCount++
                 }
             }
         }
 
-        if (trunkG >= 0.98f && p >= 0.68f) {
-            blooms.add(floatArrayOf(tTipX, tTipY, 1.05f, rangeProgress(p, 0.68f, 1.0f), 7f))
+        if (trunkG >= 0.98f && p >= 0.68f && bloomCount < bloomX.size) {
+            bloomX[bloomCount] = tTipX
+            bloomY[bloomCount] = tTipY
+            bloomScale[bloomCount] = 1.05f
+            bloomG[bloomCount] = rangeProgress(p, 0.68f, 1.0f)
+            bloomPetals[bloomCount] = 7
+            bloomCount++
         }
 
-        for (bl in blooms) {
-            drawMultiLayerBlossom(canvas, bl[0], bl[1], bl[2], bl[3], bl[4].toInt(), s)
+        for (i in 0 until bloomCount) {
+            drawMultiLayerBlossom(canvas, bloomX[i], bloomY[i], bloomScale[i], bloomG[i], bloomPetals[i], s)
         }
     }
 
@@ -669,17 +750,11 @@ class SessionSceneView(context: Context) : View(context) {
 
                 if (isActive && p > 0.002f) {
                     val nr = 14f * s
-                    fillPaint.shader = RadialGradient(
-                        nibX, nibY, nr,
-                        intArrayOf(
-                            Color.argb(242, 243, 239, 226),
-                            Color.argb(107, 198, 213, 176),
-                            Color.argb(0, 198, 213, 176)
-                        ),
-                        floatArrayOf(0f, 0.4f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                    canvas.drawCircle(nibX, nibY, nr, fillPaint)
+                    canvas.save()
+                    canvas.translate(nibX, nibY)
+                    canvas.scale(nr, nr)
+                    canvas.drawCircle(0f, 0f, 1f, nibGlowPaint)
+                    canvas.restore()
                     fillPaint.shader = null
                     fillPaint.color = colCream
                     canvas.drawCircle(nibX, nibY, 2.3f * s, fillPaint)
@@ -691,14 +766,12 @@ class SessionSceneView(context: Context) : View(context) {
         if (peakG > 0.01f) {
             val py = cy - (if (isLand) 18f else 26f) * s * p
             val pr = (24f * peakG * s).coerceAtLeast(1f)
-            fillPaint.shader = RadialGradient(
-                cx, py, pr,
-                intArrayOf(Color.argb((242 * peakG).toInt().coerceIn(0, 255), 243, 239, 226), Color.argb(0, 243, 239, 226)),
-                null,
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, py, pr, fillPaint)
-            fillPaint.shader = null
+            auraPaint.alpha = (242f * peakG).toInt().coerceIn(0, 255)
+            canvas.save()
+            canvas.translate(cx, py)
+            canvas.scale(pr, pr)
+            canvas.drawCircle(0f, 0f, 1f, auraPaint)
+            canvas.restore()
         }
     }
 }

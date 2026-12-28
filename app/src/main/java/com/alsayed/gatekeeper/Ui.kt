@@ -1175,13 +1175,13 @@ class RingMeterView(context: Context) : View(context) {
     private var lastShaderSize = 0f
 
     fun setProgress(progress: Float, animate: Boolean = true) {
+        animator?.cancel()
         val clamped = progress.coerceIn(0f, 1f)
         if (!animate || abs(clamped - displayProgress) < 0.005f) {
             displayProgress = clamped
             invalidate()
             return
         }
-        animator?.cancel()
         animator = ValueAnimator.ofFloat(displayProgress, clamped).apply {
             duration = 680L
             interpolator = DecelerateInterpolator()
@@ -1313,6 +1313,11 @@ class PillToggleView(
             }
             start()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        super.onDetachedFromWindow()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -1592,21 +1597,29 @@ class GroupedWeekChartView(
         val labelZonePx = Ui.dp(context, 24)
         val goalPx = ((goalMinutes.toFloat() / maxScale.toFloat()) * maxBarPx).roundToInt().coerceIn(Ui.dp(context, 10), maxBarPx)
 
-        val dashLine = DashedGoalLineView(context)
-        addView(dashLine, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(context, 2), Gravity.BOTTOM).apply {
-            bottomMargin = labelZonePx + goalPx
-        })
-
         val goalTag = TextView(context).apply {
             text = "Goal ${Ui.formatDuration(goalMinutes)}"
             typeface = Ui.SANS_MEDIUM
             textSize = 10.5f
             setTextColor(Ui.SAGE)
-            setBackgroundColor(Ui.SURFACE)
-            setPadding(Ui.dp(context, 4), 0, Ui.dp(context, 2), 0)
+            setPadding(Ui.dp(context, 4), 0, 0, 0)
+            Ui.noBreak(this)
         }
+        goalTag.measure(
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        )
+        val tagReservePx = goalTag.measuredWidth + Ui.dp(context, 6)
+        val tagHalfH = goalTag.measuredHeight / 2
+
+        val dashLine = DashedGoalLineView(context)
+        addView(dashLine, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(context, 2), Gravity.BOTTOM).apply {
+            bottomMargin = labelZonePx + goalPx
+            marginEnd = tagReservePx
+        })
+
         addView(goalTag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-            bottomMargin = labelZonePx + goalPx + Ui.dp(context, 3)
+            bottomMargin = (labelZonePx + goalPx - tagHalfH).coerceAtLeast(labelZonePx)
         })
 
         val colsRow = LinearLayout(context).apply {
@@ -1668,7 +1681,9 @@ class GroupedWeekChartView(
             colsRow.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
 
-        addView(colsRow, LayoutParams(LayoutParams.MATCH_PARENT, maxBarPx + labelZonePx, Gravity.BOTTOM))
+        addView(colsRow, LayoutParams(LayoutParams.MATCH_PARENT, maxBarPx + labelZonePx, Gravity.BOTTOM).apply {
+            marginEnd = tagReservePx
+        })
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

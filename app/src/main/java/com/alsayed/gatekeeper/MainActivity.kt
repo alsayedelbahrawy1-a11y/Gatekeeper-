@@ -3,6 +3,7 @@ package com.alsayed.gatekeeper
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -21,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -38,6 +40,12 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
 
+    private val appIconCache = ConcurrentHashMap<String, Drawable>()
+    private val missingIconPkgs = ConcurrentHashMap.newKeySet<String>()
+    private val appIconViews = HashMap<String, ImageView>()
+    private var iconLoaderToken = 0
+    private val searchDebounceRunnable = Runnable { populateAppsList() }
+
     private lateinit var contentHost: FrameLayout
     private lateinit var tabContainers: List<LinearLayout>
     private var tabBarWrapRef: FrameLayout? = null
@@ -54,15 +62,22 @@ class MainActivity : Activity() {
 
     private val liveTick = object : Runnable {
         override fun run() {
-            if (currentTab == 0) {
-                updateLiveTimers()
-            } else if (currentTab == 3) {
-                focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
-            }
-            if (hasAnyLiveTimer()) {
-                handler.postDelayed(this, 1000L)
-            } else {
-                tickerActive = false
+            tickerActive = false
+            when (currentTab) {
+                0 -> {
+                    updateLiveTimers()
+                    if (hasTodayLiveTimer()) {
+                        tickerActive = true
+                        handler.postDelayed(this, 1000L)
+                    }
+                }
+                3 -> {
+                    val now = System.currentTimeMillis()
+                    focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
+                    val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
+                    tickerActive = true
+                    handler.postDelayed(this, delay)
+                }
             }
         }
     }
@@ -125,7 +140,7 @@ class MainActivity : Activity() {
             pendingPermissionsScroll = false
             scrollToPermissions()
         }
-        startTickerIfNeeded()
+        restartTicker()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -137,6 +152,7 @@ class MainActivity : Activity() {
             pendingPermissionsScroll = true
             updateTabStyles()
             renderCurrentTab()
+            restartTicker()
             pendingPermissionsScroll = false
             scrollToPermissions()
         }
@@ -153,8 +169,17 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         handler.removeCallbacks(liveTick)
+        handler.removeCallbacks(searchDebounceRunnable)
         tickerActive = false
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        iconLoaderToken++
+        handler.removeCallbacks(liveTick)
+        handler.removeCallbacks(searchDebounceRunnable)
+        appIconViews.clear()
+        super.onDestroy()
     }
 
     private fun permissionsProgress(): Pair<Int, Int> {
@@ -166,17 +191,31 @@ class MainActivity : Activity() {
         return (coreOn + extraOn) to (3 + extraTotal)
     }
 
-    private fun hasAnyLiveTimer(): Boolean {
-        if (Prefs.isSessionActive(this) || Prefs.isBreakActive(this) || currentTab == 3) return true
+    private fun hasTodayLiveTimer(): Boolean {
+        if (Prefs.isSessionActive(this) || Prefs.isBreakActive(this)) return true
         val now = System.currentTimeMillis()
         return selectedPackages.any { Prefs.getExpiry(this, it) > now }
     }
 
+    private fun restartTicker() {
+        handler.removeCallbacks(liveTick)
+        tickerActive = false
+        startTickerIfNeeded()
+    }
+
     private fun startTickerIfNeeded() {
         if (tickerActive) return
-        if (hasAnyLiveTimer()) {
-            tickerActive = true
-            handler.postDelayed(liveTick, 1000L)
+        when (currentTab) {
+            0 -> if (hasTodayLiveTimer()) {
+                tickerActive = true
+                handler.postDelayed(liveTick, 1000L)
+            }
+            3 -> {
+                val now = System.currentTimeMillis()
+                val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
+                tickerActive = true
+                handler.postDelayed(liveTick, delay)
+            }
         }
     }
 
@@ -224,6 +263,47 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun cachedAppIcon(pkg: String): Drawable? {
+        appIconCache[pkg]?.let { return it }
+        if (missingIconPkgs.contains(pkg)) return null
+        val icon = Ui.safeAppIcon(this, pkg)
+        if (icon != null) {
+            appIconCache[pkg] = icon
+        } else {
+            missingIconPkgs.add(pkg)
+        }
+        return icon
+    }
+
+    private fun preloadAppIcons(pkgs: List<String>) {
+        val toLoad = pkgs.filter { !appIconCache.containsKey(it) && !missingIconPkgs.contains(it) }
+        if (toLoad.isEmpty()) return
+        val token = ++iconLoaderToken
+        Thread {
+            val loaded = HashMap<String, Drawable>()
+            val missing = ArrayList<String>()
+            for (pkg in toLoad) {
+                if (token != iconLoaderToken) return@Thread
+                val icon = Ui.safeAppIcon(applicationContext, pkg)
+                if (icon != null) {
+                    loaded[pkg] = icon
+                } else {
+                    missing.add(pkg)
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || token != iconLoaderToken) return@runOnUiThread
+                appIconCache.putAll(loaded)
+                missingIconPkgs.addAll(missing)
+                if (currentTab == 2 && loaded.isNotEmpty()) {
+                    loaded.forEach { (pkg, drawable) ->
+                        appIconViews[pkg]?.setImageDrawable(drawable)
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun isPackageInstalled(pkg: String): Boolean = try {
         packageManager.getApplicationInfo(pkg, 0)
         true
@@ -243,6 +323,12 @@ class MainActivity : Activity() {
                 selectedPackages.removeAll(stale.toSet())
                 Prefs.setBlockedPackages(this, selectedPackages)
             }
+            val keep = HashSet<String>(installed.size + selectedPackages.size)
+            keep.addAll(installed)
+            keep.addAll(selectedPackages)
+            appIconCache.keys.retainAll(keep)
+            missingIconPkgs.retainAll(keep)
+            preloadAppIcons(apps.map { it.second })
         }
     }
 
@@ -320,7 +406,7 @@ class MainActivity : Activity() {
                         currentTab = idx
                         updateTabStyles()
                         renderCurrentTab()
-                        startTickerIfNeeded()
+                        restartTicker()
                     }
                 }
             }
@@ -366,8 +452,10 @@ class MainActivity : Activity() {
     }
 
     private fun renderCurrentTab() {
+        handler.removeCallbacks(searchDebounceRunnable)
         openWindowTimerRefs.clear()
         openWindowDrainRefs.clear()
+        appIconViews.clear()
         sessionCtaTextRef = null
         appsCountLabelRef = null
         appsListContainerRef = null
@@ -532,6 +620,7 @@ class MainActivity : Activity() {
                     currentTab = SETTINGS_TAB
                     updateTabStyles()
                     renderCurrentTab()
+                    restartTicker()
                     scrollToPermissions()
                 }
                 addView(
@@ -620,7 +709,7 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 row.addView(ImageView(this).apply {
-                    setImageDrawable(Ui.safeAppIcon(this@MainActivity, pkg))
+                    setImageDrawable(cachedAppIcon(pkg))
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }, LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)))
 
@@ -656,6 +745,7 @@ class MainActivity : Activity() {
                     Prefs.clearExpiry(this, pkg)
                     Toast.makeText(this, "${Ui.safeAppLabel(this, pkg)} locked", Toast.LENGTH_SHORT).show()
                     renderTodayTab()
+                    restartTicker()
                 })
                 unlockCard.addView(row)
 
@@ -794,6 +884,7 @@ class MainActivity : Activity() {
                         currentTab = 1
                         updateTabStyles()
                         renderCurrentTab()
+                        restartTicker()
                     }
                 }))
             })
@@ -1120,8 +1211,18 @@ class MainActivity : Activity() {
             protSeg.background = if (appFilterProtectedOnly) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(this, 99f)) else null
             protSeg.setTextColor(if (appFilterProtectedOnly) Ui.TEXT else Ui.MUTED)
         }
-        allSeg.setOnClickListener { appFilterProtectedOnly = false; refreshSeg(); populateAppsList() }
-        protSeg.setOnClickListener { appFilterProtectedOnly = true; refreshSeg(); populateAppsList() }
+        allSeg.setOnClickListener {
+            handler.removeCallbacks(searchDebounceRunnable)
+            appFilterProtectedOnly = false
+            refreshSeg()
+            populateAppsList()
+        }
+        protSeg.setOnClickListener {
+            handler.removeCallbacks(searchDebounceRunnable)
+            appFilterProtectedOnly = true
+            refreshSeg()
+            populateAppsList()
+        }
         refreshSeg()
         segWrap.addView(allSeg)
         segWrap.addView(protSeg)
@@ -1135,12 +1236,14 @@ class MainActivity : Activity() {
         appsListContainerRef = listCard
         body.addView(listCard)
         populateAppsList()
+        preloadAppIcons(allApps.map { it.second })
 
         searchBox.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 searchQuery = s?.toString() ?: ""
-                populateAppsList()
+                handler.removeCallbacks(searchDebounceRunnable)
+                handler.postDelayed(searchDebounceRunnable, 120L)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -1151,6 +1254,7 @@ class MainActivity : Activity() {
 
     private fun populateAppsList() {
         val container = appsListContainerRef ?: return
+        appIconViews.clear()
         container.removeAllViews()
 
         val q = searchQuery.trim().lowercase()
@@ -1177,10 +1281,12 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 12))
             }
-            row.addView(ImageView(this).apply {
-                setImageDrawable(Ui.safeAppIcon(this@MainActivity, pkg))
+            val iconView = ImageView(this).apply {
+                appIconCache[pkg]?.let { setImageDrawable(it) }
                 scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)))
+            }
+            appIconViews[pkg] = iconView
+            row.addView(iconView, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)))
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), 0)
@@ -1347,7 +1453,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 blocked.take(3).forEachIndexed { idx, pkg ->
                     val iv = ImageView(this@MainActivity).apply {
-                        setImageDrawable(Ui.safeAppIcon(this@MainActivity, pkg))
+                        setImageDrawable(cachedAppIcon(pkg))
                         scaleType = ImageView.ScaleType.FIT_CENTER
                     }
                     addView(iv, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 24), Ui.dp(this@MainActivity, 24)).apply {
@@ -1377,6 +1483,7 @@ class MainActivity : Activity() {
                 currentTab = 2
                 updateTabStyles()
                 renderCurrentTab()
+                restartTicker()
             })
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(this@MainActivity, 26)

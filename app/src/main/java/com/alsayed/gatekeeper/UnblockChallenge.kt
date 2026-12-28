@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -61,6 +62,7 @@ object UnblockChallenge {
         val ctx: Context = activity
         var code = newCode()
         var passed = false
+        var allowProgrammaticEdit = false
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -118,7 +120,18 @@ object UnblockChallenge {
         }
         root.addView(errorView)
 
-        // خانة الكتابة: لصق ممنوع، وضغط طويل ممنوع.
+        val pasteFilter = InputFilter { source, start, end, dest, dstart, dend ->
+            if (allowProgrammaticEdit || source == null) return@InputFilter null
+            val added = end - start
+            val replaced = dend - dstart
+            if (added > 1 && added - replaced > 1) {
+                dest.subSequence(dstart, dend)
+            } else {
+                null
+            }
+        }
+
+        // خانة الكتابة: لصق ممنوع، واقتراحات الحافظة الجماعية مرفوضة، وضغط طويل ممنوع.
         val input = object : EditText(ctx) {
             override fun onTextContextMenuItem(id: Int): Boolean = true
         }.apply {
@@ -131,6 +144,7 @@ object UnblockChallenge {
             isSingleLine = false
             minLines = 2
             maxLines = 3
+            filters = arrayOf(pasteFilter)
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
@@ -158,7 +172,12 @@ object UnblockChallenge {
                 // كل محاولة فاشلة = كود جديد، والقديم مبقاش صالح.
                 code = newCode()
                 codeView.text = format(code)
-                input.setText("")
+                allowProgrammaticEdit = true
+                try {
+                    input.setText("")
+                } finally {
+                    allowProgrammaticEdit = false
+                }
                 errorView.visibility = View.VISIBLE
             }
         }

@@ -534,6 +534,7 @@ class BlockActivity : Activity() {
             setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 20))
         }
 
+        val retryText = if (lastError != null && !isSending) submittedReason.orEmpty() else ""
         val input = EditText(this).apply {
             hint = "Write your reason..."
             setHintTextColor(Ui.DIM)
@@ -543,13 +544,26 @@ class BlockActivity : Activity() {
             maxLines = 3
             isEnabled = !isSending
             alpha = if (isSending) 0.45f else 1f
+            if (retryText.isNotEmpty()) {
+                setText(retryText)
+                setSelection(text.length)
+            }
             background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 24f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12))
         }
 
-        val sendIcon = VectorIconView(this, IconKind.ARROW_UP, Ui.DIM, strokeDp = 2.2f)
+        val hasInitialText = !isSending && retryText.isNotBlank()
+        val sendIcon = VectorIconView(
+            this,
+            IconKind.ARROW_UP,
+            if (hasInitialText) Ui.INK else Ui.DIM,
+            strokeDp = 2.2f
+        )
         val sendBtn = FrameLayout(this).apply {
-            background = Ui.roundRect(Color.parseColor("#353B31"), Ui.dpf(this@BlockActivity, 24f))
+            background = Ui.roundRect(
+                if (hasInitialText) Ui.SAGE else Color.parseColor("#353B31"),
+                Ui.dpf(this@BlockActivity, 24f)
+            )
             isClickable = true
             isFocusable = true
             isEnabled = !isSending

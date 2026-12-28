@@ -10,7 +10,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
@@ -19,40 +21,63 @@ class GatekeeperService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerRunning = false
+    private var inTicker = false
     private var lastBlockedPkg: String? = null
     private var lastKickTime: Long = 0L
+    private var cachedImePkgs: Set<String> = emptySet()
+    private var imeCacheAtMs: Long = 0L
 
-    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        ensureTickerRunning()
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (inTicker) return@OnSharedPreferenceChangeListener
+        if (key == null ||
+            key.startsWith("expiry_") ||
+            key == "session_end_at" ||
+            key == "session_paused_left" ||
+            key == "alerted_session_end_at" ||
+            key == "blocked_packages"
+        ) {
+            rescheduleTicker()
+        }
     }
 
     private val tickerRunnable = object : Runnable {
         override fun run() {
-            val now = System.currentTimeMillis()
-            val blocked = Prefs.getBlockedPackages(this@GatekeeperService)
-            var hasActiveUnlock = false
+            inTicker = true
+            try {
+                val now = System.currentTimeMillis()
+                val blocked = Prefs.getBlockedPackages(this@GatekeeperService)
+                var hasActiveUnlock = false
 
-            for (pkg in blocked) {
-                val exp = Prefs.getExpiry(this@GatekeeperService, pkg)
-                if (exp <= 0L) continue
+                for (pkg in blocked) {
+                    val exp = Prefs.getExpiry(this@GatekeeperService, pkg)
+                    if (exp <= 0L) continue
 
-                if (now < exp) {
-                    hasActiveUnlock = true
-                } else {
-                    Prefs.clearExpiry(this@GatekeeperService, pkg)
-                    if (isScreenInteractive() && isAppVisible(pkg)) {
-                        forceExitToHome(pkg)
+                    if (now < exp) {
+                        hasActiveUnlock = true
+                    } else {
+                        Prefs.clearExpiry(this@GatekeeperService, pkg)
+                        if (isScreenInteractive() && isAppVisible(pkg)) {
+                            forceExitToHome(pkg)
+                        }
                     }
                 }
-            }
 
-            // تنبيه آخر الجلسة بيتطلق من هنا، عشان يشتغل مهما كان اللي قدام الشاشة.
-            SessionEndDispatch.alertIfDue(this@GatekeeperService)
+                // تنبيه آخر الجلسة بيتطلق من هنا، عشان يشتغل مهما كان اللي قدام الشاشة.
+                SessionEndDispatch.alertIfDue(this@GatekeeperService)
 
-            if (hasActiveUnlock || Prefs.sessionAlertWatch(this@GatekeeperService)) {
-                handler.postDelayed(this, 1000L)
-            } else {
-                tickerRunning = false
+                if (hasActiveUnlock) {
+                    tickerRunning = true
+                    handler.postDelayed(this, 1000L)
+                } else if (Prefs.sessionAlertWatch(this@GatekeeperService)) {
+                    val end = Prefs.getSessionEnd(this@GatekeeperService)
+                    val delay = if (end > now) (end - now) else 1000L
+                    tickerRunning = true
+                    handler.postDelayed(this, delay)
+                } else {
+                    tickerRunning = false
+                }
+            } finally {
+                inTicker = false
             }
         }
     }
@@ -62,11 +87,16 @@ class GatekeeperService : AccessibilityService() {
         instance = this
         getSharedPreferences("gatekeeper_prefs", Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(prefListener)
-        ensureTickerRunning()
+        rescheduleTicker()
     }
 
     fun ensureTickerRunning() {
-        if (tickerRunning) return
+        rescheduleTicker()
+    }
+
+    private fun rescheduleTicker() {
+        handler.removeCallbacks(tickerRunnable)
+        tickerRunning = false
         val now = System.currentTimeMillis()
         val anyActive = Prefs.getBlockedPackages(this).any { Prefs.getExpiry(this, it) > now }
         if (anyActive || Prefs.sessionAlertWatch(this)) {
@@ -87,7 +117,7 @@ class GatekeeperService : AccessibilityService() {
         if (!blocked.contains(pkg)) return
 
         if (Prefs.isUnlocked(this, pkg)) {
-            ensureTickerRunning()
+            rescheduleTicker()
             return
         }
 
@@ -100,12 +130,17 @@ class GatekeeperService : AccessibilityService() {
     }
 
     private fun isKeyboardPackage(pkg: String): Boolean {
-        return try {
-            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.enabledInputMethodList.any { it.packageName == pkg }
-        } catch (_: Exception) {
-            false
+        val now = SystemClock.elapsedRealtime()
+        if (imeCacheAtMs == 0L || now - imeCacheAtMs > 60_000L) {
+            cachedImePkgs = try {
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                imm.enabledInputMethodList.mapTo(HashSet()) { it.packageName }
+            } catch (_: Exception) {
+                emptySet()
+            }
+            imeCacheAtMs = now
         }
+        return cachedImePkgs.contains(pkg)
     }
 
     private fun isScreenInteractive(): Boolean {
@@ -117,23 +152,43 @@ class GatekeeperService : AccessibilityService() {
         }
     }
 
+    private fun recycleNode(node: AccessibilityNodeInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            try {
+                @Suppress("DEPRECATION")
+                node.recycle()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun isAppVisible(targetPkg: String): Boolean {
         try {
             for (w in windows) {
                 if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    val wPkg = w.root?.packageName?.toString()
-                    if (wPkg == targetPkg) return true
+                    val root = w.root
+                    if (root != null) {
+                        try {
+                            if (root.packageName?.toString() == targetPkg) return true
+                        } finally {
+                            recycleNode(root)
+                        }
+                    }
                 }
             }
         } catch (_: Exception) {
         }
 
-        val rootPkg = try {
-            rootInActiveWindow?.packageName?.toString()
+        val activeRoot = try {
+            rootInActiveWindow
         } catch (_: Exception) {
             null
+        } ?: return false
+        return try {
+            activeRoot.packageName?.toString() == targetPkg
+        } finally {
+            recycleNode(activeRoot)
         }
-        return rootPkg == targetPkg
     }
 
     private fun forceExitToHome(pkg: String) {
@@ -222,6 +277,7 @@ class GatekeeperService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        inTicker = false
         tickerRunning = false
         try {
             getSharedPreferences("gatekeeper_prefs", Context.MODE_PRIVATE)

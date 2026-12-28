@@ -67,7 +67,21 @@ object SessionEndNotifier {
      */
     fun copy(context: Context, breakMinutes: Int, isLong: Boolean): Pair<String, String> {
         val safe = breakMinutes.coerceAtLeast(1)
-        val length = if (isLong) "استراحة طويلة $safe دقيقة" else "استراحة $safe دقايق"
+        val length = if (isLong) {
+            when (safe) {
+                1 -> "استراحة طويلة دقيقة"
+                2 -> "استراحة طويلة دقيقتين"
+                in 3..10 -> "استراحة طويلة $safe دقايق"
+                else -> "استراحة طويلة $safe دقيقة"
+            }
+        } else {
+            when (safe) {
+                1 -> "استراحة دقيقة"
+                2 -> "استراحة دقيقتين"
+                in 3..10 -> "استراحة $safe دقايق"
+                else -> "استراحة $safe دقيقة"
+            }
+        }
         val variants = listOf(
             "خلصت الجلسة" to "خد $length، ارتاح شوية وارجع كمّل.",
             "برافو عليك" to "الجلسة خلصت. خد $length وارجع كمّل.",

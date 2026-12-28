@@ -836,7 +836,6 @@ class SessionActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            gravity = Gravity.CENTER_HORIZONTAL
             setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 16))
         }
 
@@ -880,26 +879,24 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 54f
+            textSize = 78f
             setTextColor(Ui.TEXT)
-            gravity = Gravity.CENTER
+            gravity = Gravity.START
         }
         subtitleTv = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(Color.parseColor("#D1D8CA"))
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 8))
+            gravity = Gravity.START
+            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
         }
 
-        // وسط: العدّاد في نص المساحة اللي فاضلة بين الهيدر وصف التحكم.
+        // العدّاد على الشمال (بعيد عن نص الشاشة) وكبير، والوصف وشريط التقدّم تحته على نفس الحيطة.
         topSpacerLp = null
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(subtitleTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(buildTrack(), LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-        })
+        root.addView(buildTrack(), LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)))
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         // تحت: صف واحد فيه التطبيقات المقفولة والتوقف والإنهاء البدري، على اليمين.

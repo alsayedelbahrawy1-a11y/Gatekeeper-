@@ -578,6 +578,8 @@ class BlockActivity : Activity() {
 
         setContentView(outer)
         Ui.applyStatusBarInset(outer)
+        // الـcomposer هو اللي شايل خانة السبب: بيتحرك لفوق مع الكيبورد بدل ما يتغطى.
+        Ui.applyImeBottomPadding(composer)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 

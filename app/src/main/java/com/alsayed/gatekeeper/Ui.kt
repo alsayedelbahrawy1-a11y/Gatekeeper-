@@ -91,44 +91,111 @@ object Ui {
         w.setBackgroundDrawable(ColorDrawable(BG))
     }
 
+    /**
+     * حالة الأوتسيتس لكل view: البادينج الأصلي + اللي اتطلب (بارات النظام و/أو الكيبورد)،
+     * عشان لو الاتنين اتطلبوا على نفس الـview ما يلغوش بعض.
+     */
+    private class InsetState {
+        var initL = 0
+        var initT = 0
+        var initR = 0
+        var initB = 0
+        var bars = false
+        var ime = false
+        var onImeVisible: ((Boolean) -> Unit)? = null
+        var imeShown: Boolean? = null
+    }
+
+    private val insetStates = java.util.WeakHashMap<View, InsetState>()
+
+    /**
+     * الستاتس بار والناف بار والكَت أوت والجناب. الكيبورد مش جزء من ده:
+     * الـIME بيتحط لوحده على الكونتينر اللي فيه خانة كتابة عن طريق [applyImeBottomPadding]،
+     * عشان أي بار ثابت تحت ميطيرش لفوق مع الكيبورد.
+     */
     fun applyStatusBarInset(view: View) {
-        val initL = view.paddingLeft
-        val initT = view.paddingTop
-        val initR = view.paddingRight
-        val initB = view.paddingBottom
+        bindInsets(view, bars = true, ime = false, onImeVisible = null)
+    }
+
+    /**
+     * بادينج تحت بس بمقدار الكيبورد، للـview اللي شايل خانة الكتابة.
+     * [onImeVisible] بيتنادى لما الكيبورد يفتح أو يقفل، من نفس الـlistener.
+     */
+    fun applyImeBottomPadding(view: View, onImeVisible: ((Boolean) -> Unit)? = null) {
+        bindInsets(view, bars = false, ime = true, onImeVisible = onImeVisible)
+    }
+
+    private fun bindInsets(
+        view: View,
+        bars: Boolean,
+        ime: Boolean,
+        onImeVisible: ((Boolean) -> Unit)?
+    ) {
+        val state = insetStates[view] ?: InsetState().also {
+            it.initL = view.paddingLeft
+            it.initT = view.paddingTop
+            it.initR = view.paddingRight
+            it.initB = view.paddingBottom
+            insetStates[view] = it
+        }
+        if (bars) state.bars = true
+        if (ime) {
+            state.ime = true
+            if (onImeVisible != null) state.onImeVisible = onImeVisible
+        }
         view.setOnApplyWindowInsetsListener { v, insets ->
-            val top: Int
-            val left: Int
-            val right: Int
-            val bottom: Int
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val sysBars = insets.getInsets(
-                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-                )
-                val ime = insets.getInsets(WindowInsets.Type.ime())
-                top = sysBars.top
-                left = sysBars.left
-                right = sysBars.right
-                bottom = maxOf(sysBars.bottom, ime.bottom)
-            } else {
-                val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    insets.displayCutout
-                } else {
-                    null
-                }
-                @Suppress("DEPRECATION")
-                top = maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0)
-                @Suppress("DEPRECATION")
-                left = maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
-                @Suppress("DEPRECATION")
-                right = maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
-                @Suppress("DEPRECATION")
-                bottom = maxOf(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
+            val px = insetPx(insets)
+            val top = if (state.bars) px[0] else 0
+            val left = if (state.bars) px[1] else 0
+            val right = if (state.bars) px[2] else 0
+            val navBottom = if (state.bars) px[3] else 0
+            val imeBottom = if (state.ime) px[4] else 0
+            v.setPadding(
+                state.initL + left,
+                state.initT + top,
+                state.initR + right,
+                state.initB + maxOf(navBottom, imeBottom)
+            )
+            val shown = imeBottom > 0
+            if (state.ime && state.imeShown != shown) {
+                state.imeShown = shown
+                state.onImeVisible?.invoke(shown)
             }
-            v.setPadding(initL + left, initT + top, initR + right, initB + bottom)
             insets
         }
         view.requestApplyInsets()
+    }
+
+    /** [top, left, right, navigationBarBottom, imeBottom] */
+    private fun insetPx(insets: WindowInsets): IntArray {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val sysBars = insets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
+            return intArrayOf(sysBars.top, sysBars.left, sysBars.right, sysBars.bottom, ime)
+        }
+        return legacyInsetPx(insets)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun legacyInsetPx(insets: WindowInsets): IntArray {
+        val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            insets.displayCutout
+        } else {
+            null
+        }
+        val top = maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0)
+        val left = maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
+        val right = maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
+        // قبل أندرويد 11 الكيبورد بيتقرا جوه systemWindowInsetBottom، والـstable inset هو الناف بار.
+        // النظام على النسخ دي بيصغّر الشباك للكيبورد (adjustResize)، فالبادينج بياخد الناف بار بس
+        // ومفيش بادينج زيادة للكيبورد (وإلا المحتوى هيتزق مرتين).
+        val navBottom = maxOf(
+            minOf(insets.systemWindowInsetBottom, insets.stableInsetBottom),
+            cutout?.safeInsetBottom ?: 0
+        )
+        return intArrayOf(top, left, right, navBottom, 0)
     }
 
     fun roundRect(

@@ -241,7 +241,8 @@ class SessionActivity : Activity() {
         exitFocusMode()
         val scene = SessionSceneView(this)
         val root = if (isLandscape()) buildSetupLandscape(scene) else buildSetupPortrait(scene)
-        presentScene(root, scene)
+        // شاشة الإعداد فيها خانة الدقايق المخصصة، فالكيبورد بياخد بادينج تحت للكونتينر ده.
+        presentScene(root, scene, padForIme = true)
     }
 
     private fun buildSetupPortrait(scene: SessionSceneView): View {
@@ -648,7 +649,7 @@ class SessionActivity : Activity() {
     // ---------- خلفية الجلسة المتحركة ----------
 
     /** بتتحط شاشة الجلسة فوق الخلفية المتحركة، والخلفية بتفضل ورا كل حاجة. */
-    private fun presentScene(content: View, scene: SessionSceneView) {
+    private fun presentScene(content: View, scene: SessionSceneView, padForIme: Boolean = false) {
         sceneView = scene
         contentRoot = content
         val host = FrameLayout(this)
@@ -662,6 +663,7 @@ class SessionActivity : Activity() {
         )
         setContentView(host)
         Ui.applyStatusBarInset(content)
+        if (padForIme) Ui.applyImeBottomPadding(content)
         if (Prefs.isSessionPaused(this)) scene.setPaused(true)
     }
 

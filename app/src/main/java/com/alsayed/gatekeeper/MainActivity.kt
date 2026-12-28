@@ -40,6 +40,7 @@ class MainActivity : Activity() {
 
     private lateinit var contentHost: FrameLayout
     private lateinit var tabContainers: List<LinearLayout>
+    private var tabBarWrapRef: FrameLayout? = null
 
     private var sessionCtaTextRef: TextView? = null
     private var settingsScrollRef: ScrollView? = null
@@ -334,6 +335,7 @@ class MainActivity : Activity() {
             tabBarWrap,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         )
+        tabBarWrapRef = tabBarWrap
 
         setContentView(root)
         Ui.applyStatusBarInset(root)
@@ -396,6 +398,11 @@ class MainActivity : Activity() {
             )
         }
         scroll.addView(body)
+        // الكيبورد بيدّي بادينج تحت للمحتوى بس (مش للـroot)، وشريط التابات بيختفي
+        // بدل ما يطفو فوق المحتوى، من نفس الـlistener.
+        Ui.applyImeBottomPadding(scroll) { imeVisible ->
+            tabBarWrapRef?.visibility = if (imeVisible) View.GONE else View.VISIBLE
+        }
         return scroll to body
     }
 

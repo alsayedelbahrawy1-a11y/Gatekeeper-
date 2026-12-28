@@ -145,6 +145,8 @@ class OnboardingActivity : Activity() {
         outer.addView(bottomBar)
         setContentView(outer)
         Ui.applyStatusBarInset(outer)
+        // خانة الاسم وخانة مفتاح Gemini جوه الـscroll: الكيبورد بياخد بادينج تحت للـscroll بس.
+        Ui.applyImeBottomPadding(scroll)
     }
 
     private fun headline(text: String, sizeSp: Float = 29f): TextView {

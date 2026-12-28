@@ -58,7 +58,6 @@ class SessionSceneView(context: Context) : View(context) {
     private var style: SessionSceneStyle = SessionScenePrefs.get(context)
     private var progress: Float = 0f
     private var bottomInsetPx: Float = 0f
-    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var isPaused: Boolean = false
     private var isRunning: Boolean = false
     private var frameScheduled: Boolean = false
@@ -374,19 +373,11 @@ class SessionSceneView(context: Context) : View(context) {
         if (w <= 0f || h <= 0f) return
 
         val pSmooth = smooth(progress)
-        val cut = bottomInsetPx.coerceIn(0f, h)
-        val save = if (cut > 0f) canvas.save() else -1
-        if (cut > 0f) canvas.clipRect(0f, 0f, w, h - cut)
+        // المشهد بيرسم على المساحة كلها زي قبل 4.3، مفيش أي قص أو شريط سفلي.
         when (style) {
             SessionSceneStyle.BOTANICAL -> renderBotanical(canvas, w, h, pSmooth)
             SessionSceneStyle.SILK -> renderSilk(canvas, w, h)
             SessionSceneStyle.CONTOUR -> renderContour(canvas, w, h, pSmooth)
-        }
-        if (save >= 0) {
-            canvas.restoreToCount(save)
-            // الشريط السفلي بلونه الصريح: المشهد مبيعديش تحته ولا بيقطع البيل.
-            bandPaint.color = Ui.BG
-            canvas.drawRect(0f, h - cut, w, h, bandPaint)
         }
     }
 
@@ -522,18 +513,22 @@ class SessionSceneView(context: Context) : View(context) {
         // لحد شكلها الكامل في آخر الجلسة.
         val g = growthWithFloor(p)
 
-        val isLand = w > h
-        val baseY = h * (if (isLand) 0.71f else 0.84f)
-        val unit = sceneBase(w, h) * (if (isLand) 0.25f else 0.27f)
-        val s = unit / 104f
+        // الرسمة بتتقاس على مساحة المشهد نفسها (اللي فوق الشريط السفلي) مش على عرض
+        // الشاشة: الطول بياخد حوالي 65% من المساحة المتاحة والعرض حوالي 80%.
+        val sceneBottom = (h - bottomInsetPx).coerceAtLeast(h * 0.55f)
+        val unitY = sceneBottom * 0.68f
+        val unitX = w * 0.55f
+        val baseY = sceneBottom - sceneBottom * 0.04f
+        val s = unitY / 104f
         val cx = w * 0.5f
         val breeze = sin(simTime * 1.15f) * 4.5f * s
+        val groundHalf = w * 0.42f
 
         strokePaint.color = Color.argb(61, 198, 213, 176)
         strokePaint.strokeWidth = 1.2f * s
         path.reset()
-        path.moveTo(cx - unit * 1.15f, baseY + 5f * s)
-        path.quadTo(cx, baseY - 3f * s, cx + unit * 1.15f, baseY + 5f * s)
+        path.moveTo(cx - groundHalf, baseY + 5f * s)
+        path.quadTo(cx, baseY - 3f * s, cx + groundHalf, baseY + 5f * s)
         canvas.drawPath(path, strokePaint)
 
         fillPaint.shader = null
@@ -543,9 +538,9 @@ class SessionSceneView(context: Context) : View(context) {
 
         val trunkG = rangeProgress(g, 0.01f, 0.45f)
         val tTipX = cx + breeze * 0.35f
-        val tTipY = baseY - unit * 0.78f
+        val tTipY = baseY - unitY * 0.78f
         val tCtrlX = cx - 8f * s + breeze * 0.15f
-        val tCtrlY = baseY - unit * 0.40f
+        val tCtrlY = baseY - unitY * 0.40f
         if (!drawPartialCurve(canvas, cx, baseY, tCtrlX, tCtrlY, tTipX, tTipY, trunkG, 2.4f * s, colSage)) {
             return
         }
@@ -559,10 +554,10 @@ class SessionSceneView(context: Context) : View(context) {
             val oy = quadY(baseY, tCtrlY, tTipY, b.t)
             val bg = rangeProgress(g, b.s, b.e)
             val sw = breeze * 0.55f
-            val bcdx = b.cdx * unit
-            val bcdy = b.cdy * unit
-            val bedx = b.edx * unit
-            val bedy = b.edy * unit
+            val bcdx = b.cdx * unitX
+            val bcdy = b.cdy * unitY
+            val bedx = b.edx * unitX
+            val bedy = b.edy * unitY
             val drewBough = drawPartialCurve(
                 canvas, ox, oy, ox + bcdx + sw * 0.4f, oy + bcdy,
                 ox + bedx + sw, oy + bedy, bg, b.w * s, Color.argb(235, 198, 213, 176)
@@ -596,10 +591,10 @@ class SessionSceneView(context: Context) : View(context) {
                 val sx = quadX(ox, ox + bcdx + sw * 0.4f, ox + bedx + sw, sb.t)
                 val sy = quadY(oy, oy + bcdy, oy + bedy, sb.t)
                 val sg = rangeProgress(g, sb.s, sb.e)
-                val scdx = sb.cdx * unit
-                val scdy = sb.cdy * unit
-                val sedx = sb.edx * unit
-                val sedy = sb.edy * unit
+                val scdx = sb.cdx * unitX
+                val scdy = sb.cdy * unitY
+                val sedx = sb.edx * unitX
+                val sedy = sb.edy * unitY
                 val drewSub = drawPartialCurve(
                     canvas, sx, sy, sx + scdx + sw * 0.6f, sy + scdy,
                     sx + sedx + sw * 1.1f, sy + sedy, sg, sb.w * s, Color.argb(199, 198, 213, 176)
@@ -639,7 +634,7 @@ class SessionSceneView(context: Context) : View(context) {
 
     /* ==================== 2. TALL SILK WAVES ==================== */
 
-    /** ارتفاع الشريط السفلي اللي المشهد مبيرسمش تحته (أزرار التحكم والبيل). */
+    /** ارتفاع شريط الأزرار اللي تحت: بيستخدم لموضع قاعدة النبات بس، مش لقص الرسمة. */
     fun setBottomInset(px: Float) {
         val v = if (px < 0f) 0f else px
         if (v != bottomInsetPx) {

@@ -766,28 +766,39 @@ class SessionActivity : Activity() {
                 addView(lenSub)
             }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(LinearLayout(this@SessionActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                orientation = LinearLayout.VERTICAL
+                // البيل بين بلوك العنوان وصف الشرائح.
+                addView(LinearLayout(this@SessionActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(buildAppsPill())
                 })
-                addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = Ui.dp(this@SessionActivity, 10)
+                // صف الشرائح: مكانه ثابت تحت البيل مهما كان طول الأسماء.
+                addView(LinearLayout(this@SessionActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, Ui.dp(this@SessionActivity, 6), 0, 0)
+                    addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = Ui.dp(this@SessionActivity, 8)
+                    })
+                    addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = Ui.dp(this@SessionActivity, 10)
+                    })
+                    addView(buildFocusButton(32, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 32), Ui.dp(this@SessionActivity, 32)).apply {
+                        marginEnd = Ui.dp(this@SessionActivity, 6)
+                    })
+                    addView(
+                        Ui.circleIconButton(
+                            this@SessionActivity,
+                            IconKind.CLOSE,
+                            sizeDp = 40,
+                            iconDp = 18,
+                            bgColor = Color.parseColor("#3816180F"),
+                            borderColor = Color.parseColor("#26F2F1E8"),
+                            tintColor = Ui.TEXT
+                        ) { finish() }
+                    )
                 })
-                addView(buildFocusButton(32, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 32), Ui.dp(this@SessionActivity, 32)).apply {
-                    marginEnd = Ui.dp(this@SessionActivity, 6)
-                })
-                addView(
-                    Ui.circleIconButton(
-                        this@SessionActivity,
-                        IconKind.CLOSE,
-                        sizeDp = 40,
-                        iconDp = 18,
-                        bgColor = Color.parseColor("#3816180F"),
-                        borderColor = Color.parseColor("#26F2F1E8"),
-                        tintColor = Ui.TEXT
-                    ) { finish() }
-                )
             }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(header)
@@ -814,7 +825,6 @@ class SessionActivity : Activity() {
         }
 
         val track = buildTrack()
-        val pill = buildAppsPill()
         val controls = buildSessionControls()
 
         root.addView(countdownTv)
@@ -823,19 +833,14 @@ class SessionActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
         })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = Ui.dp(this@SessionActivity, 18)
-        })
-
         root.addView(controls)
 
-        // المشهد مبيرسمش تحت شريط الأزرار والبِيل: الشريط بيبدأ من فوق البيل.
+        // المشهد بيرسم على المساحة كلها؛ البيل بقى فوق، والشريط ده بس هو اللي تحت.
+        // الموضع ده بنستخدمه عشان قاعدة النبات تقف فوق الأزرار مش وراها.
         root.post {
-            scene.setBottomInset((root.height - pill.top).toFloat().coerceAtLeast(0f))
+            scene.setBottomInset((root.height - controls.top).toFloat().coerceAtLeast(0f))
         }
         chromeViews.add(track)
-        chromeViews.add(pill)
         chromeViews.add(controls)
 
         return root
@@ -1468,28 +1473,31 @@ class SessionActivity : Activity() {
                 addView(lenSub)
             }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(LinearLayout(this@SessionActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                orientation = LinearLayout.VERTICAL
+                addView(LinearLayout(this@SessionActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = Ui.dp(this@SessionActivity, 8)
+                    })
+                    addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = Ui.dp(this@SessionActivity, 10)
+                    })
+                    addView(buildFocusButton(36, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 36), Ui.dp(this@SessionActivity, 36)).apply {
+                        marginEnd = Ui.dp(this@SessionActivity, 8)
+                    })
+                    addView(
+                        Ui.circleIconButton(
+                            this@SessionActivity,
+                            IconKind.CLOSE,
+                            sizeDp = 36,
+                            iconDp = 16,
+                            bgColor = Color.parseColor("#3816180F"),
+                            borderColor = Color.parseColor("#26F2F1E8"),
+                            tintColor = Ui.TEXT
+                        ) { finish() }
+                    )
                 })
-                addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = Ui.dp(this@SessionActivity, 10)
-                })
-                addView(buildFocusButton(36, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 36), Ui.dp(this@SessionActivity, 36)).apply {
-                    marginEnd = Ui.dp(this@SessionActivity, 8)
-                })
-                addView(
-                    Ui.circleIconButton(
-                        this@SessionActivity,
-                        IconKind.CLOSE,
-                        sizeDp = 36,
-                        iconDp = 16,
-                        bgColor = Color.parseColor("#3816180F"),
-                        borderColor = Color.parseColor("#26F2F1E8"),
-                        tintColor = Ui.TEXT
-                    ) { finish() }
-                )
             }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1787,25 +1795,26 @@ class SessionActivity : Activity() {
         private const val STATE_FOCUS = "session_focus_mode"
     }
 
+    /** البيل بقى شريحة في صف الأدوات فوق، بنفس شكل شرائح الستايل والصوت. */
     private fun buildAppsPill(): LinearLayout {
         val blocked = Prefs.getBlockedPackages(this).toList()
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.roundRect(
-                Color.parseColor("#16180F"),
-                Ui.dpf(this@SessionActivity, 22f),
-                Color.parseColor("#18F2F1E8"),
+                Color.parseColor("#C416180F"),
+                Ui.dpf(this@SessionActivity, 18f),
+                Color.parseColor("#26F2F1E8"),
                 Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
             )
-            setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 14), Ui.dp(this@SessionActivity, 7))
-            blocked.take(3).forEachIndexed { idx, pkg ->
+            setPadding(Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 6))
+            blocked.take(2).forEachIndexed { idx, pkg ->
                 val iv = ImageView(this@SessionActivity).apply {
                     setImageDrawable(Ui.safeAppIcon(this@SessionActivity, pkg))
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
-                addView(iv, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 19), Ui.dp(this@SessionActivity, 19)).apply {
-                    if (idx > 0) marginStart = Ui.dp(this@SessionActivity, -4)
+                addView(iv, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 16)).apply {
+                    if (idx > 0) marginStart = Ui.dp(this@SessionActivity, -3)
                 })
             }
             addView(Ui.noBreak(TextView(this@SessionActivity).apply {
@@ -1815,9 +1824,10 @@ class SessionActivity : Activity() {
                     else -> "${blocked.size} apps selected"
                 }
                 typeface = Ui.SANS_MEDIUM
-                textSize = 12.5f
-                setTextColor(Ui.TEXT)
-                setPadding(Ui.dp(this@SessionActivity, 8), 0, 0, 0)
+                textSize = 11.5f
+                letterSpacing = 0.04f
+                setTextColor(Color.parseColor("#D6DCCD"))
+                setPadding(Ui.dp(this@SessionActivity, 6), 0, 0, 0)
             }))
         }
     }

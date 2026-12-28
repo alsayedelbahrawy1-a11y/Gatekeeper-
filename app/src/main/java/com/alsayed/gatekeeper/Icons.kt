@@ -42,7 +42,8 @@ enum class IconKind {
     GLOBE,
     CHAT,
     STOPWATCH,
-    BELL
+    BELL,
+    EYE
 }
 
 object IconAnim {
@@ -520,6 +521,17 @@ class VectorIconView(
                 path.lineTo(4f, 20f)
                 path.close()
                 canvas.drawPath(path, strokePaint)
+            }
+            IconKind.EYE -> {
+                path.reset()
+                path.moveTo(2.6f, 12f)
+                path.cubicTo(5.6f, 7.4f, 8.7f, 5.6f, 12f, 5.6f)
+                path.cubicTo(15.3f, 5.6f, 18.4f, 7.4f, 21.4f, 12f)
+                path.cubicTo(18.4f, 16.6f, 15.3f, 18.4f, 12f, 18.4f)
+                path.cubicTo(8.7f, 18.4f, 5.6f, 16.6f, 2.6f, 12f)
+                path.close()
+                canvas.drawPath(path, strokePaint)
+                canvas.drawCircle(12f, 12f, 3.1f, strokePaint)
             }
         }
 

@@ -45,10 +45,20 @@ class SessionActivity : Activity() {
     private var permissionsDialog: Dialog? = null
     private var pendingPermissionsRecap = false
 
+    /** عناصر الشاشة اللي وضع التركيز بيخفيها (كل حاجة ما عدا العدّاد والرسمة). */
+    private val chromeViews = mutableListOf<View>()
+    private var focusMode = false
+    private var contentRoot: View? = null
+    private var donePromptVisible = false
+
     private val tick = object : Runnable {
         override fun run() {
             if (!Prefs.isSessionActive(this@SessionActivity) && !Prefs.isSessionPaused(this@SessionActivity)) {
-                if (Prefs.isBreakActive(this@SessionActivity)) showBreakScreen() else renderSetup()
+                when {
+                    Prefs.pendingBreakPlan(this@SessionActivity) != null -> showSessionDonePrompt()
+                    Prefs.isBreakActive(this@SessionActivity) -> showBreakScreen()
+                    else -> renderSetup()
+                }
                 return
             }
             val active = Prefs.isSessionActive(this@SessionActivity)
@@ -72,10 +82,12 @@ class SessionActivity : Activity() {
             val savedMinutes = savedInstanceState.getInt(STATE_MINUTES, chosenMinutes)
             if (savedMinutes in 1..600) chosenMinutes = savedMinutes
             showCustomInput = savedInstanceState.getBoolean(STATE_CUSTOM, showCustomInput)
+            focusMode = savedInstanceState.getBoolean(STATE_FOCUS, focusMode)
         }
         Ui.applyDarkWindow(this, Color.parseColor("#131C16"))
         val endedAt = Prefs.getSessionEnd(this)
         when {
+            Prefs.pendingBreakPlan(this) != null -> showSessionDonePrompt()
             endedAt in 1L until System.currentTimeMillis() -> completeSessionAndBreak(alert = false)
             Prefs.isBreakActive(this) -> showBreakScreen()
             Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) -> renderActive()
@@ -87,6 +99,25 @@ class SessionActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_MINUTES, chosenMinutes)
         outState.putBoolean(STATE_CUSTOM, showCustomInput)
+        outState.putBoolean(STATE_FOCUS, focusMode)
+    }
+
+    /** الدوس على إشعار نهاية الجلسة بيرجّع الشاشة للحالة الحقيقية: استراحة معلّقة أو جلسة. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        refreshScreen()
+    }
+
+    private fun refreshScreen() {
+        handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
+        when {
+            Prefs.pendingBreakPlan(this) != null -> showSessionDonePrompt()
+            Prefs.isBreakActive(this) -> showBreakScreen()
+            Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) -> renderActive()
+            else -> renderSetup()
+        }
     }
 
     override fun onResume() {
@@ -97,6 +128,9 @@ class SessionActivity : Activity() {
             breakOverlay != null -> {
                 sceneView?.stopAnimating()
                 handler.post(breakTick)
+            }
+            donePromptVisible -> {
+                // شاشة "خلصت الجلسة" ثابتة: مفيش عدّاد بيتحرك ولا حاجة تتبني من جديد.
             }
             else -> {
                 sceneView?.startAnimating()
@@ -124,6 +158,8 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(breakTick)
         keepScreenOn(false)
         breakOverlay = null
+        donePromptVisible = false
+        exitFocusMode()
         val scene = SessionSceneView(this)
         val root = if (isLandscape()) buildSetupLandscape(scene) else buildSetupPortrait(scene)
         presentScene(root, scene)
@@ -277,9 +313,12 @@ class SessionActivity : Activity() {
         barTotalWidthPx = Ui.dp(this, 168)
         keepScreenOn(true)
         breakOverlay = null
+        donePromptVisible = false
+        chromeViews.clear()
         val scene = SessionSceneView(this)
         val root = if (isLandscape()) buildActiveLandscape(scene) else buildActivePortrait(scene)
         presentScene(root, scene)
+        if (focusMode) applyFocusMode(true)
         if (Prefs.isSessionActive(this)) SessionSound.start(this, Prefs.sessionSound(this))
 
         val active = Prefs.isSessionActive(this)
@@ -299,7 +338,7 @@ class SessionActivity : Activity() {
         }
 
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
-        root.addView(LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(LinearLayout(this@SessionActivity).apply {
@@ -323,6 +362,9 @@ class SessionActivity : Activity() {
             addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 10)
             })
+            addView(buildFocusButton(32, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 32), Ui.dp(this@SessionActivity, 32)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 6)
+            })
             addView(
                 Ui.circleIconButton(
                     this@SessionActivity,
@@ -334,7 +376,9 @@ class SessionActivity : Activity() {
                     tintColor = Ui.TEXT
                 ) { finish() }
             )
-        })
+        }
+        root.addView(header)
+        chromeViews.add(header)
 
         val topSpace = LinearLayout.LayoutParams(1, 0, topSpaceWeight(scene.getStyle()))
         topSpacerLp = topSpace
@@ -355,6 +399,8 @@ class SessionActivity : Activity() {
         }
 
         val track = buildTrack()
+        val pill = buildAppsPill()
+        val controls = buildSessionControls()
 
         root.addView(countdownTv)
         root.addView(subtitleTv)
@@ -362,12 +408,15 @@ class SessionActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
         })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(buildAppsPill(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        root.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             bottomMargin = Ui.dp(this@SessionActivity, 18)
         })
 
-        root.addView(buildSessionControls())
+        root.addView(controls)
+        chromeViews.add(track)
+        chromeViews.add(pill)
+        chromeViews.add(controls)
 
         return root
     }
@@ -469,6 +518,7 @@ class SessionActivity : Activity() {
     /** بتتحط شاشة الجلسة فوق الخلفية المتحركة، والخلفية بتفضل ورا كل حاجة. */
     private fun presentScene(content: View, scene: SessionSceneView) {
         sceneView = scene
+        contentRoot = content
         val host = FrameLayout(this)
         host.addView(
             scene,
@@ -481,6 +531,52 @@ class SessionActivity : Activity() {
         setContentView(host)
         Ui.applyStatusBarInset(content)
         if (Prefs.isSessionPaused(this)) scene.setPaused(true)
+    }
+
+    // ---------- وضع التركيز: يخفي كل حاجة ما عدا العدّاد والرسمة ----------
+
+    /** زرار صغير في الهيدر: بيخفي الشريط والأزرار كلها، والعدّاد والرسمة بيفضلوا شغالين. */
+    private fun buildFocusButton(sizeDp: Int, iconDp: Int): FrameLayout =
+        Ui.circleIconButton(
+            this,
+            IconKind.EYE,
+            sizeDp = sizeDp,
+            iconDp = iconDp,
+            bgColor = Color.parseColor("#3316180F"),
+            borderColor = Color.parseColor("#26F2F1E8"),
+            tintColor = Ui.TEXT
+        ) { applyFocusMode(true) }
+
+    /**
+     * بيخفي عناصر الشاشة (العنوان، الشيبسين، الإغلاق، شريط التقدّم، شريحة التطبيقات،
+     * التوقف والإنهاء البدري) وبيسيب العدّاد والرسمة بس. أي لمسة على الشاشة بترجّعهم.
+     */
+    private fun applyFocusMode(on: Boolean) {
+        focusMode = on
+        chromeViews.forEach { view -> view.visibility = if (on) View.GONE else View.VISIBLE }
+        val root = contentRoot ?: return
+        if (on) {
+            root.isClickable = true
+            root.setOnClickListener {
+                IconAnim.tapBounce(it)
+                applyFocusMode(false)
+            }
+        } else {
+            root.setOnClickListener(null)
+            root.isClickable = false
+        }
+    }
+
+    /** خروج من وضع التركيز من غير لمس (شاشة استراحة أو إعداد جديدة بتبدأ بـchrome ظاهر). */
+    private fun exitFocusMode() {
+        focusMode = false
+        chromeViews.clear()
+        val root = contentRoot
+        contentRoot = null
+        if (root != null) {
+            root.setOnClickListener(null)
+            root.isClickable = false
+        }
     }
 
     /** مساحة فوق العدّاد: في سلك أعلى شوية عشان الموج، وفي التانيين التلت العلوي. */
@@ -581,6 +677,7 @@ class SessionActivity : Activity() {
             parsed
         } else chosenMinutes
         val askedRuntime = askNotificationPermissionIfNeeded()
+        Prefs.clearPendingBreak(this)
         SessionAlarm.schedule(this, Prefs.startSession(this, minutes))
         renderActive()
         // دليل الأذونات: بعد ما الجلسة تبدأ، مرة واحدة بس في عمر التثبيت، ومش بيمنع البدء.
@@ -840,7 +937,7 @@ class SessionActivity : Activity() {
         }
 
         // فوق: عنوان الجلسة على الشمال، والشيبسين وزرار الإغلاق على اليمين.
-        root.addView(LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(LinearLayout(this@SessionActivity).apply {
@@ -864,6 +961,9 @@ class SessionActivity : Activity() {
             addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 10)
             })
+            addView(buildFocusButton(36, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 36), Ui.dp(this@SessionActivity, 36)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
             addView(
                 Ui.circleIconButton(
                     this@SessionActivity,
@@ -875,7 +975,9 @@ class SessionActivity : Activity() {
                     tintColor = Ui.TEXT
                 ) { finish() }
             )
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        chromeViews.add(header)
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
@@ -896,11 +998,13 @@ class SessionActivity : Activity() {
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(subtitleTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(buildTrack(), LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)))
+        val track = buildTrack()
+        root.addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)))
+        chromeViews.add(track)
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         // تحت: صف واحد، التطبيقات المقفولة على أول الصف من الشمال، والتوقف والإنهاء البدري مع بعض على اليمين.
-        root.addView(LinearLayout(this).apply {
+        val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(buildAppsPill())
@@ -911,7 +1015,9 @@ class SessionActivity : Activity() {
             addView(buildEndEarlyButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 150), Ui.dp(this@SessionActivity, 52)).apply {
                 marginStart = Ui.dp(this@SessionActivity, 10)
             })
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        chromeViews.add(bottomRow)
 
         return root
     }
@@ -963,28 +1069,67 @@ class SessionActivity : Activity() {
         }
     }
 
-    /** الجلسة خلصت لآخرها: تنبيه، تسجيل الجلسة، وبعدها شاشة الاستراحة. */
+    /**
+     * الجلسة خلصت لآخرها: تنبيه، تسجيل الجلسة، وبعدها شاشة "خلصت الجلسة" اللي بتسأل
+     * المستخدم يبدأ الاستراحة ولا يتخطاها. الاستراحة نفسها مبقتش بتبدأ لوحدها من 2.9.
+     */
     private fun completeSessionAndBreak(alert: Boolean) {
         handler.removeCallbacks(tick)
         SessionSound.stop()
         val endedAt = Prefs.getSessionEnd(this)
-        val fired = if (alert) {
+        if (alert) {
             SessionEndDispatch.alertIfDue(this)
         } else {
             if (endedAt > 0L) Prefs.markSessionEndAlerted(this, endedAt)
-            false
         }
         SessionAlarm.cancel(this)
-        val plan = Prefs.completeSession(this)
+        val plan = Prefs.completeSessionPendingBreak(this)
         if (plan == null) {
             renderSetup()
             return
         }
-        if (fired) {
-            val label = if (plan.isLong) "Long break" else "Break"
-            Toast.makeText(this, "Session complete \u00B7 $label ${plan.minutes} min", Toast.LENGTH_LONG).show()
+        showSessionDonePrompt()
+    }
+
+    /** شاشة صغيرة بعد الجلسة: "خلصت الجلسة" + طول الاستراحة + زرار يبدأها وزرار يتخطاها. */
+    private fun showSessionDonePrompt() {
+        val plan = Prefs.pendingBreakPlan(this)
+        if (plan == null) {
+            renderSetup()
+            return
         }
-        showBreakScreen()
+        handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
+        keepScreenOn(false)
+        SessionSound.stop()
+        sceneView?.stopAnimating()
+        sceneView = null
+        exitFocusMode()
+        donePromptVisible = true
+        val host = FrameLayout(this)
+        host.background = SessionBackdropDrawable()
+        val view = SessionDoneView(
+            this,
+            plan.minutes,
+            plan.isLong,
+            onStartBreak = {
+                Prefs.clearPendingBreak(this)
+                Prefs.startBreak(this, plan.minutes, plan.isLong)
+                showBreakScreen()
+            },
+            onSkip = {
+                Prefs.clearPendingBreak(this)
+                renderSetup()
+            }
+        )
+        host.addView(
+            view,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(host)
     }
 
     /** شاشة الاستراحة بتتحط فوق شاشة الجلسة، والعدّاد بيمشي عليها لوحده. */
@@ -992,6 +1137,8 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         keepScreenOn(false)
+        donePromptVisible = false
+        exitFocusMode()
         // الخلفية المتحركة مش بتفضل شغالة ورا شاشة الاستراحة.
         SessionSound.stop()
         sceneView?.stopAnimating()
@@ -1069,6 +1216,7 @@ class SessionActivity : Activity() {
         private const val REQ_NOTIFICATIONS = 4201
         private const val STATE_MINUTES = "session_chosen_minutes"
         private const val STATE_CUSTOM = "session_custom_open"
+        private const val STATE_FOCUS = "session_focus_mode"
     }
 
     private fun buildAppsPill(): LinearLayout {

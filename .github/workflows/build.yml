@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='19' versionName='2.8'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='20' versionName='2.9'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -65,7 +65,7 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BootReceiver SessionSound AppPermissions; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
@@ -105,12 +105,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.8.0
-          name: Awareness 2.8.0
+          tag_name: v2.9.0
+          name: Awareness 2.9.0
           body: |
-            نسخة 2.8: الرسمة في النص، والصف السفلي اتظبط، وصوت مطر جديد.
-            - **الصف السفلي في الأفقي:** شريحة التطبيقات المقفولة بقت في أول الصف على الشمال، وزرار التوقف وزرار "End early" فضلوا مع بعض على اليمين. نفس العناصر ونفس الحجم ونفس الشكل.
-            - **الرسمة في الأفقي:** اترفعت في التلات ستايلات وبقت في الشريط اللي في النص، تحت العدّاد وشريط التقدّم وفوق الصف السفلي. في Botanical القاعدة والخط الأرضي والزهور اترفعوا مع بعض، وفي Silk Waves قمم الموج مبقتش تقطع شريط التقدّم، وفي Contour الصف السفلي مش بقى فوق الرسمة. نفس الرسمة ونفس الألوان ونفس الحجم ونفس النمو مع تقدّم الجلسة.
-            - **صوت المطر:** بقى صوت مطر طبيعي (CC0) بدل القديم، وعليه crossfade قصير 250ms عند نقطة التكرار عشان مايبقاش فيه قطع أو نقزة. صوت الصباح زي ما هو.
-            - **اللي متغيّرش:** الوضع الرأسي، الحجب، الاستراحات، الأذونات، الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.7.
+            نسخة 2.9: وضع تركيز بيخفي الزحمة، والاستراحة مبقتش تبدأ لوحدها، وإشعار نهاية الجلسة بقى بالعامية.
+            - **Silk Waves في الأفقي:** الموج اترفع شوية لفوق، والسعة اتقلّت شوية عشان القمم تفضل تحت شريط التقدّم بمسافة واضحة. الوضع الرأسي زي ما هو.
+            - **وضع التركيز:** زرار عين صغير في الهيدر بيخفي العنوان والشيبسين وزرار الإغلاق وشريط التقدّم وشريحة التطبيقات وأزرار التوقف والإنهاء البدري، ويسيب العدّاد والرسمة بس. أي لمسة على الشاشة بترجّعهم. شغال في الوضعين، والعدّاد بيكمل والرسمة بتكبر عادي، ولو الجلسة خلصت أو ظهرت شاشة الاستراحة الأزرار بترجع لوحدها.
+            - **الاستراحة مبقتش تبدأ لوحدها:** لما الجلسة تخلص بتظهر شاشة "خلصت الجلسة" فيها طول الاستراحة وزرار "Start break" وزرار "Skip break". مفيش حاجة بتبدأ غير لما تدوس. التخطي بيرجّعك لإعداد جلسة جديدة. شاشة الاستراحة نفسها وعدّادها وتخطيها زي ما هما. التنبيه والمنبّه لسه بيضربوا في آخر الجلسة، والدوس على الإشعار بيوصل لنفس الشاشة دي.
+            - **نص الإشعار:** بقى بالعامية المصرية وودود وقصير، وتلات نسخ بتلف عشان ميتكررش. الجسم فيه طول الاستراحة.
+            - **اللي متغيّرش:** الوضع الرأسي، الحجب، منطق الاستراحة نفسها، الأذونات، الباكدج ونفس مفتاح التوقيع، فبتتنزّل فوق 2.8.
           files: app/build/outputs/apk/debug/app-debug.apk

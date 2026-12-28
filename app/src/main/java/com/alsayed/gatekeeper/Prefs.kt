@@ -41,6 +41,15 @@ object Prefs {
     /** آخر نهاية جلسة اتطلق لها تنبيه — عشان التنبيه ميلعبش مرتين لنفس الجلسة. */
     private const val KEY_ALERTED_SESSION_END = "alerted_session_end_at"
 
+    /** استراحة معلّقة بعد جلسة خلصت، مستنية المستخدم يوافق عليها (من 2.9). */
+    private const val KEY_PENDING_BREAK_MINUTES = "pending_break_minutes"
+    private const val KEY_PENDING_BREAK_LONG = "pending_break_is_long"
+    private const val KEY_PENDING_BREAK_SESSION = "pending_break_session_minutes"
+    private const val KEY_PENDING_BREAK_DONE = "pending_break_completed_today"
+
+    /** ترتيب نص إشعار نهاية الجلسة، عشان يلف على التلات نسخ (من 2.9). */
+    private const val KEY_NOTIF_VARIANT = "session_end_notif_variant"
+
     /** صوت الخلفية في الجلسة: off / rain / morning. */
     private const val KEY_SESSION_SOUND = "session_sound"
 
@@ -335,6 +344,59 @@ object Prefs {
         val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
         startBreak(c, breakLength, isLong)
         return BreakPlan(breakLength, isLong, minutes, done)
+    }
+
+    /**
+     * زي [completeSession] بالظبط، بس من غير ما تبدأ الاستراحة: بتسجّل الجلسة وتعدّها،
+     * وبتسيب الاستراحة معلّقة لحد ما المستخدم يدوس "Start break" (من 2.9).
+     */
+    fun completeSessionPendingBreak(c: Context): BreakPlan? {
+        val length = getSessionMinutes(c)
+        if (length <= 0 && getSessionEnd(c) <= 0L && pausedLeftMs(c) <= 0L) return null
+        val minutes = length.coerceAtLeast(1)
+        endSession(c)
+        settleSession(c)
+        val done = noteCompletedSession(c)
+        val isLong = done % SESSIONS_PER_LONG_BREAK == 0
+        val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
+        sp(c).edit()
+            .putInt(KEY_PENDING_BREAK_MINUTES, breakLength)
+            .putBoolean(KEY_PENDING_BREAK_LONG, isLong)
+            .putInt(KEY_PENDING_BREAK_SESSION, minutes)
+            .putInt(KEY_PENDING_BREAK_DONE, done)
+            .apply()
+        return BreakPlan(breakLength, isLong, minutes, done)
+    }
+
+    /** الاستراحة اللي مستنية موافقة المستخدم، أو null لو مفيش. */
+    fun pendingBreakPlan(c: Context): BreakPlan? {
+        val s = sp(c)
+        val minutes = s.getInt(KEY_PENDING_BREAK_MINUTES, 0)
+        if (minutes <= 0) return null
+        return BreakPlan(
+            minutes,
+            s.getBoolean(KEY_PENDING_BREAK_LONG, false),
+            s.getInt(KEY_PENDING_BREAK_SESSION, 0),
+            s.getInt(KEY_PENDING_BREAK_DONE, 0)
+        )
+    }
+
+    fun clearPendingBreak(c: Context) {
+        sp(c).edit()
+            .remove(KEY_PENDING_BREAK_MINUTES)
+            .remove(KEY_PENDING_BREAK_LONG)
+            .remove(KEY_PENDING_BREAK_SESSION)
+            .remove(KEY_PENDING_BREAK_DONE)
+            .apply()
+    }
+
+    /** رقم نسخة نص إشعار نهاية الجلسة (0 لحد count-1)، وبيقدّم العدّاد كل مرة. */
+    fun nextSessionEndNotificationVariant(c: Context, count: Int): Int {
+        if (count <= 0) return 0
+        val s = sp(c)
+        val next = (s.getInt(KEY_NOTIF_VARIANT, 0) % count + count) % count
+        s.edit().putInt(KEY_NOTIF_VARIANT, (next + 1) % count).apply()
+        return next
     }
 
     // ---------- تنبيه آخر الجلسة ----------

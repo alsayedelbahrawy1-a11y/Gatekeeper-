@@ -127,6 +127,16 @@ class SessionSceneView(context: Context) : View(context) {
         SilkBand(0.78f, 36f, 2.8f,  0.36f, 0.8f, false, 0.035f)
     )
 
+    companion object {
+        /**
+         * الوضع الأفقي (2.9): الباندات اترفعت شوية عن 2.8 (0.28 ← 0.245 في معادلة المركز)،
+         * والسعة اتقلّت شوية عشان قمم الموج تفضل تحت شريط التقدّم بمسافة واضحة.
+         * الوضع الرأسي زي ما هو.
+         */
+        private const val SILK_LAND_LIFT = 0.245f
+        private const val SILK_LAND_AMP = 0.62f
+    }
+
     private val frameRunnable = object : Runnable {
         override fun run() {
             if (!isRunning) return
@@ -215,8 +225,8 @@ class SessionSceneView(context: Context) : View(context) {
         val isLand = w > h
         val scale = sceneBase(w, h) / 386f
         silkBands.forEachIndexed { i, b ->
-            val yCenter = h * (if (isLand) b.y + 0.28f else b.y)
-            val amp = b.amp * (if (isLand) 0.70f else 1.0f) * scale
+            val yCenter = h * (if (isLand) b.y + SILK_LAND_LIFT else b.y)
+            val amp = b.amp * (if (isLand) SILK_LAND_AMP else 1.0f) * scale
             val aTop = (b.fillAlpha * 255f).toInt().coerceIn(0, 255)
             val aMid = (b.fillAlpha * 0.45f * 255f).toInt().coerceIn(0, 255)
             silkVeilShaders[i] = LinearGradient(
@@ -531,8 +541,8 @@ class SessionSceneView(context: Context) : View(context) {
 
         for (i in silkBands.indices) {
             val b = silkBands[i]
-            val yCenter = h * (if (isLand) b.y + 0.28f else b.y)
-            val amp = b.amp * (if (isLand) 0.70f else 1.0f) * scale
+            val yCenter = h * (if (isLand) b.y + SILK_LAND_LIFT else b.y)
+            val amp = b.amp * (if (isLand) SILK_LAND_AMP else 1.0f) * scale
 
             path.reset()
             fillPath.reset()

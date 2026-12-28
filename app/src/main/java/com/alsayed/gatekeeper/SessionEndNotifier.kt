@@ -60,6 +60,23 @@ object SessionEndNotifier {
         return length to isLong
     }
 
+    /**
+     * تلات نسخ من نص الإشعار (عنوان + جسم) بالعامية المصرية، بتلف واحدة ورا التانية عشان
+     * الإشعار ميبقاش شبه رسالة سيستم ولا يتكرر بنفس الكلام. الجسم فيه طول الاستراحة
+     * بنفس قواعد الاستراحة العادية/الطويلة، وقصير عشان يتقرا على شاشة القفل.
+     */
+    fun copy(context: Context, breakMinutes: Int, isLong: Boolean): Pair<String, String> {
+        val safe = breakMinutes.coerceAtLeast(1)
+        val length = if (isLong) "استراحة طويلة $safe دقيقة" else "استراحة $safe دقايق"
+        val variants = listOf(
+            "خلصت الجلسة" to "خد $length، ارتاح شوية وارجع كمّل.",
+            "برافو عليك" to "الجلسة خلصت. خد $length وارجع كمّل.",
+            "شغل حلو" to "دلوقتي $length، وارجع كمّل بعدها."
+        )
+        val index = Prefs.nextSessionEndNotificationVariant(context, variants.size)
+        return variants[index]
+    }
+
     fun post(context: Context, breakMinutes: Int, isLong: Boolean) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         ensureChannel(context)
@@ -77,11 +94,11 @@ object SessionEndNotifier {
                 open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val length = if (isLong) "Long break \u00B7 $breakMinutes min" else "Break \u00B7 $breakMinutes min"
+            val copy = copy(context, breakMinutes, isLong)
             val notification = Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle("Focus session finished")
-                .setContentText("$length \u00B7 protected apps stay locked until it ends.")
+                .setContentTitle(copy.first)
+                .setContentText(copy.second)
                 .setAutoCancel(true)
                 .setContentIntent(pending)
                 .setCategory(Notification.CATEGORY_ALARM)

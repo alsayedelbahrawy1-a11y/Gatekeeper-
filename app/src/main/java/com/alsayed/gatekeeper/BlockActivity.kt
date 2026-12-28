@@ -84,7 +84,7 @@ class BlockActivity : Activity() {
             if (active && left <= 0L) {
                 SessionEndDispatch.alertIfDue(this@BlockActivity)
                 SessionAlarm.cancel(this@BlockActivity)
-                Prefs.completeSession(this@BlockActivity)
+                Prefs.completeSessionPendingBreak(this@BlockActivity)
                 buildScreen()
                 return
             }

@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='34' versionName='4.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='35' versionName='4.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -108,7 +108,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save preset" "Working on (optional)" "1 app blocked" "No apps" "Mist" "Orbits"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save preset" "Working on (optional)" "1 app blocked" "No apps" "Mist" "Orbits" "Break complete" "Skip break"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -141,13 +141,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.5.0
-          name: Awareness 4.5.0
+          tag_name: v4.6.0
+          name: Awareness 4.6.0
           body: |
-            نسخة 4.5: شاشة الجلسة بتصميم جديد (اختيار B) وخلفيات جديدة.
-            - **صف واحد منظم:** العنوان "Session" وتحته "Regular · 25m · [أيقونة] 1 app" في نفس السطر، والعين والإغلاق على اليمين. مفيش بيل منفصل للعدد خلاص.
-            - **الرأسي:** صفين بس - العنوان والأدوات، وتحته شريحتا الخلفية والصوت. **الأفقي:** صف واحد.
-            - **الخلفيات:** Botanical بقت Mist، وSilk Waves بقت Orbits (حلقات كاملة بنواة متوهجة)، وContour اتعادت بحركة أنعم 60fps ومربوطة بمدة الجلسة.
-            - **الترقية آمنة:** أي ستايل قديم محفوظ (botanical / silk) بيتحوّل للمكافئ الجديد، في الإعدادات وفي القوالب المحفوظة.
-            - كل حاجة من 4.1 لـ4.4 زي ما هي: خانة التاسك والقوالب في تاب Focus، الرجوع لتاب Focus بعد الاستراحة، حديث اليوم، قنوات الإشعارات، تصحيح قراءة قرار Gemini، ورجوع وضع عدم الإزعاج بعد الريستارت.
+            نسخة 4.6: شاشة الاستراحة وشاشة "خلصت الجلسة" بتصميم جديد.
+            - **خلفية استراحة حيّة:** هالة تنفس بطيئة كل 8 ثوانٍ، دوائر تنفس خفيفة في الرأسي، وموجات أفق ناعمة في الأفقي، كلها فوق زرار `Skip break` ومش بتعدي تحته.
+            - **شاشة الاستراحة:** عنوان "Break" وتحته "25 minute break · Apps locked"، شرائح لنوع الاستراحة وللجلسة اللي بعدها، عدّاد كبير وشريط تقدّم.
+            - **حالة الانتهاء:** "BREAK COMPLETE" و`Start next session` و`Back to setup`، والخلفية بتقف عن الحركة لما الاستراحة تخلص.
+            - **شاشة خلصت الجلسة:** نفس روح شاشة الفوكس بدون الصندوق القديم، مع سؤال `In progress` / `Done ✓` لو فيه تاسك.
+            - **مفيش لمس لأي حاجة تانية:** شاشة الجلسة زي 4.5، وخانة التاسك والقوالب، وحديث اليوم، وقنوات الإشعارات، وتصحيح Gemini، ورجوع DND بعد الريستارت كلهم زي ما هم.
           files: app/build/outputs/apk/debug/app-debug.apk

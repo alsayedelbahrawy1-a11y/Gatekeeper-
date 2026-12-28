@@ -1,18 +1,400 @@
 package com.alsayed.gatekeeper
 
 import android.app.Activity
+import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Typeface
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * خلفية الاستراحة الهادية (#131C16 + هالة تنفس بطيئة 8 ثوانٍ + موجات أفق منخفضة).
+ * في الـ Portrait: هالة + 3 دوائر تنفس خفيفة + موجات هادية.
+ * في الـ Landscape: هالة ناعمة في اليمين المفتوح بدون دوائر، وموجات مرفوعة بالكامل فوق الزرار السفلي.
+ */
+internal class BreakCalmCanvasView(
+    context: Context,
+    private val showBreathRings: Boolean = true
+) : View(context) {
+
+    private var finished = false
+    private var simTime = 0f
+    private var lastFrameMs = 0L
+    private var frameScheduled = false
+    private var isWindowVisible = true
+    private var bottomInsetPx = 0f
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#131C16")
+    }
+    private val bgGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(
+                Color.argb(255, 198, 213, 176),
+                Color.argb(115, 143, 181, 106),
+                Color.argb(0, 19, 28, 22)
+            ),
+            floatArrayOf(0f, 0.50f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val path = Path()
+    private val fillPath = Path()
+
+    private var cachedBgW = -1f
+    private var cachedBgH = -1f
+    private var cachedBgFinished = false
+    private var cachedMaskW = -1f
+    private var cachedMaskH = -1f
+    private var cachedWaveW = -1f
+    private var cachedWaveH = -1f
+    private var cachedWaveInset = -1f
+    private val waveShaders = arrayOfNulls<Shader>(6)
+
+    private val frameRunnable = object : Runnable {
+        override fun run() {
+            frameScheduled = false
+            if (!isAttachedToWindow || !isWindowVisible) return
+            val now = SystemClock.uptimeMillis()
+            if (lastFrameMs > 0L) {
+                val dt = ((now - lastFrameMs) / 1000f).coerceIn(0f, 0.05f)
+                simTime += dt
+            }
+            lastFrameMs = now
+            invalidate()
+            scheduleNextFrame()
+        }
+    }
+
+    private fun scheduleNextFrame() {
+        if (frameScheduled || !isAttachedToWindow || !isWindowVisible) return
+        frameScheduled = true
+        if (lastFrameMs == 0L) lastFrameMs = SystemClock.uptimeMillis()
+        postOnAnimation(frameRunnable)
+    }
+
+    private fun stopFrameLoop() {
+        frameScheduled = false
+        removeCallbacks(frameRunnable)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        lastFrameMs = SystemClock.uptimeMillis()
+        scheduleNextFrame()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        isWindowVisible = visibility == VISIBLE
+        if (isWindowVisible) {
+            lastFrameMs = SystemClock.uptimeMillis()
+            scheduleNextFrame()
+        } else {
+            stopFrameLoop()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopFrameLoop()
+        super.onDetachedFromWindow()
+    }
+
+    /** ارتفاع شريط الأزرار تحت: الموجات والهالة مبترسمش تحته. */
+    fun setBottomInset(px: Float) {
+        val v = if (px < 0f) 0f else px
+        if (v != bottomInsetPx) {
+            bottomInsetPx = v
+            cachedMaskH = -1f
+            invalidate()
+        }
+    }
+
+    fun setFinished(done: Boolean) {
+        if (finished != done) {
+            finished = done
+            cachedBgW = -1f
+            invalidate()
+            // الشاشة المخلّصة ثابتة: مفيش سبب نشغّل أنيميشن وراها.
+            if (done) {
+                stopFrameLoop()
+                lastFrameMs = 0L
+            } else {
+                scheduleNextFrame()
+            }
+        }
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+    private fun ensureBgGlow(w: Float, h: Float) {
+        if (w == cachedBgW && h == cachedBgH && finished == cachedBgFinished) return
+        cachedBgW = w
+        cachedBgH = h
+        cachedBgFinished = finished
+        val isLand = w > h
+        val gx = w * (if (isLand) 0.66f else 0.50f)
+        val gy = h * (if (isLand) 0.44f else 0.42f)
+        val gr = max(w, h) * 0.70f
+        bgGlowPaint.shader = RadialGradient(
+            gx, gy, gr.coerceAtLeast(1f),
+            intArrayOf(
+                if (finished) Color.argb(122, 54, 78, 56) else Color.argb(158, 34, 50, 38),
+                Color.argb(64, 22, 34, 25),
+                Color.argb(0, 19, 28, 22)
+            ),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private fun ensureMask(w: Float, h: Float, usableH: Float) {
+        if (w == cachedMaskW && h == cachedMaskH) return
+        cachedMaskW = w
+        cachedMaskH = h
+        val isLand = w > h
+        val mx = w * (if (isLand) 0.24f else 0.50f)
+        val my = usableH * (if (isLand) 0.46f else 0.39f)
+        val mr = min(w, h) * (if (isLand) 0.56f else 0.42f)
+        maskPaint.shader = RadialGradient(
+            mx, my, mr.coerceAtLeast(1f),
+            intArrayOf(
+                Color.argb(173, 19, 28, 22),
+                Color.argb(66, 19, 28, 22),
+                Color.argb(0, 19, 28, 22)
+            ),
+            floatArrayOf(0f, 0.62f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private fun ensureWaveShaders(w: Float, h: Float, usableH: Float) {
+        if (w == cachedWaveW && h == cachedWaveH && usableH == cachedWaveInset && waveShaders[0] != null) return
+        cachedWaveW = w
+        cachedWaveH = h
+        cachedWaveInset = usableH
+        val isLand = w > h
+        val s = min(w, h) / 360f
+        if (isLand) {
+            val fadeBot = usableH * 0.75f
+            for (i in 0 until 6) {
+                val f = i / 5f
+                val yLeft = lerp(usableH * 0.61f, usableH * 0.69f, f)
+                val yRight = lerp(usableH * 0.34f, usableH * 0.60f, f)
+                val amp = lerp(12f, 22f, sin(f * PI.toFloat())) * s
+                val topY = min(yLeft, yRight) - amp
+                val a0 = ((0.036f - f * 0.004f) * 255f).toInt().coerceIn(0, 255)
+                waveShaders[i] = LinearGradient(
+                    0f, topY, 0f, fadeBot,
+                    intArrayOf(
+                        Color.argb(a0, 198, 213, 176),
+                        Color.argb(3, 143, 181, 106),
+                        Color.argb(0, 19, 28, 22)
+                    ),
+                    floatArrayOf(0f, 0.65f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+        } else {
+            val fadeBot = usableH
+            for (i in 0 until 5) {
+                val f = i / 4f
+                val yc = usableH * lerp(0.69f, 0.82f, f)
+                val amp = lerp(16f, 24f, sin(f * PI.toFloat())) * s
+                val a0 = ((0.032f - f * 0.004f) * 255f).toInt().coerceIn(0, 255)
+                waveShaders[i] = LinearGradient(
+                    0f, yc - amp, 0f, fadeBot,
+                    intArrayOf(
+                        Color.argb(a0, 198, 213, 176),
+                        Color.argb(3, 143, 181, 106),
+                        Color.argb(0, 19, 28, 22)
+                    ),
+                    floatArrayOf(0f, 0.65f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val isLand = w > h
+        val s = min(w, h) / 360f
+        val piF = PI.toFloat()
+        // مساحة الرسم = الشاشة ناقص شريط الأزرار اللي تحت.
+        val usableH = (h - bottomInsetPx).coerceAtLeast(h * 0.55f)
+
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        ensureBgGlow(w, h)
+        canvas.drawRect(0f, 0f, w, h, bgGlowPaint)
+
+        // دورة تنفس هادية كل 8 ثوانٍ.
+        val breath = 0.5f - 0.5f * cos((simTime / 8.0f) * piF * 2f)
+        val bx = w * (if (isLand) 0.66f else 0.50f)
+        val by = usableH * (if (isLand) 0.44f else 0.43f)
+        val haloR = (if (isLand) lerp(110f, 150f, breath) else lerp(108f, 152f, breath)) * s
+        val haloA = if (finished) 0.14f else lerp(0.06f, 0.14f, breath)
+
+        haloPaint.alpha = (haloA * 255f).toInt().coerceIn(0, 255)
+        canvas.save()
+        canvas.translate(bx, by)
+        canvas.scale(haloR, haloR)
+        canvas.drawCircle(0f, 0f, 1f, haloPaint)
+        canvas.restore()
+
+        ensureWaveShaders(w, h, usableH)
+
+        if (!isLand) {
+            if (showBreathRings) {
+                val ringCount = 3
+                for (i in 0 until ringCount) {
+                    val f = i / (ringCount - 1f)
+                    val r = (lerp(74f, 148f, f) + breath * lerp(10f, 18f, f)) * s
+                    val alpha = (if (finished) 0.08f else lerp(0.07f, 0.15f, breath)) * (1f - f * 0.35f)
+                    ringPaint.color = if (i == 0) {
+                        Color.argb((alpha * 1.15f * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                    } else {
+                        Color.argb((alpha * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                    }
+                    ringPaint.strokeWidth = (if (i == 0) 1.0f else 0.75f) * s
+                    canvas.drawCircle(bx, by, r, ringPaint)
+                }
+            }
+
+            val bands = 5
+            val steps = 68
+            for (i in 0 until bands) {
+                val f = i / (bands - 1f)
+                val yc = h * lerp(0.69f, 0.82f, f)
+                val amp = lerp(16f, 24f, sin(f * piF)) * s
+                val spd = (if (i % 2 == 0) 0.22f else -0.17f) + i * 0.02f
+                val isHero = i == 0 || i == 2
+
+                path.reset()
+                fillPath.reset()
+                for (st in 0..steps) {
+                    val u = st.toFloat() / steps
+                    val x = u * w
+                    val env = 0.25f + 0.75f * sin(u * piF)
+                    val y = yc + sin(u * piF * 1.7f + simTime * spd + i * 1.1f) * amp * env
+                    if (st == 0) {
+                        path.moveTo(x, y)
+                        fillPath.moveTo(x, y)
+                    } else {
+                        path.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                }
+                fillPath.lineTo(w, usableH)
+                fillPath.lineTo(0f, usableH)
+                fillPath.close()
+
+                fillPaint.shader = waveShaders[i]
+                canvas.drawPath(fillPath, fillPaint)
+                fillPaint.shader = null
+
+                strokePaint.color = if (isHero) {
+                    Color.argb(((0.18f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                } else {
+                    Color.argb(((0.14f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                }
+                strokePaint.strokeWidth = (if (isHero) 1.15f else 0.85f) * s
+                canvas.drawPath(path, strokePaint)
+            }
+        } else {
+            // Landscape: مفيش دوائر منفصلة؛ موجات ناعمة مرفوعة بالكامل فوق زرار Skip break.
+            val bands = 6
+            val steps = 80
+            val fadeBot = h * 0.75f
+            for (i in 0 until bands) {
+                val f = i / (bands - 1f)
+                val yLeft = lerp(h * 0.61f, h * 0.69f, f)
+                val yRight = lerp(h * 0.34f, h * 0.60f, f)
+                val amp = lerp(12f, 22f, sin(f * piF)) * s
+                val spd = (if (i % 2 == 0) 0.22f else -0.17f) + i * 0.02f
+                val isHero = i == 0 || i == 3
+
+                path.reset()
+                fillPath.reset()
+                for (st in 0..steps) {
+                    val u = st.toFloat() / steps
+                    val x = u * w
+                    val env = 0.20f + 0.80f * sin(u * piF)
+                    val yBase = lerp(yLeft, yRight, u)
+                    val y = yBase + sin(u * piF * 1.85f - simTime * spd + i * 0.9f) * amp * env
+                    if (st == 0) {
+                        path.moveTo(x, y)
+                        fillPath.moveTo(x, y)
+                    } else {
+                        path.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                }
+                fillPath.lineTo(w, fadeBot)
+                fillPath.lineTo(0f, fadeBot)
+                fillPath.close()
+
+                fillPaint.shader = waveShaders[i]
+                canvas.drawPath(fillPath, fillPaint)
+                fillPaint.shader = null
+
+                strokePaint.color = if (isHero) {
+                    Color.argb(((0.24f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                } else {
+                    Color.argb(((0.17f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                }
+                strokePaint.strokeWidth = (if (isHero) 1.20f else 0.85f) * s
+                canvas.drawPath(path, strokePaint)
+            }
+        }
+
+        ensureMask(w, h, usableH)
+        val mx = w * (if (isLand) 0.24f else 0.50f)
+        val my = h * (if (isLand) 0.46f else 0.39f)
+        val mr = min(w, h) * (if (isLand) 0.56f else 0.42f)
+        canvas.drawCircle(mx, my, mr, maskPaint)
+    }
+}
 
 class BreakView(
     activity: Activity,
     breakMinutes: Int,
-    isLongBreak: Boolean,
+    private val isLongBreak: Boolean,
     onSkip: () -> Unit,
     private val nextSessionMinutes: Int = 25,
     private val onStartNext: (() -> Unit)? = null
@@ -20,13 +402,17 @@ class BreakView(
 
     private val safeMinutes: Int = breakMinutes.coerceAtLeast(1)
     private val totalMs: Long = safeMinutes * 60_000L
-    private val ringView: RingMeterView
+    private val backdropView: BreakCalmCanvasView
     private val countdownView: TextView
-    private val remainingHint: TextView
-    private val headerTitle: TextView
-    private val lengthSubtitle: TextView
+    private val eyebrowView: TextView
+    private val metadataView: TextView
+    private val kindChip: TextView
+    private val nextChip: TextView
     private val restMessage: TextView
+    private val trackFill: View
+    private val trackTotalWidthPx: Int = Ui.dp(activity, 168)
     private val actionButton: LinearLayout
+    private val actionLabel: TextView
     private val secondaryButton: TextView
     private var lastFormatted: String = ""
     private var lastClockSize: Float = 0f
@@ -37,42 +423,84 @@ class BreakView(
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     private fun clockTextSize(clock: String): Float = if (clock.length > 5) {
-        if (isLandscape) 28f else 38f
+        if (isLandscape) 60f else 50f
     } else {
-        if (isLandscape) 40f else 52f
+        if (isLandscape) 78f else 66f
+    }
+
+    private fun pillChip(activity: Activity, label: String, sageTint: Boolean = false): TextView {
+        val textColor = if (sageTint) Ui.SAGE else Color.parseColor("#D6DCCD")
+        val borderColor = if (sageTint) Color.parseColor("#44C6D5B0") else Color.parseColor("#26F2F1E8")
+        return Ui.noBreak(TextView(activity).apply {
+            text = label
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            letterSpacing = 0.04f
+            setTextColor(textColor)
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(
+                Color.parseColor("#C416180F"),
+                Ui.dpf(activity, 18f),
+                borderColor,
+                Ui.dp(activity, 1).coerceAtLeast(1)
+            )
+            setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0)
+        })
     }
 
     init {
         isClickable = true
         isFocusable = true
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        background = AmbientBackgroundDrawable()
 
-        val ringSize = Ui.dp(activity, if (isLandscape) 150 else 220)
+        backdropView = BreakCalmCanvasView(activity, showBreathRings = true)
+        addView(backdropView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        headerTitle = Ui.capsLabel(
-            activity,
-            if (isLongBreak) "Long break" else "Break",
-            Ui.MUTED,
-            11.5f
-        ).apply {
-            gravity = Gravity.CENTER
-        }
-
-        lengthSubtitle = Ui.noBreak(TextView(activity).apply {
-            text = "$safeMinutes minute break"
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            textSize = 14f
-            setTextColor(Ui.DIM)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(activity, 6), 0, 0)
+        val titleView = Ui.singleLineEllipsize(TextView(activity).apply {
+            text = "Break"
+            typeface = Ui.SERIF
+            textSize = if (isLandscape) 24f else 29f
+            setTextColor(Ui.TEXT)
         })
 
-        val ringHolder = FrameLayout(activity)
+        metadataView = Ui.singleLineEllipsize(TextView(activity).apply {
+            text = "$safeMinutes minute break \u00B7 Apps locked"
+            typeface = Ui.SANS_MEDIUM
+            textSize = if (isLandscape) 11.5f else 12f
+            setTextColor(Color.parseColor("#C2CABA"))
+            setPadding(0, Ui.dp(activity, 1), 0, 0)
+        })
 
-        ringView = RingMeterView(activity)
-        ringView.setProgress(1f, false)
-        ringHolder.addView(ringView, LayoutParams(ringSize, ringSize, Gravity.CENTER))
+        kindChip = pillChip(
+            activity,
+            if (isLongBreak) "Long break" else "Short break",
+            sageTint = isLongBreak
+        )
+
+        nextChip = pillChip(
+            activity,
+            if (onStartNext != null) "Next \u00B7 ${Ui.formatDuration(nextSessionMinutes)}" else "Rest & reset"
+        )
+
+        val chipsRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(kindChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)).apply {
+                marginEnd = Ui.dp(activity, 8)
+            })
+            addView(nextChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)))
+        }
+
+        eyebrowView = Ui.capsLabel(
+            activity,
+            if (isLongBreak) "Step away & reset" else "Breathe & rest",
+            Ui.SAGE,
+            11f
+        ).apply {
+            alpha = 0.9f
+            gravity = if (isLandscape) Gravity.START else Gravity.CENTER
+            setPadding(0, 0, 0, Ui.dp(activity, 6))
+        }
 
         val initialClock = Ui.formatClock(totalMs)
         lastFormatted = initialClock
@@ -80,34 +508,13 @@ class BreakView(
 
         countdownView = Ui.noBreak(TextView(activity).apply {
             text = initialClock
-            typeface = Typeface.create("serif", Typeface.NORMAL)
+            typeface = Ui.SERIF
             textSize = lastClockSize
-            setTextColor(Ui.CREAM)
-            gravity = Gravity.CENTER
+            setTextColor(Ui.TEXT)
+            gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             includeFontPadding = false
             fontFeatureSettings = "tnum"
         })
-
-        remainingHint = Ui.noBreak(TextView(activity).apply {
-            text = "remaining"
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            textSize = 12f
-            setTextColor(Ui.DIM)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(activity, 6), 0, 0)
-        })
-
-        val centerStack = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            addView(countdownView)
-            addView(remainingHint)
-        }
-
-        ringHolder.addView(
-            centerStack,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-        )
 
         restMessage = TextView(activity).apply {
             text = if (isLongBreak) {
@@ -115,179 +522,134 @@ class BreakView(
             } else {
                 "Rest your eyes before the next focus block."
             }
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            textSize = 13f
-            setTextColor(Ui.MUTED)
-            gravity = Gravity.CENTER
-            setLineSpacing(Ui.dpf(activity, 3f), 1.15f)
+            typeface = Ui.SANS_MEDIUM
+            textSize = if (isLandscape) 12.5f else 13f
+            setTextColor(Color.parseColor("#D1D8CA"))
+            gravity = if (isLandscape) Gravity.START else Gravity.CENTER
+            setLineSpacing(Ui.dpf(activity, 2f), 1.15f)
+            setPadding(
+                0,
+                Ui.dp(activity, if (isLandscape) 4 else 8),
+                0,
+                Ui.dp(activity, if (isLandscape) 10 else 14)
+            )
         }
 
-        actionButton = Ui.sageButton(activity, "Skip break", null) {
+        val track = FrameLayout(activity).apply {
+            background = Ui.roundRect(Color.parseColor("#44F2F1E8"), Ui.dpf(activity, 2f))
+        }
+        trackFill = View(activity).apply {
+            background = Ui.roundRect(Ui.SAGE, Ui.dpf(activity, 2f))
+        }
+        track.addView(trackFill, FrameLayout.LayoutParams(trackTotalWidthPx, Ui.dp(activity, 3)))
+
+        val heroCluster = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+            addView(eyebrowView)
+            addView(countdownView)
+            addView(
+                restMessage,
+                LinearLayout.LayoutParams(
+                    if (isLandscape) Ui.dp(activity, 360) else Ui.dp(activity, 280),
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            addView(track, LinearLayout.LayoutParams(trackTotalWidthPx, Ui.dp(activity, 3)))
+        }
+
+        actionButton = Ui.creamButton(activity, "Skip break", null) {
             if (finishedUiShown && onStartNext != null) {
                 onStartNext.invoke()
             } else {
                 onSkip()
             }
         }
+        actionLabel = actionButton.getChildAt(0) as TextView
 
         secondaryButton = Ui.ghostButton(activity, "Back to setup", Ui.MUTED) {
             onSkip()
         }.apply {
             visibility = View.GONE
+            if (isLandscape) {
+                setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), 0)
+            } else {
+                setPadding(Ui.dp(activity, 16), Ui.dp(activity, 8), Ui.dp(activity, 16), Ui.dp(activity, 4))
+            }
+        }
+
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(
+                Ui.dp(activity, if (isLandscape) 28 else 22),
+                Ui.dp(activity, if (isLandscape) 12 else 16),
+                Ui.dp(activity, if (isLandscape) 28 else 22),
+                Ui.dp(activity, if (isLandscape) 16 else 30)
+            )
         }
 
         if (isLandscape) {
-            val row = LinearLayout(activity).apply {
+            val titleBlock = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(titleView)
+                addView(metadataView)
+            }
+            val header = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(
-                    Ui.dp(activity, 24),
-                    Ui.dp(activity, 12),
-                    Ui.dp(activity, 24),
-                    Ui.dp(activity, 12)
-                )
+                addView(titleBlock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = Ui.dp(activity, 10)
+                })
+                addView(chipsRow)
             }
+            root.addView(header)
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.55f))
+            root.addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
 
-            val card = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                background = Ui.cardBg(activity, Ui.SURFACE, 24, Ui.LINE)
-                setPadding(
-                    Ui.dp(activity, 14),
-                    Ui.dp(activity, 14),
-                    Ui.dp(activity, 14),
-                    Ui.dp(activity, 14)
-                )
-            }
-            card.addView(
-                ringHolder,
-                LinearLayout.LayoutParams(ringSize, ringSize).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                }
-            )
-            row.addView(
-                card,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-
-            val column = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
+            val bottomRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(Ui.dp(activity, 22), 0, 0, 0)
+                addView(actionButton, LinearLayout.LayoutParams(0, Ui.dp(activity, 50), 1f))
+                addView(secondaryButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 50)).apply {
+                    marginStart = Ui.dp(activity, 10)
+                })
             }
-            column.addView(headerTitle)
-            column.addView(lengthSubtitle)
-            column.addView(
-                restMessage,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
+            root.addView(bottomRow)
+        } else {
+            root.addView(titleView)
+            root.addView(metadataView)
+            root.addView(
+                chipsRow,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = Ui.dp(activity, 10)
                 }
             )
-            column.addView(
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.34f))
+            root.addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
+            root.addView(
                 actionButton,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    Ui.dp(activity, 50)
-                ).apply {
-                    topMargin = Ui.dp(activity, 14)
-                }
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 54))
             )
-            column.addView(
+            root.addView(
                 secondaryButton,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = Ui.dp(activity, 4)
                 }
             )
-            row.addView(
-                column,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
+        }
 
-            addView(
-                row,
-                LayoutParams(
-                    LayoutParams.MATCH_PARENT,
-                    LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER_VERTICAL
-                )
-            )
-            Ui.applyStatusBarInset(this)
-        } else {
-            val rootColumn = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(
-                    Ui.dp(activity, 24),
-                    Ui.dp(activity, 24),
-                    Ui.dp(activity, 24),
-                    Ui.dp(activity, 28)
-                )
-            }
-
-            rootColumn.addView(headerTitle)
-            rootColumn.addView(lengthSubtitle)
-            rootColumn.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
-
-            val card = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                background = Ui.cardBg(activity, Ui.SURFACE, 24, Ui.LINE)
-                setPadding(
-                    Ui.dp(activity, 24),
-                    Ui.dp(activity, 28),
-                    Ui.dp(activity, 24),
-                    Ui.dp(activity, 22)
-                )
-            }
-
-            card.addView(
-                ringHolder,
-                LinearLayout.LayoutParams(ringSize, ringSize).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                }
-            )
-
-            card.addView(Ui.divider(activity, 20))
-            card.addView(restMessage)
-
-            rootColumn.addView(
-                card,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-
-            rootColumn.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
-
-            rootColumn.addView(
-                actionButton,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    Ui.dp(activity, 54)
-                )
-            )
-            rootColumn.addView(
-                secondaryButton,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = Ui.dp(activity, 4)
-                }
-            )
-
-            addView(rootColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            Ui.applyStatusBarInset(this)
+        addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        Ui.applyStatusBarInset(root)
+        // الخلفية بتقف فوق زرار Skip break بالظبط، زي مشهد الجلسة.
+        root.post {
+            val btn = IntArray(2)
+            val rootLoc = IntArray(2)
+            actionButton.getLocationInWindow(btn)
+            root.getLocationInWindow(rootLoc)
+            val topInRoot = btn[1] - rootLoc[1]
+            backdropView.setBottomInset((root.height - topInRoot).toFloat().coerceAtLeast(0f))
         }
     }
 
@@ -305,7 +667,9 @@ class BreakView(
             countdownView.text = formatted
         }
         val frac = (clamped.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-        ringView.setProgress(frac, false)
+        val lp = trackFill.layoutParams
+        lp.width = (trackTotalWidthPx * frac).toInt().coerceAtLeast(if (frac > 0f) Ui.dp(context, 4) else 0)
+        trackFill.layoutParams = lp
         if (clamped == 0L) {
             finished = true
         }
@@ -315,20 +679,29 @@ class BreakView(
         if (finishedUiShown) return
         finished = true
         finishedUiShown = true
-        headerTitle.text = "BREAK COMPLETE"
-        headerTitle.setTextColor(Ui.SAGE)
-        lengthSubtitle.text = "Ready for the next focus block"
+        backdropView.setFinished(true)
+        metadataView.text = "Ready for the next focus block"
+        kindChip.text = "Break complete"
+        kindChip.setTextColor(Ui.SAGE)
+        kindChip.background = Ui.roundRect(
+            Color.parseColor("#C416180F"),
+            Ui.dpf(context, 18f),
+            Color.parseColor("#44C6D5B0"),
+            Ui.dp(context, 1).coerceAtLeast(1)
+        )
+        eyebrowView.text = "BREAK COMPLETE"
         countdownView.text = "00:00"
-        remainingHint.text = "done"
-        ringView.setProgress(0f, false)
         restMessage.text = "Nice rest. Jump back into focus whenever you\u2019re ready."
+        trackFill.background = Ui.roundRect(Ui.CREAM, Ui.dpf(context, 2f))
+        val lp = trackFill.layoutParams
+        lp.width = trackTotalWidthPx
+        trackFill.layoutParams = lp
+
         if (onStartNext != null) {
-            actionButton.background = Ui.roundRect(Ui.CREAM, Ui.dpf(context, 28f))
-            (actionButton.getChildAt(0) as? TextView)?.text =
-                "Start next session (${Ui.formatDuration(nextSessionMinutes)})"
+            actionLabel.text = "Start next session (${Ui.formatDuration(nextSessionMinutes)})"
             secondaryButton.visibility = View.VISIBLE
         } else {
-            (actionButton.getChildAt(0) as? TextView)?.text = "Back to setup"
+            actionLabel.text = "Back to setup"
         }
     }
 }

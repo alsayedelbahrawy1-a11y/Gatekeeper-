@@ -6,6 +6,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 /**
  * الـGatekeeper بيتكلم مع Gemini بالمفتاح اللي المستخدم بيدخله في التطبيق.
@@ -29,7 +33,7 @@ object GeminiClient {
 
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
-    /** حقائق رقمية محايدة من الجهاز — بتتبعت مع الطلب من غير نصوص أعذار قديمة. */
+    /** حقائق رقمية + ذاكرة نفس التطبيق (اختيارية) لتقييم مستمر وأذكى. */
     data class ContextInfo(
         val timeLabel: String,
         val appBlocksToday: Int,
@@ -39,7 +43,8 @@ object GeminiClient {
         val totalPassesToday: Int,
         val totalPassMinutesToday: Int,
         val focusMinutesToday: Int,
-        val dailyGoalMinutes: Int
+        val dailyGoalMinutes: Int,
+        val memory: AppMemoryStats? = null
     )
 
     /** سطر واحد في المحادثة: رسالة من المستخدم، أو رد من الحارس. */
@@ -68,7 +73,7 @@ object GeminiClient {
         ask(apiKey, appLabel, messages, contextInfo = null, allowClarify = false)
 
     /**
-     * محادثة مع سياق رقمي محايد، وإمكانية سؤال توضيح واحد في الجولة الأولى بس (allowClarify = true).
+     * محادثة مع سياق رقمي وذاكرة نفس التطبيق، وإمكانية سؤال توضيح واحد في الجولة الأولى بس.
      */
     fun ask(
         apiKey: String,
@@ -114,6 +119,28 @@ object GeminiClient {
             msg.contains("invalid api key")
     }
 
+    private fun cleanSnippet(raw: String, maxLen: Int): String {
+        val single = raw.replace(Regex("\\s+"), " ").replace('"', '\'').trim()
+        return if (single.length <= maxLen) single else single.take(maxLen - 1).trimEnd() + "…"
+    }
+
+    private fun formatMemoryTime(ts: Long): String {
+        val fmtDay = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val fmtClock = SimpleDateFormat("HH:mm", Locale.US)
+        val cal = Calendar.getInstance()
+        val today = fmtDay.format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterday = fmtDay.format(cal.time)
+        val d = Date(ts)
+        val dayKey = fmtDay.format(d)
+        val clock = fmtClock.format(d)
+        return when (dayKey) {
+            today -> "Today $clock"
+            yesterday -> "Yesterday $clock"
+            else -> SimpleDateFormat("EEE HH:mm", Locale.US).format(d)
+        }
+    }
+
     private fun buildPrompt(
         appLabel: String,
         reason: String,
@@ -126,11 +153,11 @@ object GeminiClient {
         append(appLabel)
         append("\": every time they open it, it locks and they have to ask you for a short unlock window.\n")
         append("Their first message: \"")
-        append(reason)
+        append(cleanSnippet(reason, 260))
         append("\"\n")
 
         if (contextInfo != null) {
-            append("\nNeutral context from this device:\n")
+            append("\nContext from this device:\n")
             append("- Current time: ").append(contextInfo.timeLabel).append('\n')
             append("- This app today: ")
                 .append(contextInfo.appBlocksToday).append(" blocked opens, ")
@@ -143,12 +170,87 @@ object GeminiClient {
             append("- Daily focus progress: ")
                 .append(contextInfo.focusMinutesToday).append(" / ")
                 .append(contextInfo.dailyGoalMinutes).append(" min\n")
+
+            val mem = contextInfo.memory
+            if (mem != null) {
+                val totalStamped = mem.doneCount30d + mem.cutoffCount30d + mem.driftedCount30d
+                val hasAnyMem = totalStamped > 0 || mem.recentCheckIns.isNotEmpty() ||
+                    mem.emergencyCount14d > 0 || mem.repeatedReasonCount7d > 0
+                if (hasAnyMem) {
+                    append("\nPer-app memory (this app only):\n")
+                    if (totalStamped > 0) {
+                        append("- Past pass outcomes (last 30d): ")
+                            .append(mem.doneCount30d).append(" DONE, ")
+                            .append(mem.cutoffCount30d).append(" CUTOFF, ")
+                            .append(mem.driftedCount30d).append(" DRIFTED\n")
+                    }
+                    if (mem.last3StampedOutcomes.isNotEmpty()) {
+                        append("- Last ")
+                            .append(mem.last3StampedOutcomes.size)
+                            .append(" stamped outcomes (newest first): ")
+                            .append(mem.last3StampedOutcomes.joinToString(", "))
+                            .append('\n')
+                    }
+                    if (mem.cutoffStreak >= 3) {
+                        append("- Cutoff note: user stamped CUTOFF ")
+                            .append(mem.cutoffStreak)
+                            .append(" times in a row on this app.\n")
+                    }
+                    if (mem.medianGapMinutes14d > 0 || mem.quickRetryCount14d > 0 || mem.emergencyCount14d > 0) {
+                        append("- Usage pattern (14d): ")
+                        if (mem.medianGapMinutes14d > 0) {
+                            append("median return gap ~").append(mem.medianGapMinutes14d).append("m after pass, ")
+                        }
+                        append(mem.quickRetryCount14d).append(" quick follow-up request(s) within 30m of expiry, ")
+                        append(mem.emergencyCount14d).append(" emergency unlock(s).\n")
+                    }
+                    if (mem.repeatedReasonCount7d > 0) {
+                        append("- Repeated excuse alert: this reason matches or closely resembles ")
+                            .append(mem.repeatedReasonCount7d)
+                            .append(" earlier request(s) for this app in the last 7 days ")
+                            .append("(outcomes: ")
+                            .append(mem.repeatedDone7d).append(" DONE, ")
+                            .append(mem.repeatedCutoff7d).append(" CUTOFF, ")
+                            .append(mem.repeatedDrifted7d).append(" DRIFTED).\n")
+                    }
+                    if (mem.recentCheckIns.isNotEmpty()) {
+                        append("- Recent check-ins on this app (last 3 days, newest first):\n")
+                        for (e in mem.recentCheckIns) {
+                            val decLabel = when {
+                                e.emergency -> "EMERG ${e.minutes}m"
+                                e.decision == "YES" -> "YES ${e.minutes}m"
+                                else -> "NO"
+                            }
+                            val outcomeLabel = when {
+                                e.emergency -> "EMERG"
+                                e.decision != "YES" -> "-"
+                                e.outcome.isNotBlank() -> e.outcome
+                                else -> "UNSTAMPED"
+                            }
+                            append("  * ")
+                                .append(formatMemoryTime(e.timestamp))
+                                .append(" | ").append(decLabel)
+                                .append(" | \"").append(cleanSnippet(e.reason, 80)).append('"')
+                            if (e.reply.isNotBlank()) {
+                                append(" | prev_reply: \"").append(cleanSnippet(e.reply, 65)).append('"')
+                            }
+                            append(" | outcome: ").append(outcomeLabel).append('\n')
+                        }
+                    }
+                }
+            }
         }
 
         append("\nRules:\n")
         append("- Decide YES only if the reason describes something necessary right now ")
         append("(study, work, an urgent message, navigation, a real deadline).\n")
         append("- Decide NO if it is vague, entertainment, scrolling, or just a habit.\n")
+        append("- Use per-app memory like continuous conversation: notice recycled excuses and reference earlier times naturally when relevant.\n")
+        append("- Weigh credibility calmly: if past outcomes on this app are mostly DONE, trust brief specific reasons more readily (still refuse vague scrolling). ")
+        append("If recent outcomes include repeated DRIFTED or the excuse is recycled/vague, be stricter: refuse, ask for specifics (if allowed), or shorten YES to 5 minutes.\n")
+        append("- Respect honesty: if the user truthfully stamped DRIFTED earlier, do NOT scold or punish them harshly for admitting it; acknowledge calmly and hold the boundary.\n")
+        append("- Treat CUTOFF as neutral (time ran out while on task), unless stamped 3+ times in a row — then ask for a clearer stop condition.\n")
+        append("- Do NOT treat persistence after refusal alone as proof of necessity; weigh it against past outcomes, specificity, and whether emergency unlocks were used.\n")
         if (allowClarify && !isMultiTurn) {
             append("- You may decide ASK only if the message is short or ambiguous and could plausibly be legitimate ")
             append("(for example \"need to check something\"), to ask ONE brief clarifying question. ")

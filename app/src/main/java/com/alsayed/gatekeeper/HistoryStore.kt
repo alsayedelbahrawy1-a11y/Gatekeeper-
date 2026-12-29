@@ -18,7 +18,25 @@ data class CheckInEntry(
     val minutes: Int,
     val reason: String,
     val reply: String,
-    val emergency: Boolean
+    val emergency: Boolean,
+    val outcome: String = "" // "" | "DONE" | "CUTOFF" | "DRIFTED"
+)
+
+data class AppMemoryStats(
+    val recentCheckIns: List<CheckInEntry>, // آخر 8 محاولات (بدون BLOCK) خلال 3 أيام، الأحدث أولًا
+    val doneCount30d: Int,
+    val cutoffCount30d: Int,
+    val driftedCount30d: Int,
+    val emergencyCount14d: Int,
+    val last3StampedOutcomes: List<String>, // الأحدث أولًا
+    val lastOutcome: String,
+    val quickRetryCount14d: Int, // تصاريح تلاها طلب جديد خلال 30 دقيقة من انتهاء التصريح
+    val medianGapMinutes14d: Int, // 0 لو مفيش بيانات كافية
+    val repeatedReasonCount7d: Int,
+    val repeatedDone7d: Int,
+    val repeatedCutoff7d: Int,
+    val repeatedDrifted7d: Int,
+    val cutoffStreak: Int
 )
 
 data class SessionEntry(
@@ -76,10 +94,27 @@ data class LifetimeStats(
  */
 object HistoryStore {
 
+    const val OUTCOME_DONE = "DONE"
+    const val OUTCOME_CUTOFF = "CUTOFF"
+    const val OUTCOME_DRIFTED = "DRIFTED"
+    private val VALID_OUTCOMES = setOf(OUTCOME_DONE, OUTCOME_CUTOFF, OUTCOME_DRIFTED)
+
     private const val DAYS_FILE = "awareness_days.json"
     private const val CHECKINS_FILE = "awareness_checkins.jsonl"
     private const val SESSIONS_FILE = "awareness_sessions.jsonl"
     private const val SEEDED_KEY = "history_seeded_v1"
+
+    private const val DAY_MS = 24L * 60L * 60L * 1000L
+
+    private val FILLER_WORDS = setOf(
+        "عايز", "عاوز", "محتاج", "هشوف", "اشوف", "شوف", "بس", "شويه", "شوية",
+        "دقايق", "دقيقه", "دقيقة", "عشان", "علشان", "من", "في", "على", "علي",
+        "الي", "إلى", "الى", "ده", "دي", "دا", "يا", "انا", "أنا", "ممكن",
+        "لازم", "ضروري", "سريع", "سريعه", "سريعة", "مهم", "مهمه", "مهمة",
+        "need", "want", "just", "check", "open", "for", "the", "to", "a", "an",
+        "quick", "min", "mins", "minute", "minutes", "really", "please", "pls",
+        "app", "back", "now", "fast", "some", "my", "on", "in", "it", "is"
+    )
 
     private val lock = Any()
 
@@ -98,6 +133,8 @@ object HistoryStore {
     }
 
     private fun todayKey(): String = dateOf(System.currentTimeMillis())
+
+    fun newCheckInId(pkg: String): String = "c_${System.currentTimeMillis()}_${pkg.hashCode()}"
 
     private fun writeAtomic(target: File, content: String) {
         val tmp = File(target.parentFile, target.name + ".tmp")
@@ -179,6 +216,7 @@ object HistoryStore {
         if (pkg.isBlank()) return
         val now = System.currentTimeMillis()
         val obj = JSONObject().apply {
+            put("t", "c")
             put("id", "b_${now}_${pkg.hashCode()}")
             put("ts", now)
             put("d", dateOf(now))
@@ -207,13 +245,16 @@ object HistoryStore {
         minutes: Int,
         reason: String,
         reply: String,
-        emergency: Boolean = false
-    ) {
-        if (pkg.isBlank()) return
+        emergency: Boolean = false,
+        id: String = ""
+    ): String {
+        if (pkg.isBlank()) return ""
         val now = System.currentTimeMillis()
+        val entryId = id.ifBlank { "c_${now}_${pkg.hashCode()}" }
         val normDec = if (decision.equals("YES", ignoreCase = true)) "YES" else "NO"
         val obj = JSONObject().apply {
-            put("id", "c_${now}_${pkg.hashCode()}")
+            put("t", "c")
+            put("id", entryId)
             put("ts", now)
             put("d", dateOf(now))
             put("pkg", pkg)
@@ -223,6 +264,24 @@ object HistoryStore {
             put("r", reason)
             put("rep", reply)
             put("em", emergency)
+        }
+        synchronized(lock) {
+            try {
+                checkInsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+            } catch (_: Throwable) {
+            }
+        }
+        return entryId
+    }
+
+    /** يضيف ختم نتيجة تصريح سابق (DONE / CUTOFF / DRIFTED) بدون إعادة كتابة الملف. */
+    fun updateCheckInOutcome(context: Context, checkInId: String, outcome: String) {
+        val norm = outcome.trim().uppercase(Locale.ROOT)
+        if (checkInId.isBlank() || norm !in VALID_OUTCOMES) return
+        val obj = JSONObject().apply {
+            put("t", "v")
+            put("id", checkInId)
+            put("v", norm)
         }
         synchronized(lock) {
             try {
@@ -279,10 +338,15 @@ object HistoryStore {
         }
     }
 
-    private fun parseCheckInsLocked(context: Context, filterPkg: String? = null, filterDate: String? = null): List<CheckInEntry> {
+    private fun parseCheckInsLocked(
+        context: Context,
+        filterPkg: String? = null,
+        filterDate: String? = null
+    ): List<CheckInEntry> {
         val file = checkInsFile(context)
         if (!file.exists()) return emptyList()
         val out = ArrayList<CheckInEntry>()
+        val patchedOutcomes = HashMap<String, String>()
         try {
             file.useLines(Charsets.UTF_8) { lines ->
                 for (line in lines) {
@@ -292,10 +356,21 @@ object HistoryStore {
                     } catch (_: Throwable) {
                         continue
                     }
+                    // سطور الختم ملهاش pkg/d، فلازم تتجمع كلها قبل الفلترة.
+                    if (obj.optString("t", "c") == "v") {
+                        val id = obj.optString("id", "")
+                        val v = obj.optString("v", "").uppercase(Locale.ROOT)
+                        if (id.isNotBlank() && v in VALID_OUTCOMES) {
+                            patchedOutcomes[id] = v
+                        }
+                        continue
+                    }
                     val pkg = obj.optString("pkg", "")
                     if (filterPkg != null && pkg != filterPkg) continue
                     val date = obj.optString("d", "")
                     if (filterDate != null && date != filterDate) continue
+                    val inlineOutcome = obj.optString("v", "").uppercase(Locale.ROOT)
+                        .takeIf { it in VALID_OUTCOMES } ?: ""
                     out.add(
                         CheckInEntry(
                             id = obj.optString("id", ""),
@@ -307,14 +382,19 @@ object HistoryStore {
                             minutes = obj.optInt("min", 0),
                             reason = obj.optString("r", ""),
                             reply = obj.optString("rep", ""),
-                            emergency = obj.optBoolean("em", false)
+                            emergency = obj.optBoolean("em", false),
+                            outcome = inlineOutcome
                         )
                     )
                 }
             }
         } catch (_: Throwable) {
         }
-        return out
+        if (patchedOutcomes.isEmpty()) return out
+        return out.map { e ->
+            val patched = patchedOutcomes[e.id]
+            if (patched != null) e.copy(outcome = patched) else e
+        }
     }
 
     private fun parseSessionsLocked(context: Context): List<SessionEntry> {
@@ -358,6 +438,140 @@ object HistoryStore {
         return byId.values.toList()
     }
 
+    // ---------- تطبيع ومقارنة الأعذار محليًا ----------
+
+    private fun normalizeReason(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (ch in raw.lowercase(Locale.ROOT)) {
+            when (ch) {
+                in '\u064B'..'\u065F', '\u0670', '\u0640' -> Unit // تشكيل وتطويل
+                'أ', 'إ', 'آ', 'ٱ' -> sb.append('ا')
+                'ى' -> sb.append('ي')
+                'ة' -> sb.append('ه')
+                'ؤ' -> sb.append('و')
+                'ئ' -> sb.append('ي')
+                else -> if (ch.isLetterOrDigit() || ch.isWhitespace()) sb.append(ch) else sb.append(' ')
+            }
+        }
+        return sb.toString().trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun extractTokens(norm: String): Set<String> {
+        if (norm.isEmpty()) return emptySet()
+        return norm.split(' ')
+            .filter { it.length >= 2 && it !in FILLER_WORDS }
+            .toSet()
+    }
+
+    private fun isSimilarReason(curNorm: String, curTokens: Set<String>, pastRaw: String): Boolean {
+        if (curNorm.length < 3) return false
+        val pastNorm = normalizeReason(pastRaw)
+        if (pastNorm.length < 3) return false
+        if (curNorm == pastNorm) return true
+        val pastTokens = extractTokens(pastNorm)
+        if (curTokens.isEmpty() || pastTokens.isEmpty()) return false
+        val intersection = curTokens.count { it in pastTokens }
+        if (intersection == 0) return false
+        val union = curTokens.size + pastTokens.size - intersection
+        val jaccard = intersection.toDouble() / union.toDouble()
+        return when {
+            curTokens.size == 1 && pastTokens.size == 1 -> intersection == 1
+            else -> intersection >= 2 && jaccard >= 0.55
+        }
+    }
+
+    /** ذاكرة التطبيق المدمجة لـ Gemini (آخر 3 أيام + بصمة 14/30 يوم + كاشف تكرار الأعذار). */
+    fun appMemoryStats(context: Context, pkg: String, currentReason: String): AppMemoryStats {
+        val now = System.currentTimeMillis()
+        val cut3d = now - 3L * DAY_MS
+        val cut7d = now - 7L * DAY_MS
+        val cut14d = now - 14L * DAY_MS
+        val cut30d = now - 30L * DAY_MS
+
+        val curNorm = normalizeReason(currentReason)
+        val curTokens = extractTokens(curNorm)
+
+        synchronized(lock) {
+            val all = parseCheckInsLocked(context, filterPkg = pkg)
+                .filter { it.decision != "BLOCK" }
+                .sortedByDescending { it.timestamp }
+
+            val recent = all.filter { it.timestamp >= cut3d }.take(8)
+            val regular30d = all.filter { it.decision == "YES" && !it.emergency && it.timestamp >= cut30d }
+            val done30d = regular30d.count { it.outcome == OUTCOME_DONE }
+            val cutoff30d = regular30d.count { it.outcome == OUTCOME_CUTOFF }
+            val drifted30d = regular30d.count { it.outcome == OUTCOME_DRIFTED }
+
+            val stamped30d = regular30d.filter { it.outcome.isNotBlank() }
+            val last3 = stamped30d.take(3).map { it.outcome }
+            val lastOutcome = stamped30d.firstOrNull()?.outcome ?: ""
+            var cutoffStreak = 0
+            for (e in stamped30d) {
+                if (e.outcome == OUTCOME_CUTOFF) cutoffStreak++ else break
+            }
+
+            val emergency14d = all.count { it.emergency && it.timestamp >= cut14d }
+
+            val entries14dAsc = all.filter { it.timestamp >= cut14d }.sortedBy { it.timestamp }
+            val gaps = ArrayList<Int>()
+            var quickRetries = 0
+            for (i in 0 until entries14dAsc.lastIndex) {
+                val cur = entries14dAsc[i]
+                if (cur.decision == "YES" && !cur.emergency) {
+                    val next = entries14dAsc[i + 1]
+                    val rawGapMin = ((next.timestamp - cur.timestamp) / 60_000L).toInt()
+                    if (rawGapMin > 0) {
+                        val afterExpiryMin = (rawGapMin - cur.minutes).coerceAtLeast(0)
+                        gaps.add(afterExpiryMin)
+                        if (afterExpiryMin <= 30) quickRetries++
+                    }
+                }
+            }
+            val medianGap = if (gaps.isEmpty()) {
+                0
+            } else {
+                gaps.sort()
+                val mid = gaps.size / 2
+                if (gaps.size % 2 == 1) gaps[mid] else (gaps[mid - 1] + gaps[mid]) / 2
+            }
+
+            var repCount = 0
+            var repDone = 0
+            var repCutoff = 0
+            var repDrifted = 0
+            if (curNorm.length >= 3) {
+                for (e in all) {
+                    if (e.timestamp < cut7d) break
+                    if (e.reason.isNotBlank() && isSimilarReason(curNorm, curTokens, e.reason)) {
+                        repCount++
+                        when (e.outcome) {
+                            OUTCOME_DONE -> repDone++
+                            OUTCOME_CUTOFF -> repCutoff++
+                            OUTCOME_DRIFTED -> repDrifted++
+                        }
+                    }
+                }
+            }
+
+            return AppMemoryStats(
+                recentCheckIns = recent,
+                doneCount30d = done30d,
+                cutoffCount30d = cutoff30d,
+                driftedCount30d = drifted30d,
+                emergencyCount14d = emergency14d,
+                last3StampedOutcomes = last3,
+                lastOutcome = lastOutcome,
+                quickRetryCount14d = quickRetries,
+                medianGapMinutes14d = medianGap,
+                repeatedReasonCount7d = repCount,
+                repeatedDone7d = repDone,
+                repeatedCutoff7d = repCutoff,
+                repeatedDrifted7d = repDrifted,
+                cutoffStreak = cutoffStreak
+            )
+        }
+    }
+
     /** أرقام اليوم لتطبيق واحد — بتتبعت لـ Gemini كسياق رقمي محايد. */
     fun appTodayStats(context: Context, pkg: String): AppTodayStats {
         val today = todayKey()
@@ -387,6 +601,38 @@ object HistoryStore {
             return parseCheckInsLocked(context, filterPkg = pkg)
                 .filter { it.decision != "BLOCK" }
                 .sortedByDescending { it.timestamp }
+        }
+    }
+
+    /** كل أحداث يوم معيّن (مرتبة تصاعديًا من الصبح لليل) — للإيصال الورقي. */
+    fun checkInsForDate(context: Context, date: String): List<CheckInEntry> {
+        synchronized(lock) {
+            return parseCheckInsLocked(context, filterDate = date)
+                .sortedBy { it.timestamp }
+        }
+    }
+
+    /** أرقام يوم واحد، مع قراءة حيّة من Prefs لو اليوم هو النهاردة. */
+    fun dayStatsForDate(context: Context, date: String): DayStats {
+        val isToday = date == todayKey()
+        synchronized(lock) {
+            ensureSeededLocked(context)
+            val obj = readDaysLocked(context).optJSONObject(date)
+            val f = obj?.optInt("f", 0) ?: 0
+            val b = obj?.optInt("b", 0) ?: 0
+            val p = obj?.optInt("p", 0) ?: 0
+            val pm = obj?.optInt("pm", 0) ?: 0
+            return if (isToday) {
+                DayStats(
+                    date = date,
+                    focusMinutes = maxOf(f, Prefs.focusMinutesToday(context)),
+                    blocks = maxOf(b, Prefs.blocksToday(context)),
+                    passes = maxOf(p, Prefs.passesToday(context)),
+                    passMinutes = maxOf(pm, Prefs.passMinutesToday(context))
+                )
+            } else {
+                DayStats(date, f, b, p, pm)
+            }
         }
     }
 
@@ -650,6 +896,7 @@ object HistoryStore {
             for (c in parseCheckInsLocked(context)) {
                 checkInsArr.put(
                     JSONObject().apply {
+                        put("t", "c")
                         put("id", c.id)
                         put("ts", c.timestamp)
                         put("d", c.date)
@@ -660,6 +907,7 @@ object HistoryStore {
                         put("r", c.reason)
                         put("rep", c.reply)
                         put("em", c.emergency)
+                        if (c.outcome.isNotBlank()) put("v", c.outcome)
                     }
                 )
             }
@@ -688,7 +936,13 @@ object HistoryStore {
             val checkInsSb = StringBuilder()
             for (i in 0 until checkInsArr.length()) {
                 val obj = checkInsArr.optJSONObject(i) ?: continue
-                if (obj.optString("pkg", "").isBlank()) continue
+                val type = obj.optString("t", "c")
+                if (type == "v") {
+                    if (obj.optString("id", "").isBlank()) continue
+                } else {
+                    if (obj.optString("pkg", "").isBlank()) continue
+                    if (!obj.has("t")) obj.put("t", "c")
+                }
                 checkInsSb.append(obj.toString()).append('\n')
             }
             writeAtomic(checkInsFile(context), checkInsSb.toString())

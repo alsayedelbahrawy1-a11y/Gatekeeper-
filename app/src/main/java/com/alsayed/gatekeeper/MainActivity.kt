@@ -60,6 +60,9 @@ class MainActivity : Activity() {
     private var focusDurationMin = 25
     private var skipNextAppRefresh = false
     private var exportIncludeApiKey = false
+    private var pendingReceiptModel: ReceiptModel? = null
+    private var pendingReceiptIncludeExcuses = false
+    private var pendingReceiptShowStamps = true
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
     private var statsLoadToken = 0
@@ -219,6 +222,7 @@ class MainActivity : Activity() {
             REQ_PICK_AUDIO -> handleCustomAudioPicked(uri)
             REQ_EXPORT_BACKUP -> handleBackupExport(uri)
             REQ_IMPORT_BACKUP -> handleBackupImport(uri)
+            REQ_SAVE_RECEIPT -> handleReceiptSave(uri)
         }
     }
 
@@ -257,6 +261,46 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle("Export failed")
                         .setMessage(err.message ?: "Unknown error.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun openReceiptPreview(date: String) {
+        DailyReceipt.showPreviewDialog(this, date) { model, includeExcuses, showStamps ->
+            pendingReceiptModel = model
+            pendingReceiptIncludeExcuses = includeExcuses
+            pendingReceiptShowStamps = showStamps
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/png"
+                putExtra(Intent.EXTRA_TITLE, "awareness-receipt-${model.date}.png")
+            }
+            try {
+                startActivityForResult(intent, REQ_SAVE_RECEIPT)
+            } catch (_: Throwable) {
+                Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun handleReceiptSave(uri: Uri) {
+        val model = pendingReceiptModel ?: return
+        val incEx = pendingReceiptIncludeExcuses
+        val shSt = pendingReceiptShowStamps
+        val appCtx = applicationContext
+        Thread {
+            val res = DailyReceipt.savePngToUri(appCtx, uri, model, incEx, shSt)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                res.onSuccess {
+                    Toast.makeText(this, "Receipt saved", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    AlertDialog.Builder(this)
+                        .setTitle("Save failed")
+                        .setMessage(err.message ?: "Could not save receipt.")
                         .setPositiveButton("OK", null)
                         .show()
                 }
@@ -1127,7 +1171,8 @@ class MainActivity : Activity() {
                             goalMin,
                             sessions,
                             tasksByDate,
-                            onBack = { popStatsScreen() }
+                            onBack = { popStatsScreen() },
+                            onOpenReceipt = { date -> openReceiptPreview(date) }
                         )
                         contentHost.removeAllViews()
                         contentHost.addView(view)
@@ -1198,6 +1243,12 @@ class MainActivity : Activity() {
                 textSize = 29f
                 setTextColor(Ui.TEXT)
             }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.pillAction(this@MainActivity, "Receipt", Ui.SURFACE_2, Ui.SAGE, Ui.LINE_STRONG) {
+                val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                openReceiptPreview(todayStr)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@MainActivity, 8)
+            })
             addView(Ui.capsLabel(this@MainActivity, "Last 7 Days", Ui.MUTED, 10.5f))
         })
 
@@ -2694,6 +2745,7 @@ class MainActivity : Activity() {
         private const val REQ_PICK_AUDIO = 5101
         private const val REQ_EXPORT_BACKUP = 5102
         private const val REQ_IMPORT_BACKUP = 5103
+        private const val REQ_SAVE_RECEIPT = 5104
 
         private const val STATE_TAB = "main_tab"
         private const val STATE_DAY_IDX = "main_day_idx"

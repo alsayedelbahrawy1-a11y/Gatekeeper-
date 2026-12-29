@@ -25,6 +25,14 @@ object Prefs {
     /** امتى النافذة اتفتحت، والدقايق اللي اتفتحت بيها — للنافذة نفسها وللشريط اللي بيعدّي. */
     private const val KEY_EXPIRY_SET_PREFIX = "expiry_set_"
     private const val KEY_EXPIRY_MIN_PREFIX = "expiry_min_"
+
+    /** آخر تصريح عادي مستني الختم (Done / Cutoff / Drifted) بعد ما وقته يخلص. */
+    private const val KEY_VERDICT_ID_PREFIX = "verdict_id_"
+    private const val KEY_VERDICT_TS_PREFIX = "verdict_ts_"
+    private const val KEY_VERDICT_MIN_PREFIX = "verdict_min_"
+    private const val KEY_VERDICT_REASON_PREFIX = "verdict_reason_"
+    private const val VERDICT_TTL_MS = 48L * 60L * 60L * 1000L
+
     private const val KEY_SESSION_END = "session_end_at"
     private const val KEY_SESSION_MINUTES = "session_minutes"
     private const val KEY_SESSION_PAUSED_LEFT = "session_paused_left"
@@ -214,6 +222,65 @@ object Prefs {
     fun hasAnyActiveUnlock(c: Context): Boolean {
         val now = System.currentTimeMillis()
         return getBlockedPackages(c).any { getExpiry(c, it) > now }
+    }
+
+    // ---------- محاكمة التصريح السابق (Post-Pass Verdict) ----------
+
+    data class PendingVerdict(
+        val checkInId: String,
+        val pkg: String,
+        val grantedAtMs: Long,
+        val minutes: Int,
+        val reason: String
+    )
+
+    fun setPendingVerdict(
+        c: Context,
+        pkg: String,
+        checkInId: String,
+        grantedAtMs: Long,
+        minutes: Int,
+        reason: String
+    ) {
+        if (pkg.isBlank() || checkInId.isBlank()) return
+        val safeMin = minutes.coerceIn(1, MAX_UNLOCK_MINUTES)
+        sp(c).edit()
+            .putString(KEY_VERDICT_ID_PREFIX + pkg, checkInId)
+            .putLong(KEY_VERDICT_TS_PREFIX + pkg, grantedAtMs)
+            .putInt(KEY_VERDICT_MIN_PREFIX + pkg, safeMin)
+            .putString(KEY_VERDICT_REASON_PREFIX + pkg, reason.trim().take(240))
+            .apply()
+    }
+
+    /** يرجّع أحدث تصريح عادي منتظر الختم، أو null لو فات عليه أكتر من 48 ساعة. */
+    fun getPendingVerdict(c: Context, pkg: String): PendingVerdict? {
+        if (pkg.isBlank()) return null
+        val s = sp(c)
+        val id = s.getString(KEY_VERDICT_ID_PREFIX + pkg, "") ?: ""
+        if (id.isBlank()) return null
+        val grantedAt = s.getLong(KEY_VERDICT_TS_PREFIX + pkg, 0L)
+        val minutes = s.getInt(KEY_VERDICT_MIN_PREFIX + pkg, 0)
+        val reason = s.getString(KEY_VERDICT_REASON_PREFIX + pkg, "") ?: ""
+        if (grantedAt <= 0L || minutes <= 0) {
+            clearPendingVerdict(c, pkg)
+            return null
+        }
+        val expiredAt = grantedAt + minutes * 60_000L
+        if (System.currentTimeMillis() - expiredAt > VERDICT_TTL_MS) {
+            clearPendingVerdict(c, pkg)
+            return null
+        }
+        return PendingVerdict(id, pkg, grantedAt, minutes, reason)
+    }
+
+    fun clearPendingVerdict(c: Context, pkg: String) {
+        if (pkg.isBlank()) return
+        sp(c).edit()
+            .remove(KEY_VERDICT_ID_PREFIX + pkg)
+            .remove(KEY_VERDICT_TS_PREFIX + pkg)
+            .remove(KEY_VERDICT_MIN_PREFIX + pkg)
+            .remove(KEY_VERDICT_REASON_PREFIX + pkg)
+            .apply()
     }
 
     // ---------- جلسة التركيز (Pomodoro) ----------

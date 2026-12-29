@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='35' versionName='4.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='36' versionName='4.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -51,6 +51,8 @@ jobs:
           echo "ok: alarm and boot permissions are in the manifest"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.ACCESS_NOTIFICATION_POLICY'" || { echo "FAIL: ACCESS_NOTIFICATION_POLICY missing"; exit 1; }
           echo "ok: ACCESS_NOTIFICATION_POLICY is in the manifest"
+          unzip -l "$APK" | grep -q "res/xml/file_paths.xml" || { echo "FAIL: res/xml/file_paths.xml missing"; exit 1; }
+          echo "ok: file_paths.xml is packaged"
           echo "--- icon resources"
           RES=$("$AAPT2" dump resources "$APK")
           echo "$RES" | grep -q "mipmap/ic_launcher" || { echo "FAIL: no mipmap/ic_launcher"; exit 1; }
@@ -79,14 +81,14 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver SessionActionReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView HourglassMarkView DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver SessionActionReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith DailyReceipt ReceiptLine ReceiptModel AppMemoryStats; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment renderBitmap savePngToUri shareReceipt; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -108,7 +110,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save preset" "Working on (optional)" "1 app blocked" "No apps" "Mist" "Orbits" "Break complete" "Skip break"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save preset" "Working on (optional)" "1 app blocked" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "Save PNG" "Include excuses" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -141,13 +143,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.6.0
-          name: Awareness 4.6.0
+          tag_name: v4.7.0
+          name: Awareness 4.7.0
           body: |
-            نسخة 4.6: شاشة الاستراحة وشاشة "خلصت الجلسة" بتصميم جديد.
-            - **خلفية استراحة حيّة:** هالة تنفس بطيئة كل 8 ثوانٍ، دوائر تنفس خفيفة في الرأسي، وموجات أفق ناعمة في الأفقي، كلها فوق زرار `Skip break` ومش بتعدي تحته.
-            - **شاشة الاستراحة:** عنوان "Break" وتحته "25 minute break · Apps locked"، شرائح لنوع الاستراحة وللجلسة اللي بعدها، عدّاد كبير وشريط تقدّم.
-            - **حالة الانتهاء:** "BREAK COMPLETE" و`Start next session` و`Back to setup`، والخلفية بتقف عن الحركة لما الاستراحة تخلص.
-            - **شاشة خلصت الجلسة:** نفس روح شاشة الفوكس بدون الصندوق القديم، مع سؤال `In progress` / `Done ✓` لو فيه تاسك.
-            - **مفيش لمس لأي حاجة تانية:** شاشة الجلسة زي 4.5، وخانة التاسك والقوالب، وحديث اليوم، وقنوات الإشعارات، وتصحيح Gemini، ورجوع DND بعد الريستارت كلهم زي ما هم.
+            نسخة 4.7: ذاكرة الحارس، محاكمة التصريح، حديث اللحظة، والإيصال الورقي.
+            - **محاكمة التصريح وذاكرة Gemini:** ختم `Done ✓` / `Cutoff` / `Drifted` للتصريح السابق مع تمرير ذاكرة آخر 5–8 محاولات لنفس التطبيق وكاشف تكرار الأعذار ونمط الاستخدام، وعرض `Follow-Through` في صفحة التطبيق.
+            - **حديث اللحظة:** أحاديث متوافقة مع الموقف (الوقت، العلم، الجد في العمل، الصبر وضبط النفس) في شاشة الـ Hold والسهر بدون تعديل `assets/hadith.json`.
+            - **الإيصال الورقي:** معاينة يومك كامل كإيصال كريمي مثقّب مع خيار إظهار الأعذار والأختام، وحفظ PNG أو مشاركته محلياً بدون أي أذونات تخزين.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -8,7 +8,6 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -110,7 +109,7 @@ object StatsSubViews {
         val arrowIcon = VectorIconView(ctx, IconKind.ARROW_RIGHT, Ui.TEXT, strokeDp = 2.0f).apply {
             rotation = 180f
         }
-        val backBtn = FrameLayout(ctx).apply {
+        val backBtn = android.widget.FrameLayout(ctx).apply {
             background = Ui.roundRect(
                 Ui.SURFACE_2,
                 Ui.dpf(ctx, 20f),
@@ -119,7 +118,7 @@ object StatsSubViews {
             )
             isClickable = true
             isFocusable = true
-            addView(arrowIcon, FrameLayout.LayoutParams(Ui.dp(ctx, 17), Ui.dp(ctx, 17), Gravity.CENTER))
+            addView(arrowIcon, android.widget.FrameLayout.LayoutParams(Ui.dp(ctx, 17), Ui.dp(ctx, 17), Gravity.CENTER))
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 onBack()
@@ -194,7 +193,7 @@ object StatsSubViews {
         }
     }
 
-    /** المستوى 2: شاشة Lifetime + خريطة 90 يوم + سجل المهام والجلسات اليومية. */
+    /** المستوى 2: شاشة Lifetime + خريطة 90 يوم + سجل المهام والجلسات اليومية + رابط Receipt لكل يوم. */
     fun buildLifetimeDetailView(
         ctx: Context,
         lifetime: LifetimeStats,
@@ -202,7 +201,8 @@ object StatsSubViews {
         goalMinutes: Int,
         sessions: List<SessionEntry>,
         tasksByDate: List<Pair<String, List<TaskSummary>>>,
-        onBack: () -> Unit
+        onBack: () -> Unit,
+        onOpenReceipt: (String) -> Unit = {}
     ): View {
         val (scroll, body) = newDetailScroll(ctx)
         body.addView(backHeader(ctx, "Activity & History", "All-time progress & daily log", onBack))
@@ -272,13 +272,31 @@ object StatsSubViews {
             val taskMap = tasksByDate.toMap()
             allDates.forEachIndexed { dateIdx, date ->
                 if (dateIdx > 0) logCard.addView(Ui.divider(ctx, 12))
-                logCard.addView(Ui.noBreak(TextView(ctx).apply {
-                    text = formatDateNice(date)
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 12.5f
-                    setTextColor(Ui.SAGE)
+                logCard.addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, Ui.dp(ctx, 2), 0, Ui.dp(ctx, 6))
-                }))
+                    addView(Ui.noBreak(TextView(ctx).apply {
+                        text = formatDateNice(date)
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 12.5f
+                        setTextColor(Ui.SAGE)
+                    }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.noBreak(TextView(ctx).apply {
+                        text = "Receipt"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 11f
+                        setTextColor(Ui.MUTED)
+                        background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(ctx, 99f), Ui.LINE, Ui.dp(ctx, 1).coerceAtLeast(1))
+                        setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 3), Ui.dp(ctx, 10), Ui.dp(ctx, 3))
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            IconAnim.tapBounce(this)
+                            onOpenReceipt(date)
+                        }
+                    }))
+                })
 
                 val dayTasks = taskMap[date].orEmpty()
                 for (t in dayTasks) {
@@ -434,7 +452,7 @@ object StatsSubViews {
         }
     }
 
-    /** المستوى 3: شاشة التطبيق الواحد بكل أرقامه وسجل الأعذار والردود كاملًا. */
+    /** المستوى 3: شاشة التطبيق الواحد بكل أرقامه وملخّص الختم وسجل الأعذار والردود كاملًا. */
     fun buildSingleAppDetailView(
         ctx: Context,
         pkg: String,
@@ -495,7 +513,43 @@ object StatsSubViews {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(ctx, 6) })
             addView(statTile(ctx, Ui.formatDuration(passMin), "Time allowed", Ui.ALLOW),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(ctx, 6) })
-        }, cardLp(ctx, 14))
+        }, cardLp(ctx, 12))
+
+        // ملخص Follow-through هادي بأعداد فعلية (من غير رقم/سكور عشان ميبقاش جيم).
+        val stamped = checkIns.filter { it.decision == "YES" && !it.emergency && it.outcome.isNotBlank() }
+        if (stamped.isNotEmpty()) {
+            val doneCnt = stamped.count { it.outcome == HistoryStore.OUTCOME_DONE }
+            val cutoffCnt = stamped.count { it.outcome == HistoryStore.OUTCOME_CUTOFF }
+            val driftedCnt = stamped.count { it.outcome == HistoryStore.OUTCOME_DRIFTED }
+            body.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(ctx, Ui.SURFACE, 20)
+                setPadding(Ui.dp(ctx, 18), Ui.dp(ctx, 14), Ui.dp(ctx, 18), Ui.dp(ctx, 14))
+                addView(Ui.capsLabel(ctx, "Follow-Through", Ui.MUTED))
+                addView(TextView(ctx).apply {
+                    text = "$doneCnt Done \u00B7 $cutoffCnt Cutoff \u00B7 $driftedCnt Drifted"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13f
+                    setTextColor(Ui.TEXT)
+                    setPadding(0, Ui.dp(ctx, 6), 0, Ui.dp(ctx, 10))
+                })
+                val bar = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    background = Ui.roundRect(Color.parseColor("#242A21"), Ui.dpf(ctx, 4f))
+                    clipToOutline = true
+                }
+                if (doneCnt > 0) {
+                    bar.addView(View(ctx).apply { setBackgroundColor(Ui.GREEN) }, LinearLayout.LayoutParams(0, Ui.dp(ctx, 7), doneCnt.toFloat()))
+                }
+                if (cutoffCnt > 0) {
+                    bar.addView(View(ctx).apply { setBackgroundColor(Ui.AMBER) }, LinearLayout.LayoutParams(0, Ui.dp(ctx, 7), cutoffCnt.toFloat()))
+                }
+                if (driftedCnt > 0) {
+                    bar.addView(View(ctx).apply { setBackgroundColor(Ui.RED) }, LinearLayout.LayoutParams(0, Ui.dp(ctx, 7), driftedCnt.toFloat()))
+                }
+                addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 7)))
+            }, cardLp(ctx, 14))
+        }
 
         val logCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -543,6 +597,23 @@ object StatsSubViews {
                         textSize = 11.5f
                         setTextColor(Ui.DIM)
                     }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    if (isYes && !entry.emergency && entry.outcome.isNotBlank()) {
+                        val (oTxt, oColor, oBg) = when (entry.outcome) {
+                            HistoryStore.OUTCOME_DONE -> Triple("Done \u2713", Ui.GREEN, Color.parseColor("#1A2719"))
+                            HistoryStore.OUTCOME_CUTOFF -> Triple("Cutoff", Ui.AMBER, Color.parseColor("#251F14"))
+                            else -> Triple("Drifted", Ui.RED, Ui.ERROR_BG)
+                        }
+                        addView(Ui.noBreak(TextView(ctx).apply {
+                            text = oTxt
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 10.5f
+                            setTextColor(oColor)
+                            background = Ui.roundRect(oBg, Ui.dpf(ctx, 99f))
+                            setPadding(Ui.dp(ctx, 8), Ui.dp(ctx, 3), Ui.dp(ctx, 8), Ui.dp(ctx, 3))
+                        }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = Ui.dp(ctx, 6)
+                        })
+                    }
                     addView(Ui.noBreak(TextView(ctx).apply {
                         text = badgeText
                         typeface = Ui.SANS_MEDIUM

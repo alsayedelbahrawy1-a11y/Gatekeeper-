@@ -5,14 +5,17 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -21,6 +24,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -39,6 +43,11 @@ class BlockActivity : Activity() {
     private var draftReason: String = ""
     private var lastError: String? = null
     private var skipFirstResume = false
+
+    private var pendingVerdict: Prefs.PendingVerdict? = null
+    private var stampAnimLock = false
+    private var cachedHadithKey = ""
+    private var cachedHadith: Hadith.HadithEntry? = null
 
     private val conversationTurns = ArrayList<GeminiClient.Turn>()
     private val chatMessages = ArrayList<ChatBubble>()
@@ -82,6 +91,21 @@ class BlockActivity : Activity() {
             .remove(holdKey(pkg))
             .remove(holdEscalatedKey(pkg))
             .apply()
+    }
+
+    private fun isLateNightNow(): Boolean {
+        val cal = Calendar.getInstance()
+        val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return mins >= 23 * 60 + 30 || mins < 5 * 60
+    }
+
+    private fun getHadithFor(moment: Hadith.HadithMoment): Hadith.HadithEntry? {
+        val key = "$targetPkg|${moment.name}"
+        if (cachedHadithKey == key && cachedHadith != null) return cachedHadith
+        val entry = Hadith.forMoment(this, moment)
+        cachedHadithKey = key
+        cachedHadith = entry
+        return entry
     }
 
     private fun completeExpiredSessionIfNeeded(): Boolean {
@@ -288,11 +312,19 @@ class BlockActivity : Activity() {
         passIsEmergency = false
         draftReason = ""
         lastError = null
+        stampAnimLock = false
+        cachedHadithKey = ""
+        cachedHadith = null
         conversationTurns.clear()
         chatMessages.clear()
         clarificationUsed = false
         targetPkg = intent?.getStringExtra(EXTRA_PACKAGE) ?: ""
         appLabel = Ui.safeAppLabel(this, targetPkg)
+        pendingVerdict = if (targetPkg.isNotBlank() && !Prefs.isUnlocked(this, targetPkg)) {
+            Prefs.getPendingVerdict(this, targetPkg)
+        } else {
+            null
+        }
         if (Prefs.isBreathPauseEnabled(this)) {
             breathDone = false
             breathEndsAtMs = System.currentTimeMillis() + BREATH_DURATION_MS
@@ -315,6 +347,7 @@ class BlockActivity : Activity() {
         inputRef = null
         sendBtnRef = null
         sendIconRef = null
+        stampAnimLock = false
 
         completeExpiredSessionIfNeeded()
 
@@ -338,6 +371,12 @@ class BlockActivity : Activity() {
 
         if (passMinutes > 0 && passReply != null) {
             buildPassScreen(passMinutes, passReply!!, passIsEmergency)
+            return
+        }
+
+        val pending = pendingVerdict
+        if (pending != null && !Prefs.isUnlocked(this, targetPkg)) {
+            buildVerdictStampScreen(pending)
             return
         }
 
@@ -397,6 +436,272 @@ class BlockActivity : Activity() {
             })
             addView(Ui.capsLabel(this@BlockActivity, "Awareness", Ui.DIM, 10.5f))
         }
+    }
+
+    private fun buildHadithMomentCard(entry: Hadith.HadithEntry, tagLabel: String): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.roundRect(
+                Color.parseColor("#EB141713"),
+                Ui.dpf(this@BlockActivity, 18f),
+                Color.parseColor("#33C6D5B0"),
+                Ui.dp(this@BlockActivity, 1).coerceAtLeast(1)
+            )
+            clipToOutline = true
+        }
+        card.addView(View(this).apply {
+            setBackgroundColor(Ui.SAGE)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 2).coerceAtLeast(2)))
+
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 14))
+        }
+
+        inner.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 8))
+            addView(Ui.capsLabel(this@BlockActivity, tagLabel, Ui.SAGE, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.capsLabel(this@BlockActivity, "Reminder", Ui.DIM, 9.5f))
+        })
+
+        val bodyText = if (entry.arabic.isNotBlank()) {
+            "قال النبي \uFDFA: \"${entry.arabic}\""
+        } else {
+            entry.display
+        }
+        inner.addView(TextView(this).apply {
+            text = bodyText
+            typeface = Ui.SERIF
+            textSize = 15f
+            setTextColor(Ui.TEXT)
+            setLineSpacing(Ui.dpf(this@BlockActivity, 4f), 1.25f)
+            textDirection = View.TEXT_DIRECTION_RTL
+            gravity = Gravity.END
+        })
+
+        val src = Hadith.sourceLine(entry)
+        if (src.isNotBlank()) {
+            inner.addView(Ui.divider(this, 9))
+            inner.addView(TextView(this).apply {
+                text = src
+                typeface = Ui.SANS
+                textSize = 11.5f
+                setTextColor(Ui.MUTED)
+                textDirection = View.TEXT_DIRECTION_RTL
+                gravity = Gravity.END
+            })
+        }
+
+        card.addView(inner)
+        return card
+    }
+
+    private fun buildVerdictStampScreen(verdict: Prefs.PendingVerdict) {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = AmbientBackgroundDrawable(Color.parseColor("#1B261A"), Ui.BG, 0.25f)
+        }
+
+        outer.addView(buildTopBar())
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
+        }
+
+        list.addView(buildAppMiniHeader())
+
+        val cardBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = Ui.dpf(this@BlockActivity, 20f)
+            setColor(Color.parseColor("#EAE4D2"))
+            setStroke(
+                Ui.dp(this@BlockActivity, 1).coerceAtLeast(1),
+                Color.parseColor("#BFB7A1"),
+                Ui.dpf(this@BlockActivity, 5f),
+                Ui.dpf(this@BlockActivity, 4f)
+            )
+        }
+
+        val cardHost = FrameLayout(this).apply {
+            background = cardBg
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@BlockActivity, 8)
+            }
+        }
+
+        val cardContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 18))
+        }
+
+        val timeFmt = SimpleDateFormat("h:mm a", Locale.US).format(Date(verdict.grantedAtMs))
+        cardContent.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                Ui.capsLabel(this@BlockActivity, "Previous Pass", Color.parseColor("#6E6856"), 10.5f),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(Ui.noBreak(TextView(this@BlockActivity).apply {
+                text = "$timeFmt \u00B7 ${verdict.minutes}m"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#6E6856"))
+            }))
+        })
+
+        val shownReason = verdict.reason.ifBlank { "No reason recorded" }
+        cardContent.addView(TextView(this).apply {
+            text = "\u201C$shownReason\u201D"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 14f
+            setTextColor(Ui.INK)
+            setLineSpacing(Ui.dpf(this@BlockActivity, 2f), 1.18f)
+            background = Ui.roundRect(Color.parseColor("#1216180F"), Ui.dpf(this@BlockActivity, 12f))
+            setPadding(Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 10))
+            Ui.applySmartDirection(this, shownReason)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@BlockActivity, 12)
+                bottomMargin = Ui.dp(this@BlockActivity, 12)
+            }
+        })
+
+        cardContent.addView(TextView(this).apply {
+            text = "Did you stick to it?"
+            typeface = Ui.SERIF
+            textSize = 21f
+            setTextColor(Ui.INK)
+            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 12))
+        })
+
+        val stampOverlay = TextView(this).apply {
+            text = "DONE"
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 12f
+            letterSpacing = 0.14f
+            setTextColor(Color.parseColor("#2E5A1F"))
+            background = Ui.roundRect(Color.parseColor("#DCEAE4D2"), Ui.dpf(this@BlockActivity, 6f), Color.parseColor("#3D6B2A"), Ui.dp(this@BlockActivity, 2).coerceAtLeast(2))
+            setPadding(Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 4), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 4))
+            rotation = -12f
+            alpha = 0f
+            scaleX = 1.6f
+            scaleY = 1.6f
+        }
+
+        fun makeStampBtn(label: String, outcome: String, fgHex: String, borderHex: String, bgHex: String): TextView {
+            val fg = Color.parseColor(fgHex)
+            val border = Color.parseColor(borderHex)
+            val bg = Color.parseColor(bgHex)
+            return Ui.noBreak(TextView(this).apply {
+                text = label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(fg)
+                background = Ui.roundRect(bg, Ui.dpf(this@BlockActivity, 14f), border, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(this@BlockActivity, 8), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 8), Ui.dp(this@BlockActivity, 12))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (stampAnimLock) return@setOnClickListener
+                    stampAnimLock = true
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    IconAnim.tapBounce(this)
+
+                    stampOverlay.text = when (outcome) {
+                        HistoryStore.OUTCOME_DONE -> "DONE \u2713"
+                        HistoryStore.OUTCOME_CUTOFF -> "CUTOFF"
+                        else -> "DRIFTED"
+                    }
+                    stampOverlay.setTextColor(fg)
+                    stampOverlay.background = Ui.roundRect(Color.parseColor("#ECEAE4D2"), Ui.dpf(this@BlockActivity, 6f), border, Ui.dp(this@BlockActivity, 2).coerceAtLeast(2))
+                    stampOverlay.animate()
+                        .alpha(0.95f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(210L)
+                        .setInterpolator(OvershootInterpolator(1.6f))
+                        .start()
+
+                    Prefs.clearPendingVerdict(this@BlockActivity, verdict.pkg)
+                    val appCtx = applicationContext
+                    val id = verdict.checkInId
+                    Thread {
+                        HistoryStore.updateCheckInOutcome(appCtx, id, outcome)
+                    }.start()
+
+                    handler.postDelayed({
+                        if (isFinishing || isDestroyed) return@postDelayed
+                        pendingVerdict = null
+                        stampAnimLock = false
+                        if (Prefs.isBreathPauseEnabled(this@BlockActivity)) {
+                            breathDone = false
+                            breathEndsAtMs = System.currentTimeMillis() + BREATH_DURATION_MS
+                        } else {
+                            breathDone = true
+                            breathEndsAtMs = 0L
+                        }
+                        buildScreen()
+                    }, 560L)
+                }
+            })
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(
+                makeStampBtn("Done \u2713", HistoryStore.OUTCOME_DONE, "#2E5A1F", "#3D6B2A", "#183D6B2A"),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@BlockActivity, 6) }
+            )
+            addView(
+                makeStampBtn("Cutoff", HistoryStore.OUTCOME_CUTOFF, "#6A5328", "#8F7035", "#168F7035"),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = Ui.dp(this@BlockActivity, 3)
+                    marginEnd = Ui.dp(this@BlockActivity, 3)
+                }
+            )
+            addView(
+                makeStampBtn("Drifted", HistoryStore.OUTCOME_DRIFTED, "#9A3B31", "#B5544A", "#18B5544A"),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@BlockActivity, 6) }
+            )
+        }
+        cardContent.addView(btnRow)
+
+        cardHost.addView(cardContent)
+        cardHost.addView(
+            stampOverlay,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                topMargin = Ui.dp(this@BlockActivity, 14)
+                marginEnd = Ui.dp(this@BlockActivity, 14)
+            }
+        )
+        list.addView(cardHost)
+
+        list.addView(TextView(this).apply {
+            text = "Honest tracking helps Gatekeeper judge future requests fairly — admitting a drift is never punished harshly."
+            typeface = Ui.SANS
+            textSize = 12f
+            setTextColor(Ui.DIM)
+            gravity = Gravity.CENTER
+            setLineSpacing(Ui.dpf(this@BlockActivity, 2f), 1.15f)
+            setPadding(Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 12), 0)
+        })
+
+        scroll.addView(list)
+        outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        outer.addView(buildDisabledComposer("Stamp previous pass to continue"))
+
+        setContentView(outer)
+        Ui.applyStatusBarInset(outer)
     }
 
     private fun gatekeeperBubble(text: String): LinearLayout {
@@ -662,6 +967,18 @@ class BlockActivity : Activity() {
             breathDone = true
         }
 
+        // في السهر المتأخر (بعد 11:30 م)، يظهر حديث هادي عن قيمة الوقت أو العلم والعمل.
+        if (isLateNightNow() && chatMessages.isEmpty() && lastError == null && !isSending) {
+            getHadithFor(Hadith.HadithMoment.LATE_NIGHT)?.let { entry ->
+                list.addView(
+                    buildHadithMomentCard(entry, "Value of time"),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = Ui.dp(this@BlockActivity, 14)
+                    }
+                )
+            }
+        }
+
         scroll.addView(list)
         outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -889,6 +1206,7 @@ class BlockActivity : Activity() {
             }
         }
 
+        val escalated = isHoldEscalated(targetPkg)
         ticket.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -911,7 +1229,7 @@ class BlockActivity : Activity() {
             setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
         }))
 
-        val holdDesc = if (isHoldEscalated(targetPkg)) {
+        val holdDesc = if (escalated) {
             "Extended hold after repeated refusals this hour. Closing & reopening won\u2019t reset the timer."
         } else {
             "Hold is saved per app. Closing & reopening won\u2019t reset the timer."
@@ -963,7 +1281,28 @@ class BlockActivity : Activity() {
 
         list.addView(ticket)
 
-        // مخرج طوارئ بـ UnblockChallenge: 3 دقايق فقط ومايصفرش عدّاد الرفضات.
+        // حديث اللحظة: متطابق مع الموقف (رفض متكرر / سهر / فضل الوقت والعلم والعمل).
+        val moment = when {
+            escalated -> Hadith.HadithMoment.ESCALATED_HOLD
+            isLateNightNow() -> Hadith.HadithMoment.LATE_NIGHT
+            else -> Hadith.HadithMoment.HOLD
+        }
+        val tagLabel = when (moment) {
+            Hadith.HadithMoment.ESCALATED_HOLD -> "Self-restraint"
+            Hadith.HadithMoment.LATE_NIGHT -> "Value of time"
+            else -> "Time & discipline"
+        }
+        getHadithFor(moment)?.let { entry ->
+            list.addView(
+                buildHadithMomentCard(entry, tagLabel),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@BlockActivity, 10)
+                    bottomMargin = Ui.dp(this@BlockActivity, 4)
+                }
+            )
+        }
+
+        // مخرج طوارئ بـ UnblockChallenge: 3 دقايق فقط، بدون ختم محاكمة وبدون تصفير عدّاد الرفضات.
         list.addView(
             Ui.ghostButton(this, "Urgent need? Emergency unlock ($EMERGENCY_PASS_MIN min)", Ui.DIM) {
                 if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || Prefs.isBreakActive(this)) {
@@ -1061,6 +1400,7 @@ class BlockActivity : Activity() {
         val sentTurns = ArrayList(conversationTurns).apply {
             add(GeminiClient.Turn(true, reason))
         }
+        val firstReason = sentTurns.firstOrNull { it.fromUser }?.text ?: reason
         val token = ++requestToken
         val appCtx = applicationContext
         val pkg = targetPkg
@@ -1069,6 +1409,7 @@ class BlockActivity : Activity() {
 
         Thread {
             val appToday = HistoryStore.appTodayStats(appCtx, pkg)
+            val memory = HistoryStore.appMemoryStats(appCtx, pkg, firstReason)
             val timeLabel = SimpleDateFormat("HH:mm (EEE)", Locale.US).format(Date())
             val ctxInfo = GeminiClient.ContextInfo(
                 timeLabel = timeLabel,
@@ -1079,7 +1420,8 @@ class BlockActivity : Activity() {
                 totalPassesToday = Prefs.passesToday(appCtx),
                 totalPassMinutesToday = Prefs.passMinutesToday(appCtx),
                 focusMinutesToday = Prefs.focusMinutesToday(appCtx),
-                dailyGoalMinutes = Prefs.dailyGoalMinutes(appCtx).let { if (it <= 0) 120 else it }
+                dailyGoalMinutes = Prefs.dailyGoalMinutes(appCtx).let { if (it <= 0) 120 else it },
+                memory = memory
             )
             val res = GeminiClient.ask(apiKey, label, sentTurns, ctxInfo, allowClarify)
             runOnUiThread {
@@ -1105,12 +1447,15 @@ class BlockActivity : Activity() {
                             buildInputScreen()
                         }
                         verdict.decision == "YES" && verdict.minutes > 0 -> {
+                            val checkInId = HistoryStore.newCheckInId(pkg)
+                            val grantedAt = System.currentTimeMillis()
+                            val fullReason = conversationTurns.filter { it.fromUser }.joinToString(" / ") { it.text }
                             clearHold(targetPkg)
                             Prefs.clearDenials(this, targetPkg)
                             Prefs.setExpiry(this, targetPkg, verdict.minutes)
+                            Prefs.setPendingVerdict(this, targetPkg, checkInId, grantedAt, verdict.minutes, fullReason)
                             Prefs.notePass(this, verdict.minutes)
                             GatekeeperService.instance?.ensureTickerRunning()
-                            val fullReason = conversationTurns.filter { it.fromUser }.joinToString(" / ") { it.text }
                             Thread {
                                 HistoryStore.recordCheckIn(
                                     appCtx,
@@ -1120,7 +1465,8 @@ class BlockActivity : Activity() {
                                     minutes = verdict.minutes,
                                     reason = fullReason,
                                     reply = verdict.reply,
-                                    emergency = false
+                                    emergency = false,
+                                    id = checkInId
                                 )
                             }.start()
                             passMinutes = verdict.minutes

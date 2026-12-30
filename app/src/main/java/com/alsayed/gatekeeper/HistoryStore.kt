@@ -36,7 +36,8 @@ data class AppMemoryStats(
     val repeatedDone7d: Int,
     val repeatedCutoff7d: Int,
     val repeatedDrifted7d: Int,
-    val cutoffStreak: Int
+    val cutoffStreak: Int,
+    val quickPasses1h: Int = 0
 )
 
 data class SessionEntry(
@@ -522,6 +523,10 @@ object HistoryStore {
                 if (e.outcome == OUTCOME_CUTOFF) cutoffStreak++ else break
             }
 
+            val cut1h = now - 60L * 60_000L
+            val quickPasses1h = all.count {
+                it.decision == "YES" && !it.emergency && it.minutes in 1..3 && it.timestamp >= cut1h
+            }
             val emergency14d = all.count { it.emergency && it.timestamp >= cut14d }
 
             val entries14dAsc = all.filter { it.timestamp >= cut14d }.sortedBy { it.timestamp }
@@ -579,7 +584,8 @@ object HistoryStore {
                 repeatedDone7d = repDone,
                 repeatedCutoff7d = repCutoff,
                 repeatedDrifted7d = repDrifted,
-                cutoffStreak = cutoffStreak
+                cutoffStreak = cutoffStreak,
+                quickPasses1h = quickPasses1h
             )
         }
     }

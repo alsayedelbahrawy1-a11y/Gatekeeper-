@@ -90,6 +90,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".ReceiptAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>

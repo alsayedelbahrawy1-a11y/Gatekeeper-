@@ -463,7 +463,7 @@ object StatsSubViews {
         onBack: () -> Unit
     ): View {
         val (scroll, body) = newDetailScroll(ctx)
-        body.addView(backHeader(ctx, appLabel, pkg, onBack))
+        body.addView(backHeader(ctx, appLabel, null, onBack))
 
         body.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL

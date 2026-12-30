@@ -3,6 +3,7 @@ package com.alsayed.gatekeeper
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -14,16 +15,17 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.util.TypedValue
 import android.text.Editable
+import android.text.InputType
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
-import android.text.InputType
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.widget.CheckBox
 import android.widget.EditText
@@ -36,6 +38,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.doOnLayout
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -67,12 +70,20 @@ class MainActivity : Activity() {
     private var appsTodayMap: Map<String, AppTodayStats> = emptyMap()
     private var appsFilter = 0 // 0 = All, 1 = Protected, 2 = Most tempted
     private var focusModeFlow = false
+    private var selectedCountdownPresetId: String? = null
+    private var selectedFlowPresetId: String? = null
+
+    private var accPermissionsOpen = false
+    private var accSeasonOpen = false
+    private var accGeminiOpen = false
+    private var accBackupOpen = false
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
     private var statsLoadToken = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
+    private var seasonSaveRunnable: Runnable? = null
 
     private val appIconCache = ConcurrentHashMap<String, Drawable>()
     private val missingIconPkgs = ConcurrentHashMap.newKeySet<String>()
@@ -88,6 +99,7 @@ class MainActivity : Activity() {
     private var settingsScrollRef: ScrollView? = null
     private var permissionsCardRef: View? = null
     private var pendingPermissionsScroll = false
+    private var pendingReceiptOpenDate: String? = null
     private val openWindowTimerRefs = mutableMapOf<String, TextView>()
     private val openWindowDrainRefs = mutableMapOf<String, View>()
     private var appsCountLabelRef: TextView? = null
@@ -107,7 +119,9 @@ class MainActivity : Activity() {
                 }
                 3 -> {
                     val now = System.currentTimeMillis()
-                    focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
+                    if (!focusModeFlow && selectedCountdownPresetId != null) {
+                        focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
+                    }
                     val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
                     tickerActive = true
                     handler.postDelayed(this, delay)
@@ -130,22 +144,36 @@ class MainActivity : Activity() {
             appFilterProtectedOnly = savedInstanceState.getBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
             focusDurationMin = savedInstanceState.getInt(STATE_FOCUS_MIN, focusDurationMin).coerceIn(1, 600)
             exportIncludeApiKey = savedInstanceState.getBoolean(STATE_EXPORT_KEY, false)
-            focusModeFlow = savedInstanceState.getBoolean(STATE_FOCUS_FLOW, focusModeFlow)
+            focusModeFlow = savedInstanceState.getBoolean(STATE_FOCUS_FLOW, false)
             appsFilter = savedInstanceState.getInt(STATE_APPS_FILTER, appsFilter).coerceIn(0, 2)
             appFilterProtectedOnly = appsFilter == 1
-        } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
-            currentTab = SETTINGS_TAB
-            pendingPermissionsScroll = true
-        } else if (intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true) {
-            currentTab = FOCUS_TAB
+            selectedCountdownPresetId = savedInstanceState.getString(STATE_SEL_CD_PRESET)
+            selectedFlowPresetId = savedInstanceState.getString(STATE_SEL_FLOW_PRESET)
+        } else {
+            val receiptDate = intent?.getStringExtra(EXTRA_OPEN_RECEIPT_DATE)
+            if (!receiptDate.isNullOrBlank()) {
+                currentTab = 1
+                pendingReceiptOpenDate = receiptDate
+            } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
+                currentTab = SETTINGS_TAB
+                accPermissionsOpen = true
+                pendingPermissionsScroll = true
+            } else if (intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true) {
+                currentTab = FOCUS_TAB
+            }
         }
         Ui.applyDarkWindow(this)
+        ReceiptAlarm.scheduleNext(this)
         selectedPackages.clear()
         selectedPackages.addAll(Prefs.getBlockedPackages(this))
         refreshInstalledApps()
         skipNextAppRefresh = true
         buildShell()
         renderCurrentTab()
+        pendingReceiptOpenDate?.let { date ->
+            pendingReceiptOpenDate = null
+            handler.post { openReceiptPreview(date) }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -158,6 +186,8 @@ class MainActivity : Activity() {
         outState.putBoolean(STATE_EXPORT_KEY, exportIncludeApiKey)
         outState.putBoolean(STATE_FOCUS_FLOW, focusModeFlow)
         outState.putInt(STATE_APPS_FILTER, appsFilter)
+        outState.putString(STATE_SEL_CD_PRESET, selectedCountdownPresetId)
+        outState.putString(STATE_SEL_FLOW_PRESET, selectedFlowPresetId)
     }
 
     @Deprecated("Deprecated in Java")
@@ -203,6 +233,16 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (intent == null) return
         setIntent(intent)
+        val receiptDate = intent.getStringExtra(EXTRA_OPEN_RECEIPT_DATE)
+        if (!receiptDate.isNullOrBlank()) {
+            currentTab = 1
+            resetStatsStack()
+            updateTabStyles()
+            renderCurrentTab()
+            restartTicker()
+            openReceiptPreview(receiptDate)
+            return
+        }
         if (intent.getBooleanExtra(EXTRA_SHOW_FOCUS, false)) {
             currentTab = FOCUS_TAB
             updateTabStyles()
@@ -212,6 +252,7 @@ class MainActivity : Activity() {
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false)) {
             currentTab = SETTINGS_TAB
+            accPermissionsOpen = true
             pendingPermissionsScroll = true
             updateTabStyles()
             renderCurrentTab()
@@ -328,6 +369,7 @@ class MainActivity : Activity() {
                 res.onSuccess { report ->
                     selectedPackages.clear()
                     selectedPackages.addAll(Prefs.getBlockedPackages(this))
+                    ReceiptAlarm.scheduleNext(this)
                     refreshInstalledApps()
                     val msg = buildString {
                         append("Restored ").append(report.blockedAppsCount).append(" blocked apps, ")
@@ -372,6 +414,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         iconLoaderToken++
         statsLoadToken++
+        seasonSaveRunnable?.let { handler.removeCallbacks(it) }
         handler.removeCallbacks(liveTick)
         handler.removeCallbacks(searchDebounceRunnable)
         appIconViews.clear()
@@ -689,7 +732,6 @@ class MainActivity : Activity() {
             3 -> renderFocusTab()
             4 -> renderSettingsTab()
         }
-        // حركة ناعمة عند تبديل التاب: ظهور + انزلاق بسيط لفوق.
         contentHost.getChildAt(0)?.let { child ->
             child.animate().cancel()
             child.alpha = 0f
@@ -727,130 +769,176 @@ class MainActivity : Activity() {
     }
 
     private fun renderTodayTab() {
-        val (scroll, body) = newTabScroll()
-        val week = Prefs.last7Days(this)
+        val act = this
+        val outer = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+
+        val week = Prefs.last7Days(act)
         val todayStats = week.lastOrNull()
-        val focusMin = Prefs.focusMinutesToday(this)
-        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+        val focusMin = Prefs.focusMinutesToday(act)
+        val goalMin = Prefs.dailyGoalMinutes(act).let { if (it <= 0) 120 else it }
         val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).roundToInt()
         val ratio = (focusMin.toFloat() / goalMin.toFloat()).coerceIn(0f, 1f)
         val todayFocusFromWeek = todayStats?.focusMinutes ?: focusMin
         val todayPassMinutes = todayStats?.passMinutes ?: 0
 
-        val header = LinearLayout(this).apply {
+        // الجزء العلوي الثابت: الهيدر + الدائرة + سطر الإحصاء + زرار Start Focus Session.
+        val pinnedTop = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(act, 20), Ui.dp(act, 12), Ui.dp(act, 20), Ui.dp(act, 10))
+        }
+
+        val header = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 6))
+            setPadding(0, 0, 0, Ui.dp(act, 4))
         }
-        val name = Prefs.getName(this).ifBlank { "friend" }
-        header.addView(LinearLayout(this).apply {
+        val name = Prefs.getName(act).ifBlank { "friend" }
+        header.addView(LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            addView(Ui.noBreak(TextView(this@MainActivity).apply {
+            addView(Ui.noBreak(TextView(act).apply {
                 text = Ui.formatEnglishDate()
                 typeface = Ui.SANS_MEDIUM
-                textSize = 12f
+                textSize = 11.5f
                 setTextColor(Ui.MUTED)
             }))
-            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+            addView(Ui.singleLineEllipsize(TextView(act).apply {
                 text = Ui.timeGreeting(name)
                 typeface = Ui.SERIF
-                textSize = 27f
+                textSize = 25f
                 setTextColor(Ui.TEXT)
-                setPadding(0, Ui.dp(this@MainActivity, 1), 0, 0)
+                setPadding(0, Ui.dp(act, 1), 0, 0)
             }))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        header.addView(FrameLayout(this).apply {
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 12f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
+        header.addView(FrameLayout(act).apply {
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 12f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
             addView(
-                MeridianMarkView(this@MainActivity, MeridianState.IDLE, ratio),
-                FrameLayout.LayoutParams(Ui.dp(this@MainActivity, 22), Ui.dp(this@MainActivity, 22), Gravity.CENTER)
+                MeridianMarkView(act, MeridianState.IDLE, ratio),
+                FrameLayout.LayoutParams(Ui.dp(act, 22), Ui.dp(act, 22), Gravity.CENTER)
             )
-        }, LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)))
-        body.addView(header)
+        }, LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)))
+        pinnedTop.addView(header)
 
-        val ringSize = Ui.dp(this, 224)
-        val ringFrame = FrameLayout(this).apply {
+        val ringSize = Ui.dp(act, 180)
+        val ringFrame = FrameLayout(act).apply {
             layoutParams = LinearLayout.LayoutParams(ringSize, ringSize).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = Ui.dp(this@MainActivity, 8)
-                bottomMargin = Ui.dp(this@MainActivity, 12)
+                topMargin = Ui.dp(act, 4)
+                bottomMargin = Ui.dp(act, 8)
             }
         }
-        val ring = RingMeterView(this)
+        val ring = RingMeterView(act)
         ring.setProgress(ratio, animate = true)
         ringFrame.addView(ring, FrameLayout.LayoutParams(ringSize, ringSize))
 
-        val pctRow = LinearLayout(this).apply {
+        val pctRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            val pctNumberTv = Ui.noBreak(TextView(this@MainActivity).apply {
+            val pctNumberTv = Ui.noBreak(TextView(act).apply {
                 text = pct.toString()
                 typeface = Ui.SERIF
-                textSize = 52f
+                textSize = 44f
                 setTextColor(Ui.TEXT)
                 includeFontPadding = false
             })
             addView(pctNumberTv)
             if (pct > 0) Ui.animateIntText(pctNumberTv, pct) { "$it" }
-            addView(Ui.noBreak(TextView(this@MainActivity).apply {
+            addView(Ui.noBreak(TextView(act).apply {
                 text = "%"
                 typeface = Ui.SERIF
-                textSize = 24f
+                textSize = 20f
                 setTextColor(Ui.SAGE)
-                setPadding(Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 6), 0, 0)
+                setPadding(Ui.dp(act, 2), Ui.dp(act, 5), 0, 0)
             }))
         }
 
-        val centerBox = LinearLayout(this).apply {
+        val centerBox = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             addView(pctRow)
-            addView(Ui.noBreak(TextView(this@MainActivity).apply {
+            addView(Ui.noBreak(TextView(act).apply {
                 text = if (pct >= 100) "Goal reached" else "${Ui.formatDuration(focusMin)} of ${Ui.formatDuration(goalMin)}"
                 typeface = Ui.SANS_MEDIUM
-                textSize = 12.5f
+                textSize = 11.5f
                 setTextColor(if (pct >= 100) Ui.GREEN else Ui.MUTED)
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(this@MainActivity, 6), 0, 0)
+                setPadding(0, Ui.dp(act, 5), 0, 0)
             }))
         }
         ringFrame.addView(
             centerBox,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         )
-        body.addView(ringFrame)
+        pinnedTop.addView(ringFrame)
 
-        val splitRow = LinearLayout(this).apply {
+        val splitRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(Ui.dotLabel(this@MainActivity, Ui.SAGE, "${Ui.formatDuration(todayFocusFromWeek)} focused", Ui.TEXT, 12.5f))
-            addView(TextView(this@MainActivity).apply {
+            addView(Ui.dotLabel(act, Ui.SAGE, "${Ui.formatDuration(todayFocusFromWeek)} focused", Ui.TEXT, 12f))
+            addView(TextView(act).apply {
                 text = "\u00B7"
                 setTextColor(Ui.DIM)
-                setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), 0)
+                setPadding(Ui.dp(act, 10), 0, Ui.dp(act, 10), 0)
             })
-            addView(Ui.dotLabel(this@MainActivity, Ui.ALLOW, "${Ui.formatDuration(todayPassMinutes)} allowed", Ui.TEXT, 12.5f))
+            addView(Ui.dotLabel(act, Ui.ALLOW, "${Ui.formatDuration(todayPassMinutes)} allowed", Ui.TEXT, 12f))
         }
-        body.addView(splitRow, cardLp(16))
+        pinnedTop.addView(splitRow, cardLp(10))
 
-        // احتفال 100% الهادي: بيل مرة واحدة في اليوم.
+        val pendingBreak = Prefs.pendingBreakPlan(act) != null
+        val sessionActive = Prefs.isSessionActive(act)
+        val sessionPaused = Prefs.isSessionPaused(act)
+        val breakActive = Prefs.isBreakActive(act)
+        val ctaLabel = when {
+            pendingBreak -> "Session complete \u00B7 Break"
+            breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(act))}"
+            sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(act))}"
+            sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(act))}"
+            else -> "Start Focus Session"
+        }
+        val sessionBtn = if (pendingBreak || breakActive || sessionActive || sessionPaused) {
+            Ui.sageButton(act, ctaLabel, IconKind.STOPWATCH) {
+                startActivity(Intent(act, SessionActivity::class.java))
+            }
+        } else {
+            Ui.creamButton(act, ctaLabel, IconKind.STOPWATCH) {
+                startActivity(Intent(act, SessionActivity::class.java))
+            }
+        }
+        sessionCtaTextRef = sessionBtn.getChildAt(1) as? TextView
+        pinnedTop.addView(sessionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 52)))
+
+        outer.addView(pinnedTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        // المنطقة القابلة للسكرول تحت الجزء الثابت مع تدرج تلاشٍ ناعم عند الحافة العلوية.
+        val scrollFrame = FrameLayout(act)
+        val scroll = ScrollView(act).apply {
+            isVerticalScrollBarEnabled = false
+        }
+        val body = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(Ui.dp(act, 20), Ui.dp(act, 14), Ui.dp(act, 20), Ui.dp(act, 108))
+        }
+
         if (pct >= 100) {
-            val celebrate = LinearLayout(this).apply {
+            val celebrate = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 background = Ui.roundRect(
                     if (Ui.isLight) Ui.SAGE_SOFT else Ui.SURFACE_2,
-                    Ui.dpf(this@MainActivity, 99f),
+                    Ui.dpf(act, 99f),
                     if (Ui.isLight) Ui.SAGE_BORDER else Ui.LINE,
-                    Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
+                    Ui.dp(act, 1).coerceAtLeast(1)
                 )
-                setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 9), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 9))
-                addView(Ui.dotLabel(this@MainActivity, Ui.GREEN, "Day protected \u00B7 Full goal complete", Ui.TEXT, 12.5f))
+                setPadding(Ui.dp(act, 16), Ui.dp(act, 9), Ui.dp(act, 16), Ui.dp(act, 9))
+                addView(Ui.dotLabel(act, Ui.GREEN, "Day protected \u00B7 Full goal complete", Ui.TEXT, 12.5f))
             }
-            body.addView(celebrate, cardLp(16))
-            if (!Prefs.hasCelebratedGoalToday(this)) {
-                Prefs.markGoalCelebratedToday(this)
+            body.addView(celebrate, cardLp(14))
+            if (!Prefs.hasCelebratedGoalToday(act)) {
+                Prefs.markGoalCelebratedToday(act)
                 celebrate.post {
                     celebrate.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                     celebrate.animate().alpha(0.55f).setDuration(220L).withEndAction {
@@ -862,15 +950,16 @@ class MainActivity : Activity() {
 
         val (permsReady, permsTotal) = permissionsProgress()
         if (permsReady < permsTotal) {
-            val warnCard = LinearLayout(this).apply {
+            val warnCard = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = Ui.cardBg(this@MainActivity, Ui.WARN_BG, 18, Ui.WARN_BORDER)
-                setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12))
+                background = Ui.cardBg(act, Ui.WARN_BG, 18, Ui.WARN_BORDER)
+                setPadding(Ui.dp(act, 14), Ui.dp(act, 12), Ui.dp(act, 14), Ui.dp(act, 12))
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     currentTab = SETTINGS_TAB
+                    accPermissionsOpen = true
                     updateTabStyles()
                     renderCurrentTab()
                     restartTicker()
@@ -878,7 +967,7 @@ class MainActivity : Activity() {
                 }
                 addView(
                     Ui.iconChip(
-                        this@MainActivity,
+                        act,
                         IconKind.SHIELD,
                         sizeDp = 30,
                         iconDp = 15,
@@ -887,66 +976,41 @@ class MainActivity : Activity() {
                         border = if (Ui.isLight) Color.parseColor("#E0C48A") else Color.parseColor("#4A3B22"),
                         radiusDp = 9
                     ),
-                    LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 30), Ui.dp(this@MainActivity, 30)).apply {
-                        marginEnd = Ui.dp(this@MainActivity, 10)
+                    LinearLayout.LayoutParams(Ui.dp(act, 30), Ui.dp(act, 30)).apply {
+                        marginEnd = Ui.dp(act, 10)
                     }
                 )
-                addView(TextView(this@MainActivity).apply {
+                addView(TextView(act).apply {
                     text = "Permissions $permsReady/$permsTotal \u2014 finish setup"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.AMBER)
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(
-                    VectorIconView(this@MainActivity, IconKind.CHEVRON_RIGHT, Ui.CREAM, strokeDp = 2.0f),
-                    LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+                    VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.CREAM, strokeDp = 2.0f),
+                    LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16))
                 )
             }
             body.addView(warnCard, cardLp(14))
         }
 
-        val pendingBreak = Prefs.pendingBreakPlan(this) != null
-        val sessionActive = Prefs.isSessionActive(this)
-        val sessionPaused = Prefs.isSessionPaused(this)
-        val breakActive = Prefs.isBreakActive(this)
-        val ctaLabel = when {
-            pendingBreak -> "Session complete \u00B7 Break"
-            breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(this))}"
-            sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(this))}"
-            sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(this))}"
-            else -> "Start Focus Session"
-        }
-        val sessionBtn = if (pendingBreak || breakActive || sessionActive || sessionPaused) {
-            Ui.sageButton(this, ctaLabel, IconKind.STOPWATCH) {
-                startActivity(Intent(this, SessionActivity::class.java))
-            }
-        } else {
-            Ui.creamButton(this, ctaLabel, IconKind.STOPWATCH) {
-                startActivity(Intent(this, SessionActivity::class.java))
-            }
-        }
-        sessionCtaTextRef = sessionBtn.getChildAt(1) as? TextView
-        body.addView(sessionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)).apply {
-            bottomMargin = Ui.dp(this@MainActivity, 14)
-        })
-
         val now = System.currentTimeMillis()
         val activeUnlocks = selectedPackages
-            .map { it to (Prefs.getExpiry(this, it) - now) }
+            .map { it to (Prefs.getExpiry(act, it) - now) }
             .filter { it.second > 0L }
             .sortedBy { it.second }
 
         if (activeUnlocks.isNotEmpty()) {
-            val unlockCard = LinearLayout(this).apply {
+            val unlockCard = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-                setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 14))
-                addView(LinearLayout(this@MainActivity).apply {
+                background = Ui.cardBg(act, Ui.SURFACE, 22)
+                setPadding(Ui.dp(act, 18), Ui.dp(act, 14), Ui.dp(act, 18), Ui.dp(act, 14))
+                addView(LinearLayout(act).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10))
-                    addView(Ui.capsLabel(this@MainActivity, "Open Windows", Ui.SAGE), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    setPadding(0, 0, 0, Ui.dp(act, 10))
+                    addView(Ui.capsLabel(act, "Open Windows", Ui.SAGE), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.noBreak(TextView(act).apply {
                         text = "Auto-locks at 00:00"
                         typeface = Ui.SANS
                         textSize = 11f
@@ -956,27 +1020,27 @@ class MainActivity : Activity() {
             }
 
             activeUnlocks.forEachIndexed { idx, (pkg, leftMs) ->
-                if (idx > 0) unlockCard.addView(Ui.divider(this, 10))
-                val row = LinearLayout(this).apply {
+                if (idx > 0) unlockCard.addView(Ui.divider(act, 10))
+                val row = LinearLayout(act).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                row.addView(ImageView(this).apply {
+                row.addView(ImageView(act).apply {
                     setImageDrawable(cachedAppIcon(pkg))
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                }, LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)))
+                }, LinearLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 34)))
 
-                row.addView(LinearLayout(this).apply {
+                row.addView(LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(Ui.dp(this@MainActivity, 11), 0, Ui.dp(this@MainActivity, 8), 0)
-                    addView(TextView(this@MainActivity).apply {
-                        text = Ui.safeAppLabel(this@MainActivity, pkg)
+                    setPadding(Ui.dp(act, 11), 0, Ui.dp(act, 8), 0)
+                    addView(TextView(act).apply {
+                        text = Ui.safeAppLabel(act, pkg)
                         typeface = Ui.SANS_MEDIUM
                         textSize = 14f
                         setTextColor(Ui.TEXT)
                         Ui.singleLineEllipsize(this)
                     })
-                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    addView(Ui.noBreak(TextView(act).apply {
                         text = "Temporary pass"
                         typeface = Ui.SANS
                         textSize = 11f
@@ -984,38 +1048,38 @@ class MainActivity : Activity() {
                     }))
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-                val timerTv = Ui.noBreak(TextView(this).apply {
+                val timerTv = Ui.noBreak(TextView(act).apply {
                     text = Ui.formatClock(leftMs)
                     typeface = Ui.SERIF
                     textSize = 18f
                     setTextColor(Ui.SAGE)
-                    setPadding(0, 0, Ui.dp(this@MainActivity, 10), 0)
+                    setPadding(0, 0, Ui.dp(act, 10), 0)
                 })
                 openWindowTimerRefs[pkg] = timerTv
                 row.addView(timerTv)
 
-                row.addView(Ui.pillAction(this, "Lock", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE, IconKind.LOCK) {
-                    Prefs.clearExpiry(this, pkg)
-                    Toast.makeText(this, "${Ui.safeAppLabel(this, pkg)} locked", Toast.LENGTH_SHORT).show()
+                row.addView(Ui.pillAction(act, "Lock", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE, IconKind.LOCK) {
+                    Prefs.clearExpiry(act, pkg)
+                    Toast.makeText(act, "${Ui.safeAppLabel(act, pkg)} locked", Toast.LENGTH_SHORT).show()
                     renderTodayTab()
                     restartTicker()
                 })
                 unlockCard.addView(row)
 
-                val track = FrameLayout(this).apply {
-                    background = Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21"), Ui.dpf(this@MainActivity, 2f))
+                val track = FrameLayout(act).apply {
+                    background = Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21"), Ui.dpf(act, 2f))
                 }
-                val drain = View(this).apply {
+                val drain = View(act).apply {
                     background = Ui.gradientRect(
                         intArrayOf(Ui.GREEN, Ui.CREAM),
-                        Ui.dpf(this@MainActivity, 2f),
+                        Ui.dpf(act, 2f),
                         GradientDrawable.Orientation.LEFT_RIGHT
                     )
                 }
-                val windowMin = Prefs.grantedMinutes(this, pkg).let { if (it <= 0) 15 else it }
+                val windowMin = Prefs.grantedMinutes(act, pkg).let { if (it <= 0) 15 else it }
                 val initialFrac = (leftMs.toFloat() / (windowMin * 60_000f)).coerceIn(0.03f, 1f)
                 openWindowDrainRefs[pkg] = drain
-                track.addView(drain, FrameLayout.LayoutParams(0, Ui.dp(this, 4)))
+                track.addView(drain, FrameLayout.LayoutParams(0, Ui.dp(act, 4)))
                 track.post {
                     val lp = drain.layoutParams as? FrameLayout.LayoutParams
                     val parentW = track.width
@@ -1024,8 +1088,8 @@ class MainActivity : Activity() {
                         drain.layoutParams = lp
                     }
                 }
-                unlockCard.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 4)).apply {
-                    topMargin = Ui.dp(this@MainActivity, 10)
+                unlockCard.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 4)).apply {
+                    topMargin = Ui.dp(act, 10)
                 })
             }
             body.addView(unlockCard, cardLp(14))
@@ -1035,16 +1099,16 @@ class MainActivity : Activity() {
         val hasAnyFocus = week.any { it.focusMinutes > 0 }
         val selDay = week.getOrNull(safeSel)
 
-        val weekCard = LinearLayout(this).apply {
+        val weekCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 14))
-            addView(LinearLayout(this@MainActivity).apply {
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 14))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
-                addView(Ui.capsLabel(this@MainActivity, "This Week", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                setPadding(0, 0, 0, Ui.dp(act, 12))
+                addView(Ui.capsLabel(act, "This Week", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.noBreak(TextView(act).apply {
                     text = if (hasAnyFocus && selDay != null) {
                         "${Ui.dayNameLabel(selDay.date)}: ${Ui.formatDuration(selDay.focusMinutes)}"
                     } else {
@@ -1056,7 +1120,7 @@ class MainActivity : Activity() {
                 }))
             })
             if (week.isNotEmpty()) {
-                addView(MiniWeekBarsView(this@MainActivity, week, goalMin, safeSel) { idx ->
+                addView(MiniWeekBarsView(act, week, goalMin, safeSel) { idx ->
                     selectedDayIdx = idx
                     renderTodayTab()
                 })
@@ -1064,70 +1128,70 @@ class MainActivity : Activity() {
         }
         body.addView(weekCard, cardLp(14))
 
-        val streak = Prefs.streakCount(this)
-        val attemptsCard = LinearLayout(this).apply {
+        val streak = Prefs.streakCount(act)
+        val attemptsCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
-            addView(LinearLayout(this@MainActivity).apply {
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
-                addView(Ui.capsLabel(this@MainActivity, "Check-Ins Today", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                setPadding(0, 0, 0, Ui.dp(act, 12))
+                addView(Ui.capsLabel(act, "Check-Ins Today", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "${Ui.formatDuration(todayPassMinutes)} allowed"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 11.5f
                     setTextColor(Ui.ALLOW)
                 }))
             })
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(LinearLayout(this@MainActivity).apply {
+                addView(LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(TextView(this@MainActivity).apply {
-                        text = Prefs.blocksToday(this@MainActivity).toString()
+                    addView(TextView(act).apply {
+                        text = Prefs.blocksToday(act).toString()
                         typeface = Ui.SERIF
                         textSize = 34f
                         setTextColor(Ui.TEXT)
                     })
-                    addView(Ui.dotLabel(this@MainActivity, Ui.RED, "Held back", Ui.MUTED, 12f))
+                    addView(Ui.dotLabel(act, Ui.RED, "Held back", Ui.MUTED, 12f))
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-                addView(View(this@MainActivity).apply {
+                addView(View(act).apply {
                     setBackgroundColor(Ui.LINE_STRONG)
-                }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 1).coerceAtLeast(1), Ui.dp(this@MainActivity, 44)))
+                }, LinearLayout.LayoutParams(Ui.dp(act, 1).coerceAtLeast(1), Ui.dp(act, 44)))
 
-                addView(LinearLayout(this@MainActivity).apply {
+                addView(LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(Ui.dp(this@MainActivity, 18), 0, 0, 0)
-                    addView(TextView(this@MainActivity).apply {
-                        text = Prefs.passesToday(this@MainActivity).toString()
+                    setPadding(Ui.dp(act, 18), 0, 0, 0)
+                    addView(TextView(act).apply {
+                        text = Prefs.passesToday(act).toString()
                         typeface = Ui.SERIF
                         textSize = 34f
                         setTextColor(Ui.TEXT)
                     })
-                    addView(Ui.dotLabel(this@MainActivity, Ui.SAGE, "Passes granted", Ui.MUTED, 12f))
+                    addView(Ui.dotLabel(act, Ui.SAGE, "Passes granted", Ui.MUTED, 12f))
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             })
-            addView(Ui.divider(this@MainActivity, 12))
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(Ui.divider(act, 12))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(
-                    VectorIconView(this@MainActivity, IconKind.FLAME, Ui.AMBER, strokeDp = 1.9f),
-                    LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16)).apply {
-                        marginEnd = Ui.dp(this@MainActivity, 7)
+                    VectorIconView(act, IconKind.FLAME, Ui.AMBER, strokeDp = 1.9f),
+                    LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)).apply {
+                        marginEnd = Ui.dp(act, 7)
                     }
                 )
-                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+                addView(Ui.singleLineEllipsize(TextView(act).apply {
                     text = "$streak-day streak"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.TEXT)
                 }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "See stats \u2192"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12f
@@ -1145,10 +1209,8 @@ class MainActivity : Activity() {
         }
         body.addView(attemptsCard, cardLp(12))
 
-        // الاقتباس اللي تحت الشاشة بقى حديث اليوم. نفس الـTextView ونفس المكان والحجم
-        // واللون، اللي اتغيّر هو مصدر النص بس: assets/hadith.json.
-        val hadithLine = Hadith.today(this)
-        if (hadithLine.isNotEmpty()) body.addView(TextView(this).apply {
+        val hadithLine = Hadith.today(act)
+        if (hadithLine.isNotEmpty()) body.addView(TextView(act).apply {
             text = hadithLine
             typeface = Ui.SERIF
             textSize = QUOTE_TEXT_SIZE_SP
@@ -1157,19 +1219,27 @@ class MainActivity : Activity() {
             textDirection = View.TEXT_DIRECTION_RTL
             textAlignment = View.TEXT_ALIGNMENT_CENTER
             maxLines = 2
-            setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 12), 0)
+            setPadding(Ui.dp(act, 12), Ui.dp(act, 4), Ui.dp(act, 12), 0)
             fitQuoteTwoLines(this, hadithLine)
         })
 
+        scroll.addView(body)
+        scrollFrame.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val fadeStrip = View(act).apply {
+            isClickable = false
+            isFocusable = false
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Ui.BG, Color.TRANSPARENT)
+            )
+        }
+        scrollFrame.addView(fadeStrip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 18), Gravity.TOP))
+
+        outer.addView(scrollFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         contentHost.removeAllViews()
-        contentHost.addView(scroll)
+        contentHost.addView(outer)
     }
 
-    /**
-     * الحديث لازم يبان كامل في سطرين بالكتير على نفس عرض وحجم خط الاقتباس القديم.
-     * بنقيس النص بنفس الخط والعرض قبل الرسم، ولو محتاج أكتر من سطرين بنصغّر الخط
-     * نص نقطة لحد ما يدخل — من غير ما يتقص منه أي حرف.
-     */
     private fun fitQuoteTwoLines(tv: TextView, line: CharSequence) {
         tv.doOnLayout {
             val width = tv.width - tv.paddingLeft - tv.paddingRight
@@ -1266,9 +1336,10 @@ class MainActivity : Activity() {
     }
 
     private fun renderStatsOverview(token: Int) {
+        val act = this
         val (scroll, body) = newTabScroll()
-        val week = Prefs.last7Days(this)
-        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+        val week = Prefs.last7Days(act)
+        val goalMin = Prefs.dailyGoalMinutes(act).let { if (it <= 0) 120 else it }
         val totalFocus = week.sumOf { it.focusMinutes }
         val totalPassMin = week.sumOf { it.passMinutes }
         val totalBlocks = week.sumOf { it.blocks }
@@ -1279,158 +1350,197 @@ class MainActivity : Activity() {
         val safeSel = selectedDayIdx.coerceIn(0, (week.size - 1).coerceAtLeast(0))
         val selDay = week.getOrNull(safeSel)
 
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
-            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+            setPadding(0, 0, 0, Ui.dp(act, 14))
+            addView(Ui.singleLineEllipsize(TextView(act).apply {
                 text = "Stats"
                 typeface = Ui.SERIF
                 textSize = 29f
                 setTextColor(Ui.TEXT)
             }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.pillAction(this@MainActivity, "Receipt", Ui.SURFACE_2, Ui.SAGE, Ui.LINE_STRONG) {
-                val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                openReceiptPreview(todayStr)
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@MainActivity, 8)
-            })
-            addView(Ui.capsLabel(this@MainActivity, "Last 7 Days", Ui.MUTED, 10.5f))
+            addView(Ui.capsLabel(act, "Last 7 Days", Ui.MUTED, 10.5f))
         })
 
         if (!hasAnyData) {
-            body.addView(LinearLayout(this).apply {
+            body.addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = Ui.cardBg(
-                    this@MainActivity,
+                    act,
                     if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182017"),
                     20,
                     if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#33C6D5B0")
                 )
-                setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
-                addView(FrameLayout(this@MainActivity).apply {
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 12f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-                    addView(MeridianMarkView(this@MainActivity), FrameLayout.LayoutParams(Ui.dp(this@MainActivity, 22), Ui.dp(this@MainActivity, 22), Gravity.CENTER))
-                }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 40), Ui.dp(this@MainActivity, 40)).apply {
-                    marginEnd = Ui.dp(this@MainActivity, 12)
+                setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16))
+                addView(FrameLayout(act).apply {
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 12f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+                    addView(MeridianMarkView(act), FrameLayout.LayoutParams(Ui.dp(act, 22), Ui.dp(act, 22), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(Ui.dp(act, 40), Ui.dp(act, 40)).apply {
+                    marginEnd = Ui.dp(act, 12)
                 })
-                addView(LinearLayout(this@MainActivity).apply {
+                addView(LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    addView(Ui.noBreak(TextView(act).apply {
                         text = "Just getting started"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 14f
                         setTextColor(Ui.TEXT)
                     }))
-                    addView(TextView(this@MainActivity).apply {
+                    addView(TextView(act).apply {
                         text = "Complete your first focus session \u2014 your weekly rhythm will appear right here."
                         typeface = Ui.SANS
                         textSize = 12f
                         setTextColor(Ui.MUTED)
-                        setPadding(0, Ui.dp(this@MainActivity, 2), 0, 0)
+                        setPadding(0, Ui.dp(act, 2), 0, 0)
                     })
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }, cardLp(14))
         }
 
-        val chartCard = LinearLayout(this).apply {
+        val chartCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
-            addView(LinearLayout(this@MainActivity).apply {
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
-                addView(Ui.capsLabel(this@MainActivity, "Focus vs Allowed", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.dotLabel(this@MainActivity, Ui.SAGE, "Focus", Ui.MUTED, 11.5f))
-                addView(View(this@MainActivity), LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 12), 1))
-                addView(Ui.dotLabel(this@MainActivity, Ui.ALLOW, "Allowed", Ui.MUTED, 11.5f))
+                setPadding(0, 0, 0, Ui.dp(act, 14))
+                addView(Ui.capsLabel(act, "Focus vs Allowed", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.dotLabel(act, Ui.SAGE, "Focus", Ui.MUTED, 11.5f))
+                addView(View(act), LinearLayout.LayoutParams(Ui.dp(act, 12), 1))
+                addView(Ui.dotLabel(act, Ui.ALLOW, "Allowed", Ui.MUTED, 11.5f))
             })
             if (week.isNotEmpty()) {
-                addView(GroupedWeekChartView(this@MainActivity, week, goalMin, safeSel) { idx ->
+                addView(GroupedWeekChartView(act, week, goalMin, safeSel) { idx ->
                     selectedDayIdx = idx
                     renderStatsCurrent()
                 })
             }
             if (selDay != null) {
-                addView(LinearLayout(this@MainActivity).apply {
+                addView(LinearLayout(act).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f))
-                    setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 10))
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 14f))
+                    setPadding(Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 14), Ui.dp(act, 10))
                     val dayTitle = Ui.dayNameLabel(selDay.date) + if (safeSel == week.lastIndex) " (Today)" else ""
-                    addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+                    addView(Ui.singleLineEllipsize(TextView(act).apply {
                         text = dayTitle
                         typeface = Ui.SANS_MEDIUM
                         textSize = 12f
                         setTextColor(Ui.TEXT)
                     }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    addView(Ui.noBreak(TextView(act).apply {
                         text = "${Ui.formatDuration(selDay.focusMinutes)} focused"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 11.5f
                         setTextColor(Ui.SAGE)
-                        setPadding(0, 0, Ui.dp(this@MainActivity, 12), 0)
+                        setPadding(0, 0, Ui.dp(act, 12), 0)
                     }))
-                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    addView(Ui.noBreak(TextView(act).apply {
                         text = "${Ui.formatDuration(selDay.passMinutes)} allowed"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 11.5f
                         setTextColor(Ui.ALLOW)
                     }))
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = Ui.dp(this@MainActivity, 10)
+                    topMargin = Ui.dp(act, 10)
                 })
             }
         }
         body.addView(chartCard, cardLp(14))
 
         fun totalTile(value: String, label: String, valueColor: Int): LinearLayout {
-            return LinearLayout(this).apply {
+            return LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
-                setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                background = Ui.cardBg(act, Ui.SURFACE, 20)
+                setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16))
+                addView(Ui.noBreak(TextView(act).apply {
                     text = value
                     typeface = Ui.SERIF
                     textSize = 30f
                     setTextColor(valueColor)
                 }))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(act).apply {
                     text = label
                     typeface = Ui.SANS
                     textSize = 12f
                     setTextColor(Ui.MUTED)
-                    setPadding(0, Ui.dp(this@MainActivity, 5), 0, 0)
+                    setPadding(0, Ui.dp(act, 5), 0, 0)
                 }))
             }
         }
 
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(totalTile(Ui.formatDuration(totalFocus), "Total focus", Ui.SAGE), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 6) })
-            addView(totalTile(Ui.formatDuration(totalPassMin), "Total allowed", Ui.ALLOW), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@MainActivity, 6) })
+            addView(totalTile(Ui.formatDuration(totalFocus), "Total focus", Ui.SAGE), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 6) })
+            addView(totalTile(Ui.formatDuration(totalPassMin), "Total allowed", Ui.ALLOW), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 6) })
         }, cardLp(12))
 
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(totalTile(totalBlocks.toString(), "Total held", Ui.TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 6) })
-            addView(totalTile(totalPasses.toString(), "Total passes", Ui.TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@MainActivity, 6) })
+            addView(totalTile(totalBlocks.toString(), "Total held", Ui.TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 6) })
+            addView(totalTile(totalPasses.toString(), "Total passes", Ui.TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 6) })
         }, cardLp(14))
 
-        // صف Lifetime الهادئ — يفتح شاشة السجل الكامل وخريطة الـ 90 يوم ومهام اليوم.
-        val lifetimeSubTv = Ui.singleLineEllipsize(TextView(this).apply {
+        // كارت واضح لفتح إيصال اليوم يدويًا في أي وقت (مع بقاء إشعار نهاية اليوم شغّال).
+        body.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.cardBg(
+                act,
+                if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182017"),
+                20,
+                if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#33C6D5B0")
+            )
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 14))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                openReceiptPreview(todayStr)
+            }
+            addView(FrameLayout(act).apply {
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 12f), Ui.SAGE_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
+                addView(
+                    MeridianMarkView(act, MeridianState.IDLE, 0.72f),
+                    FrameLayout.LayoutParams(Ui.dp(act, 22), Ui.dp(act, 22), Gravity.CENTER)
+                )
+            }, LinearLayout.LayoutParams(Ui.dp(act, 38), Ui.dp(act, 38)).apply { marginEnd = Ui.dp(act, 12) })
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = "Today\u2019s Receipt"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 14f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(Ui.singleLineEllipsize(TextView(act).apply {
+                    text = "Open daily receipt \u00B7 Save or share PNG"
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                }))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 8) })
+            addView(
+                VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.SAGE, strokeDp = 2.0f),
+                LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16))
+            )
+        }, cardLp(14))
+
+        val lifetimeSubTv = Ui.singleLineEllipsize(TextView(act).apply {
             text = "Loading history..."
             typeface = Ui.SANS
             textSize = 12f
             setTextColor(Ui.MUTED)
         })
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 20)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 15), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 15))
+            background = Ui.cardBg(act, Ui.SURFACE, 20)
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 15), Ui.dp(act, 16), Ui.dp(act, 15))
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -1438,38 +1548,37 @@ class MainActivity : Activity() {
                 pushStatsScreen(StatsScreen.Lifetime)
             }
             addView(
-                Ui.iconChip(this@MainActivity, IconKind.FLAME, sizeDp = 36, iconDp = 16, tint = Ui.SAGE, bg = Ui.SURFACE_2, border = Ui.LINE),
-                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36), Ui.dp(this@MainActivity, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) }
+                Ui.iconChip(act, IconKind.FLAME, sizeDp = 36, iconDp = 16, tint = Ui.SAGE, bg = Ui.SURFACE_2, border = Ui.LINE),
+                LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)).apply { marginEnd = Ui.dp(act, 12) }
             )
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "Lifetime & Daily Log"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 14f
                     setTextColor(Ui.TEXT)
                 }))
                 addView(lifetimeSubTv)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 8) })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 8) })
             addView(
-                VectorIconView(this@MainActivity, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 2.0f),
-                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
+                VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 2.0f),
+                LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16))
             )
         }, cardLp(14))
 
-        // كارت Top Apps المختصر (أعلى 3 تطبيقات فقط).
-        val topAppsCard = LinearLayout(this).apply {
+        val topAppsCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 10))
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 10))
         }
-        val topAppsHeader = LinearLayout(this).apply {
+        val topAppsHeader = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 6))
-            addView(Ui.capsLabel(this@MainActivity, "Top Apps", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            setPadding(0, 0, 0, Ui.dp(act, 6))
+            addView(Ui.capsLabel(act, "Top Apps", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        val viewAllTv = Ui.noBreak(TextView(this).apply {
+        val viewAllTv = Ui.noBreak(TextView(act).apply {
             text = "View all \u2192"
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
@@ -1483,31 +1592,31 @@ class MainActivity : Activity() {
         })
         topAppsHeader.addView(viewAllTv)
         topAppsCard.addView(topAppsHeader)
-        val topAppsRows = LinearLayout(this).apply {
+        val topAppsRows = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
         }
         topAppsCard.addView(topAppsRows)
         body.addView(topAppsCard, cardLp(14))
 
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16))
             addView(
                 Ui.iconChip(
-                    this@MainActivity,
+                    act,
                     IconKind.STAR,
                     tint = Ui.AMBER,
                     bg = if (Ui.isLight) Color.parseColor("#F5EBD6") else Color.parseColor("#231E14"),
                     border = if (Ui.isLight) Color.parseColor("#E2C58E") else Color.parseColor("#3E331F")
                 ),
-                LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 38), Ui.dp(this@MainActivity, 38)).apply { marginEnd = Ui.dp(this@MainActivity, 14) }
+                LinearLayout.LayoutParams(Ui.dp(act, 38), Ui.dp(act, 38)).apply { marginEnd = Ui.dp(act, 14) }
             )
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(Ui.capsLabel(this@MainActivity, "Best Day", Ui.DIM, 10f))
-                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+                addView(Ui.capsLabel(act, "Best Day", Ui.DIM, 10f))
+                addView(Ui.singleLineEllipsize(TextView(act).apply {
                     text = if (bestDay != null && bestDay.focusMinutes > 0) {
                         "${Ui.dayNameLabel(bestDay.date)} \u00B7 ${Ui.formatDuration(bestDay.focusMinutes)}"
                     } else {
@@ -1516,19 +1625,19 @@ class MainActivity : Activity() {
                     typeface = Ui.SERIF
                     textSize = 21f
                     setTextColor(Ui.TEXT)
-                    setPadding(0, Ui.dp(this@MainActivity, 2), 0, 0)
+                    setPadding(0, Ui.dp(act, 2), 0, 0)
                 }))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }, cardLp(14))
 
         val avgRatio = (avgFocus.toFloat() / goalMin.toFloat()).coerceIn(0f, 1f)
-        val goalTrack = FrameLayout(this).apply {
-            background = Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21"), Ui.dpf(this@MainActivity, 3f))
+        val goalTrack = FrameLayout(act).apply {
+            background = Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21"), Ui.dpf(act, 3f))
         }
-        val goalFill = View(this).apply {
+        val goalFill = View(act).apply {
             background = Ui.gradientRect(
                 intArrayOf(Ui.GREEN, Ui.CREAM),
-                Ui.dpf(this@MainActivity, 3f),
+                Ui.dpf(act, 3f),
                 GradientDrawable.Orientation.LEFT_RIGHT
             )
         }
@@ -1537,52 +1646,51 @@ class MainActivity : Activity() {
             lp.width = (goalTrack.width * avgRatio).roundToInt()
             goalFill.layoutParams = lp
         }
-        goalTrack.addView(goalFill, FrameLayout.LayoutParams(0, Ui.dp(this, 6)))
+        goalTrack.addView(goalFill, FrameLayout.LayoutParams(0, Ui.dp(act, 6)))
 
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 16))
-            addView(LinearLayout(this@MainActivity).apply {
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(Ui.capsLabel(this@MainActivity, "Goal & Average", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.pillAction(this@MainActivity, "Edit Goal") {
-                    Ui.showGoalEditorDialog(this@MainActivity) { renderStatsCurrent() }
+                addView(Ui.capsLabel(act, "Goal & Average", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.pillAction(act, "Edit Goal") {
+                    Ui.showGoalEditorDialog(act) { renderStatsCurrent() }
                 })
             })
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.BOTTOM
-                setPadding(0, Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 10))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                setPadding(0, Ui.dp(act, 12), 0, Ui.dp(act, 10))
+                addView(Ui.noBreak(TextView(act).apply {
                     text = Ui.formatDuration(avgFocus)
                     typeface = Ui.SERIF
                     textSize = 30f
                     setTextColor(Ui.TEXT)
                 }))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(act).apply {
                     text = " / day avg"
                     typeface = Ui.SANS
                     textSize = 12f
                     setTextColor(Ui.MUTED)
-                    setPadding(Ui.dp(this@MainActivity, 2), 0, 0, Ui.dp(this@MainActivity, 4))
+                    setPadding(Ui.dp(act, 2), 0, 0, Ui.dp(act, 4))
                 }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "Goal: ${Ui.formatDuration(goalMin)}"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12.5f
                     setTextColor(Ui.SAGE)
-                    setPadding(0, 0, 0, Ui.dp(this@MainActivity, 4))
+                    setPadding(0, 0, 0, Ui.dp(act, 4))
                 }))
             })
-            addView(goalTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 6)))
+            addView(goalTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 6)))
         }, cardLp(12))
 
         contentHost.removeAllViews()
         contentHost.addView(scroll)
 
-        // تحميل ملخّص Lifetime وTop 3 Apps في الخلفية من HistoryStore.
         val appCtx = applicationContext
         Thread {
             val lifetime = HistoryStore.lifetimeStats(appCtx)
@@ -1593,19 +1701,19 @@ class MainActivity : Activity() {
                 topAppsRows.removeAllViews()
                 if (summaries.isEmpty()) {
                     viewAllTv.visibility = View.GONE
-                    topAppsRows.addView(TextView(this).apply {
+                    topAppsRows.addView(TextView(act).apply {
                         text = "No blocked opens recorded yet."
                         typeface = Ui.SANS
                         textSize = 12.5f
                         setTextColor(Ui.DIM)
-                        setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 10))
+                        setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 10))
                     })
                 } else {
                     viewAllTv.visibility = if (summaries.size > 3) View.VISIBLE else View.GONE
                     summaries.take(3).forEachIndexed { idx, app ->
-                        if (idx > 0) topAppsRows.addView(Ui.divider(this, 2))
+                        if (idx > 0) topAppsRows.addView(Ui.divider(act, 2))
                         topAppsRows.addView(
-                            StatsSubViews.appSummaryRow(this, app, cachedAppIcon(app.pkg)) {
+                            StatsSubViews.appSummaryRow(act, app, cachedAppIcon(app.pkg)) {
                                 pushStatsScreen(StatsScreen.AppDetail(app.pkg, app.appLabel))
                             }
                         )
@@ -1616,41 +1724,42 @@ class MainActivity : Activity() {
     }
 
     private fun renderAppsTab() {
+        val act = this
         val (scroll, body) = newTabScroll()
 
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 12))
-            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+            setPadding(0, 0, 0, Ui.dp(act, 12))
+            addView(Ui.singleLineEllipsize(TextView(act).apply {
                 text = "Apps"
                 typeface = Ui.SERIF
                 textSize = 29f
                 setTextColor(Ui.TEXT)
             }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            val countBadge = Ui.noBreak(TextView(this@MainActivity).apply {
+            val countBadge = Ui.noBreak(TextView(act).apply {
                 text = "${selectedPackages.size} protected"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11.5f
                 setTextColor(Ui.SAGE)
-                background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(this@MainActivity, 99f), Ui.SAGE_BORDER, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-                setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 5))
+                background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(act, 99f), Ui.SAGE_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(act, 12), Ui.dp(act, 5), Ui.dp(act, 12), Ui.dp(act, 5))
             })
             appsCountLabelRef = countBadge
             addView(countBadge)
         })
 
-        val searchFrame = FrameLayout(this).apply {
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 24f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
+        val searchFrame = FrameLayout(act).apply {
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 24f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
         }
         searchFrame.addView(
-            VectorIconView(this, IconKind.SEARCH, Ui.DIM, strokeDp = 2.0f),
-            FrameLayout.LayoutParams(Ui.dp(this, 16), Ui.dp(this, 16), Gravity.START or Gravity.CENTER_VERTICAL).apply {
-                marginStart = Ui.dp(this@MainActivity, 16)
+            VectorIconView(act, IconKind.SEARCH, Ui.DIM, strokeDp = 2.0f),
+            FrameLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                marginStart = Ui.dp(act, 16)
             }
         )
-        val searchBox = EditText(this).apply {
+        val searchBox = EditText(act).apply {
             hint = "Search apps..."
             setText(searchQuery)
             setHintTextColor(Ui.DIM)
@@ -1659,37 +1768,32 @@ class MainActivity : Activity() {
             textSize = 14f
             isSingleLine = true
             background = null
-            setPadding(Ui.dp(this@MainActivity, 42), 0, Ui.dp(this@MainActivity, 16), 0)
+            setPadding(Ui.dp(act, 42), 0, Ui.dp(act, 16), 0)
         }
-        searchFrame.addView(searchBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)))
-        body.addView(searchFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)).apply {
-            bottomMargin = Ui.dp(this@MainActivity, 12)
+        searchFrame.addView(searchBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 46)))
+        body.addView(searchFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 46)).apply {
+            bottomMargin = Ui.dp(act, 12)
         })
 
-        val segWrap = LinearLayout(this).apply {
+        val segWrap = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 99f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3))
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 99f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3))
         }
         val segLabels = listOf("All", "Protected", "Most tempted")
         val segViews = segLabels.map { label ->
-            Ui.noBreak(TextView(this).apply {
+            Ui.noBreak(TextView(act).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12f
-                setPadding(
-                    Ui.dp(this@MainActivity, 13),
-                    Ui.dp(this@MainActivity, 6),
-                    Ui.dp(this@MainActivity, 13),
-                    Ui.dp(this@MainActivity, 6)
-                )
+                setPadding(Ui.dp(act, 13), Ui.dp(act, 6), Ui.dp(act, 13), Ui.dp(act, 6))
                 isClickable = true
             })
         }
         fun refreshSeg() {
             segViews.forEachIndexed { idx, tv ->
                 val active = appsFilter == idx
-                tv.background = if (active) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(this, 99f)) else null
+                tv.background = if (active) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 99f)) else null
                 tv.setTextColor(if (active) Ui.TEXT else Ui.MUTED)
             }
         }
@@ -1704,19 +1808,18 @@ class MainActivity : Activity() {
         }
         refreshSeg()
         segViews.forEach { segWrap.addView(it) }
-        body.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; addView(segWrap) }, cardLp(12))
+        body.addView(LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; addView(segWrap) }, cardLp(12))
 
-        val listCard = LinearLayout(this).apply {
+        val listCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 4))
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 14), Ui.dp(act, 4), Ui.dp(act, 14), Ui.dp(act, 4))
         }
         appsListContainerRef = listCard
         body.addView(listCard)
         populateAppsList()
         preloadAppIcons(allApps.map { it.second })
 
-        // مسحة واحدة لإحصائيات اليوم لكل التطبيقات، في الخلفية.
         val appCtx = applicationContext
         Thread {
             val map = try {
@@ -1727,7 +1830,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed || currentTab != 2) return@runOnUiThread
                 appsTodayMap = map
-                populateAppsList()
+                if (appsFilter == 2) populateAppsList()
             }
         }.start()
 
@@ -1746,6 +1849,7 @@ class MainActivity : Activity() {
     }
 
     private fun populateAppsList() {
+        val act = this
         val container = appsListContainerRef ?: return
         appIconViews.clear()
         container.removeAllViews()
@@ -1764,56 +1868,40 @@ class MainActivity : Activity() {
             }
 
         if (filtered.isEmpty()) {
-            container.addView(TextView(this).apply {
+            container.addView(TextView(act).apply {
                 text = "No apps match."
                 typeface = Ui.SANS
                 textSize = 14f
                 setTextColor(Ui.DIM)
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(this@MainActivity, 24), 0, Ui.dp(this@MainActivity, 24))
+                setPadding(0, Ui.dp(act, 24), 0, Ui.dp(act, 24))
             })
             return
         }
 
         filtered.forEachIndexed { idx, (label, pkg) ->
-            if (idx > 0) container.addView(Ui.divider(this, 0))
-            val row = LinearLayout(this).apply {
+            if (idx > 0) container.addView(Ui.divider(act, 0))
+            val row = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 2), Ui.dp(this@MainActivity, 12))
+                setPadding(Ui.dp(act, 2), Ui.dp(act, 12), Ui.dp(act, 2), Ui.dp(act, 12))
             }
-            val iconView = ImageView(this).apply {
+            val iconView = ImageView(act).apply {
                 appIconCache[pkg]?.let { setImageDrawable(it) }
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             appIconViews[pkg] = iconView
-            row.addView(iconView, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)))
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), 0)
-                addView(TextView(this@MainActivity).apply {
-                    text = label
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 14f
-                    setTextColor(Ui.TEXT)
-                    Ui.singleLineEllipsize(this)
-                })
-                val todayStats = appsTodayMap[pkg]
-                val isProtected = selectedPackages.contains(pkg)
-                addView(TextView(this@MainActivity).apply {
-                    text = if (isProtected && todayStats != null) {
-                        val held = todayStats.blocks + todayStats.denials
-                        if (held == 0 && todayStats.passMinutes == 0) "Quiet today"
-                        else "Today: $held held \u00B7 ${todayStats.passMinutes}m allowed"
-                    } else pkg
-                    typeface = Ui.SANS
-                    textSize = 11f
-                    setTextColor(if (isProtected && todayStats != null) Ui.GREEN else Ui.DIM)
-                    Ui.singleLineEllipsize(this)
-                })
+            row.addView(iconView, LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)))
+            row.addView(TextView(act).apply {
+                text = label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 14.5f
+                setTextColor(Ui.TEXT)
+                setPadding(Ui.dp(act, 12), 0, Ui.dp(act, 12), 0)
+                Ui.singleLineEllipsize(this)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (selectedPackages.contains(pkg)) {
-                val openDetail = VectorIconView(this, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 1.9f).apply {
+                val openDetail = VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 1.9f).apply {
                     isClickable = true
                     setOnClickListener {
                         currentTab = 1
@@ -1825,17 +1913,17 @@ class MainActivity : Activity() {
                         restartTicker()
                     }
                 }
-                row.addView(openDetail, LinearLayout.LayoutParams(Ui.dp(this, 16), Ui.dp(this, 16)).apply {
-                    marginEnd = Ui.dp(this@MainActivity, 8)
+                row.addView(openDetail, LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)).apply {
+                    marginEnd = Ui.dp(act, 8)
                 })
             }
-            row.addView(Ui.toggleSwitch(this, selectedPackages.contains(pkg)) { checked ->
+            row.addView(Ui.toggleSwitch(act, selectedPackages.contains(pkg)) { checked ->
                 if (checked) {
                     selectedPackages.add(pkg)
                     persistBlockedApps()
                 } else {
                     UnblockChallenge.request(
-                        this,
+                        act,
                         label,
                         onPassed = { selectedPackages.remove(pkg); persistBlockedApps() },
                         onClosed = { populateAppsList() }
@@ -1851,914 +1939,1092 @@ class MainActivity : Activity() {
         appsCountLabelRef?.text = "${selectedPackages.size} protected"
     }
 
-    /** القوالب: ضغطة طويلة بتحذف القالب بعد تأكيد، زي شاشة الجلسة. */
-    private fun confirmDeleteFocusTemplate(tpl: SessionTemplate) {
-        AlertDialog.Builder(this)
-            .setTitle("Remove preset?")
-            .setMessage("Remove \"${tpl.name}\" (${Ui.formatDuration(tpl.minutes)})?")
-            .setPositiveButton("Remove") { _, _ ->
-                Prefs.saveTemplates(this, Prefs.getTemplates(this).filterNot { it.id == tpl.id })
-                renderCurrentTab()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    /** الدقايق الحالية في تاب Focus: الرقم المكتوب في Custom لو مفتوح، وإلا الشريحة المختارة. */
-    private fun focusEffectiveMinutes(): Int {
-        val custom = focusCustomInput
-        if (custom != null && custom.visibility == View.VISIBLE) {
-            val typed = custom.text.toString().trim().toIntOrNull()
-            if (typed != null && typed in 1..600) return typed
+    private fun sceneLabelFor(isFlow: Boolean, sceneKey: String): String {
+        return if (isFlow) {
+            FlowSceneStyle.values().firstOrNull { it.key == sceneKey }?.label ?: FlowSceneStyle.RIPPLES.label
+        } else {
+            SessionScenePrefs.fromKey(sceneKey).label
         }
-        return focusDurationMin
     }
 
-    /** حفظ قالب من تاب Focus: الدقايق الحالية + ستايل المشهد + الصوت + التاسك لو مكتوب. */
-    private fun showFocusSaveTemplateDialog() {
-        val minutes = focusEffectiveMinutes()
-        val style = SessionScenePrefs.get(this)
-        val soundKey = Prefs.sessionSound(this)
-        val task = Prefs.continueTask(this).trim()
+    private fun sceneTintFor(isFlow: Boolean, sceneKey: String): Int {
+        return if (isFlow) {
+            when (sceneKey) {
+                FlowSceneStyle.EMBER.key -> if (Ui.isLight) Color.parseColor("#E9DFC9") else Color.parseColor("#2A2216")
+                else -> if (Ui.isLight) Color.parseColor("#DFE7D4") else Color.parseColor("#182319")
+            }
+        } else {
+            when (SessionScenePrefs.fromKey(sceneKey)) {
+                SessionSceneStyle.ORBITS -> if (Ui.isLight) Color.parseColor("#E2E6DA") else Color.parseColor("#1A211B")
+                SessionSceneStyle.CONTOUR -> if (Ui.isLight) Color.parseColor("#DCE6D3") else Color.parseColor("#152217")
+                else -> if (Ui.isLight) Color.parseColor("#E5E9DF") else Color.parseColor("#161D17")
+            }
+        }
+    }
 
-        val dialog = Dialog(this)
+    private fun showPresetEditorDialog(existing: SessionTemplate?, isFlow: Boolean, onSaved: () -> Unit) {
+        val act = this
+        val hasCustom = Prefs.soundCustomUri(act).isNotBlank()
+        var draftScene = existing?.sceneStyle ?: if (isFlow) FlowSceneStyle.RIPPLES.key else SessionSceneStyle.MIST.key
+        var draftSound = existing?.soundKey ?: SessionSound.OFF
+        if (draftSound == SessionSound.CUSTOM && !hasCustom) draftSound = SessionSound.OFF
+
+        val dialog = Dialog(act)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        val nameInput = EditText(this).apply {
-            hint = "Preset name (e.g. Deep work)"
-            setText(task.take(20))
+        val card = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = Ui.cardBg(act, Ui.BG, 24, Ui.LINE_STRONG)
+            setPadding(Ui.dp(act, 20), Ui.dp(act, 18), Ui.dp(act, 20), Ui.dp(act, 18))
+        }
+
+        card.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                Ui.capsLabel(
+                    act,
+                    "${if (existing != null) "Edit" else "New"} ${if (isFlow) "Flow" else "Countdown"} Preset",
+                    Ui.SAGE
+                ),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(Ui.circleIconButton(act, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
+        })
+
+        card.addView(TextView(act).apply {
+            text = "Preset name"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setTextColor(Ui.MUTED)
+            setPadding(0, Ui.dp(act, 12), 0, Ui.dp(act, 5))
+        })
+
+        val nameInput = EditText(act).apply {
+            hint = if (isFlow) "e.g. Writing Flow" else "e.g. Deep Study"
+            setText(existing?.name ?: "")
+            setSelection(text.length)
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
             typeface = Ui.SANS
             textSize = 14f
             isSingleLine = true
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f), Ui.LINE_STRONG, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12))
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 14f), Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 14), Ui.dp(act, 11), Ui.dp(act, 14), Ui.dp(act, 11))
+        }
+        card.addView(nameInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        var draftMinutes = existing?.minutes?.coerceIn(1, 600) ?: 45
+        val minutesInput = EditText(act).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(draftMinutes.toString())
+            setTextColor(Ui.TEXT)
+            typeface = Ui.SANS_MEDIUM
+            textSize = 14f
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 14f), Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 10), Ui.dp(act, 9), Ui.dp(act, 10), Ui.dp(act, 9))
         }
 
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = Ui.cardBg(this@MainActivity, Ui.BG, 24, Ui.LINE_STRONG)
-            setPadding(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 18))
-            addView(Ui.capsLabel(this@MainActivity, "Save preset", Ui.SAGE))
-            addView(TextView(this@MainActivity).apply {
-                text = "${Ui.formatDuration(minutes)} \u00B7 ${style.label} \u00B7 ${SessionSound.label(this@MainActivity, soundKey)}" +
-                    if (task.isNotBlank()) " \u00B7 $task" else ""
+        if (isFlow) {
+            card.addView(TextView(act).apply {
+                text = "Flow mode has no time limit \u2014 it counts up from 00:00."
                 typeface = Ui.SANS
-                textSize = 12.5f
+                textSize = 11.5f
                 setTextColor(Ui.MUTED)
-                setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 12))
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 14f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 12), Ui.dp(act, 10))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(act, 14)
+                }
             })
-            addView(nameInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(
-                Ui.creamButton(this@MainActivity, "Save") {
-                    val label = nameInput.text.toString().trim()
-                    if (label.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "Enter a preset name", Toast.LENGTH_SHORT).show()
+        } else {
+            val durPreview = Ui.noBreak(TextView(act).apply {
+                text = Ui.formatDuration(draftMinutes)
+                typeface = Ui.SERIF
+                textSize = 19f
+                setTextColor(Ui.SAGE)
+            })
+            var syncing = false
+            val slider = SeekBar(act).apply {
+                max = 35 // 5..180 in steps of 5
+                progress = ((draftMinutes.coerceIn(5, 180) - 5) / 5)
+                progressDrawable = Ui.roundRect(if (Ui.isLight) Ui.RING_TRACK else Color.parseColor("#232A20"), Ui.dpf(act, 4f))
+                thumb = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setSize(Ui.dp(act, 20), Ui.dp(act, 20))
+                    setColor(Ui.CREAM)
+                    setStroke(Ui.dp(act, 2), Ui.SAGE)
+                }
+                splitTrack = false
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (!fromUser || syncing) return
+                        syncing = true
+                        draftMinutes = (5 + p * 5).coerceIn(1, 600)
+                        minutesInput.setText(draftMinutes.toString())
+                        minutesInput.setSelection(minutesInput.text.length)
+                        durPreview.text = Ui.formatDuration(draftMinutes)
+                        syncing = false
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            }
+            minutesInput.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (syncing) return
+                    val typed = s?.toString()?.trim()?.toIntOrNull() ?: return
+                    if (typed in 1..600) {
+                        syncing = true
+                        draftMinutes = typed
+                        slider.progress = ((typed.coerceIn(5, 180) - 5) / 5)
+                        durPreview.text = Ui.formatDuration(typed)
+                        syncing = false
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+
+            card.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(act, 14), 0, Ui.dp(act, 6))
+                addView(TextView(act).apply {
+                    text = "Duration (1\u2013600 min)"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(durPreview)
+            })
+            card.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(minutesInput, LinearLayout.LayoutParams(Ui.dp(act, 82), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(act, 10)
+                })
+                addView(slider, LinearLayout.LayoutParams(0, Ui.dp(act, 30), 1f))
+            })
+        }
+
+        // اختيار الخلفية المناسبة للوضع.
+        card.addView(TextView(act).apply {
+            text = "Background scene"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setTextColor(Ui.MUTED)
+            setPadding(0, Ui.dp(act, 14), 0, Ui.dp(act, 6))
+        })
+        val sceneOptions = if (isFlow) {
+            listOf(FlowSceneStyle.RIPPLES.key to FlowSceneStyle.RIPPLES.label, FlowSceneStyle.EMBER.key to FlowSceneStyle.EMBER.label)
+        } else {
+            listOf(
+                SessionSceneStyle.MIST.key to SessionSceneStyle.MIST.label,
+                SessionSceneStyle.ORBITS.key to SessionSceneStyle.ORBITS.label,
+                SessionSceneStyle.CONTOUR.key to SessionSceneStyle.CONTOUR.label
+            )
+        }
+        if (sceneOptions.none { it.first == draftScene }) {
+            draftScene = if (!isFlow) SessionScenePrefs.fromKey(draftScene).key else sceneOptions.first().first
+        }
+        val sceneWrap = WrapLayout(act, Ui.dp(act, 7), Ui.dp(act, 7))
+        val sceneChips = ArrayList<Pair<String, TextView>>()
+        fun styleSceneChips() {
+            sceneChips.forEach { (key, tv) ->
+                val active = key == draftScene
+                tv.background = Ui.roundRect(
+                    if (active) Ui.CTA_BG else Ui.SURFACE_2,
+                    Ui.dpf(act, 99f),
+                    if (active) Ui.CTA_BG else Ui.LINE_STRONG,
+                    Ui.dp(act, 1).coerceAtLeast(1)
+                )
+                tv.setTextColor(if (active) Ui.CTA_FG else Ui.TEXT)
+            }
+        }
+        sceneOptions.forEach { (key, label) ->
+            val tv = Ui.noBreak(TextView(act).apply {
+                text = label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12.5f
+                setPadding(Ui.dp(act, 14), Ui.dp(act, 8), Ui.dp(act, 14), Ui.dp(act, 8))
+                isClickable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    draftScene = key
+                    styleSceneChips()
+                }
+            })
+            sceneChips.add(key to tv)
+            sceneWrap.addView(tv)
+        }
+        styleSceneChips()
+        card.addView(sceneWrap)
+
+        // اختيار الصوت المحيطي.
+        card.addView(TextView(act).apply {
+            text = "Ambient sound"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setTextColor(Ui.MUTED)
+            setPadding(0, Ui.dp(act, 14), 0, Ui.dp(act, 6))
+        })
+        val soundOptions = ArrayList<Pair<String, String>>().apply {
+            add(SessionSound.OFF to "Off")
+            add(SessionSound.RAIN to "Rain")
+            add(SessionSound.MORNING to "Morning")
+            if (hasCustom) add(SessionSound.CUSTOM to SessionSound.label(act, SessionSound.CUSTOM))
+        }
+        val soundWrap = WrapLayout(act, Ui.dp(act, 7), Ui.dp(act, 7))
+        val soundChips = ArrayList<Pair<String, TextView>>()
+        fun styleSoundChips() {
+            soundChips.forEach { (key, tv) ->
+                val active = key == draftSound
+                tv.background = Ui.roundRect(
+                    if (active) Ui.CTA_BG else Ui.SURFACE_2,
+                    Ui.dpf(act, 99f),
+                    if (active) Ui.CTA_BG else Ui.LINE_STRONG,
+                    Ui.dp(act, 1).coerceAtLeast(1)
+                )
+                tv.setTextColor(if (active) Ui.CTA_FG else Ui.TEXT)
+            }
+        }
+        soundOptions.forEach { (key, label) ->
+            val tv = Ui.noBreak(TextView(act).apply {
+                text = label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12.5f
+                setPadding(Ui.dp(act, 14), Ui.dp(act, 8), Ui.dp(act, 14), Ui.dp(act, 8))
+                isClickable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    draftSound = key
+                    styleSoundChips()
+                }
+            })
+            soundChips.add(key to tv)
+            soundWrap.addView(tv)
+        }
+        styleSoundChips()
+        card.addView(soundWrap)
+
+        card.addView(
+            Ui.creamButton(act, "Save Preset") {
+                val label = nameInput.text.toString().trim()
+                if (label.isEmpty()) {
+                    Toast.makeText(act, "Enter a preset name", Toast.LENGTH_SHORT).show()
+                    return@creamButton
+                }
+                val finalMin = if (isFlow) {
+                    25
+                } else {
+                    val typed = minutesInput.text.toString().trim().toIntOrNull()
+                    if (typed == null || typed !in 1..600) {
+                        Toast.makeText(act, "Enter minutes from 1 to 600", Toast.LENGTH_SHORT).show()
                         return@creamButton
                     }
-                    val current = Prefs.getTemplates(this@MainActivity).toMutableList()
-                    if (current.size >= 6) {
-                        Toast.makeText(this@MainActivity, "Up to 6 presets saved. Long-press one to remove it.", Toast.LENGTH_SHORT).show()
+                    typed
+                }
+                val current = Prefs.getTemplates(act).toMutableList()
+                val savedId = if (existing != null) {
+                    val idx = current.indexOfFirst { it.id == existing.id }
+                    val updated = SessionTemplate(
+                        id = existing.id,
+                        name = label,
+                        minutes = finalMin,
+                        sceneStyle = draftScene,
+                        soundKey = draftSound,
+                        task = "",
+                        isFlow = isFlow
+                    )
+                    if (idx >= 0) current[idx] = updated else current.add(updated)
+                    existing.id
+                } else {
+                    val sameModeCount = current.count { it.isFlow == isFlow }
+                    if (sameModeCount >= 8) {
+                        Toast.makeText(act, "Up to 8 presets per mode. Edit or delete one first.", Toast.LENGTH_SHORT).show()
                         return@creamButton
                     }
+                    val newId = "tpl_${System.currentTimeMillis()}"
                     current.add(
                         SessionTemplate(
-                            id = "tpl_${System.currentTimeMillis()}",
+                            id = newId,
                             name = label,
-                            minutes = minutes,
-                            sceneStyle = style.key,
-                            soundKey = soundKey,
-                            task = task
+                            minutes = finalMin,
+                            sceneStyle = draftScene,
+                            soundKey = draftSound,
+                            task = "",
+                            isFlow = isFlow
                         )
                     )
-                    Prefs.saveTemplates(this@MainActivity, current)
+                    newId
+                }
+                Prefs.saveTemplates(act, current)
+                if (isFlow) {
+                    selectedFlowPresetId = savedId
+                } else {
+                    selectedCountdownPresetId = savedId
+                    focusDurationMin = finalMin
+                }
+                dialog.dismiss()
+                onSaved()
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 52)).apply {
+                topMargin = Ui.dp(act, 18)
+            }
+        )
+
+        if (existing != null) {
+            card.addView(
+                Ui.pillAction(act, "Delete Preset", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE) {
+                    val remaining = Prefs.getTemplates(act).filterNot { it.id == existing.id }
+                    Prefs.saveTemplates(act, remaining)
+                    if (isFlow && selectedFlowPresetId == existing.id) selectedFlowPresetId = null
+                    if (!isFlow && selectedCountdownPresetId == existing.id) selectedCountdownPresetId = null
                     dialog.dismiss()
-                    renderCurrentTab()
+                    onSaved()
                 },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 50)).apply {
-                    topMargin = Ui.dp(this@MainActivity, 16)
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 44)).apply {
+                    topMargin = Ui.dp(act, 10)
                 }
             )
         }
-        dialog.setContentView(card)
+
+        val scroller = ScrollView(act).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
+        val frame = FrameLayout(act).apply {
+            setPadding(Ui.dp(act, 14), 0, Ui.dp(act, 14), 0)
+            addView(scroller, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        dialog.setContentView(frame)
         dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
-    private var focusTaskInput: EditText? = null
-    private var focusCustomInput: EditText? = null
-
     private fun renderFocusTab() {
+        val act = this
         val (scroll, body) = newTabScroll()
-        val pendingBreak = Prefs.pendingBreakPlan(this) != null
-        val breakLive = Prefs.isBreakActive(this)
-        val sessionLive = Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || breakLive || pendingBreak
+        val pendingBreak = Prefs.pendingBreakPlan(act) != null
+        val breakLive = Prefs.isBreakActive(act)
+        val sessionLive = Prefs.isSessionActive(act) || Prefs.isSessionPaused(act) || breakLive || pendingBreak ||
+            Prefs.isFlowActive(act) || Prefs.isFlowPaused(act)
 
-        body.addView(Ui.singleLineEllipsize(TextView(this).apply {
+        body.addView(Ui.singleLineEllipsize(TextView(act).apply {
             text = "Focus"
             typeface = Ui.SERIF
             textSize = 29f
             setTextColor(Ui.TEXT)
         }))
-        body.addView(TextView(this).apply {
-            text = "Keep distracting apps strictly closed until your timer ends."
+        body.addView(TextView(act).apply {
+            text = "Write your task, pick a preset, then start."
             typeface = Ui.SANS
             textSize = 13.5f
             setTextColor(Ui.MUTED)
-            setPadding(0, Ui.dp(this@MainActivity, 4), 0, 0)
+            setPadding(0, Ui.dp(act, 4), 0, 0)
         })
 
-        var applyFocusMode: () -> Unit = {}
-
-        val modeWrap = LinearLayout(this).apply {
+        val modeWrap = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 99f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3))
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 99f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3))
         }
-        val countSeg = Ui.noBreak(TextView(this).apply {
+        val countSeg = Ui.noBreak(TextView(act).apply {
             text = "Countdown"
             typeface = Ui.SANS_MEDIUM
             textSize = 12.5f
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 7))
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 7), Ui.dp(act, 16), Ui.dp(act, 7))
             isClickable = true
         })
-        val flowSeg = Ui.noBreak(TextView(this).apply {
+        val flowSeg = Ui.noBreak(TextView(act).apply {
             text = "Flow \u221E"
             typeface = Ui.SANS_MEDIUM
             textSize = 12.5f
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 7))
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 7), Ui.dp(act, 16), Ui.dp(act, 7))
             isClickable = true
         })
         modeWrap.addView(countSeg)
         modeWrap.addView(flowSeg)
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(modeWrap)
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(this@MainActivity, 18)
+            topMargin = Ui.dp(act, 16)
         })
 
-        val centerBlock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, Ui.dp(this@MainActivity, 22), 0, Ui.dp(this@MainActivity, 8))
-        }
-        val sessionCaps = Ui.capsLabel(this, "Session Length", Ui.SAGE)
-        centerBlock.addView(sessionCaps)
-        val heroTv = Ui.noBreak(TextView(this).apply {
-            text = Ui.formatDuration(focusDurationMin)
-            typeface = Ui.SERIF
-            textSize = 66f
-            setTextColor(Ui.TEXT)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 4))
-        })
-        val endsTv = Ui.noBreak(TextView(this).apply {
-            text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
-            typeface = Ui.SANS
-            textSize = 13f
-            setTextColor(Ui.MUTED)
-            gravity = Gravity.CENTER
-        })
-        focusEndsRef = endsTv
-        centerBlock.addView(heroTv)
-        centerBlock.addView(endsTv)
-        body.addView(centerBlock)
-
-        val customInput = EditText(this).apply {
-            hint = "1 to 600 min"
-            setHintTextColor(Ui.DIM)
-            setTextColor(Ui.TEXT)
-            typeface = Ui.SANS_MEDIUM
-            textSize = 15f
-            gravity = Gravity.CENTER
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isSingleLine = true
-            visibility = View.GONE
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@MainActivity, 18f), Ui.SAGE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
-        }
-
-        focusCustomInput = customInput
-
-        val chipsRow = WrapLayout(this, Ui.dp(this, 8), Ui.dp(this, 8)).apply {
-            setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0)
-        }
-        val presets = listOf(25, 50, 90, -1)
-        val chipTvs = mutableListOf<Pair<Int, TextView>>()
-        var customOpen = false
-
-        fun refreshChips() {
-            chipTvs.forEach { (m, tv) ->
-                val active = if (m == -1) customOpen else (!customOpen && focusDurationMin == m)
-                tv.background = Ui.roundRect(
-                    if (active) Ui.CREAM else Ui.SURFACE,
-                    Ui.dpf(this, 99f),
-                    if (active) Ui.CREAM else Ui.LINE,
-                    Ui.dp(this, 1).coerceAtLeast(1)
-                )
-                tv.setTextColor(if (active) Ui.INK else Ui.TEXT)
-            }
-            customInput.visibility = if (customOpen) View.VISIBLE else View.GONE
-        }
-
-        presets.forEach { m ->
-            val tv = TextView(this).apply {
-                text = if (m == -1) "Custom" else Ui.formatDuration(m)
-                typeface = Ui.SANS_MEDIUM
-                textSize = 13.5f
-                setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
-                isClickable = true
-                Ui.noBreak(this)
-                setOnClickListener {
-                    IconAnim.tapBounce(this)
-                    if (m == -1) {
-                        customOpen = true
-                    } else {
-                        customOpen = false
-                        focusDurationMin = m
-                        heroTv.text = Ui.formatDuration(m)
-                        endsTv.text = "Ends around ${Ui.formatEndTime(m * 60_000L)}"
-                    }
-                    refreshChips()
-                }
-            }
-            chipTvs.add(m to tv)
-            chipsRow.addView(tv)
-        }
-        refreshChips()
-        body.addView(chipsRow)
-        body.addView(customInput, LinearLayout.LayoutParams(Ui.dp(this, 180), Ui.dp(this, 46)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = Ui.dp(this@MainActivity, 12)
-        })
-
-        // القوالب المفضلة المحفوظة (تشغيل مباشر بضغطة واحدة بدون مجموعات تطبيقات).
-        val templates = Prefs.getTemplates(this)
-        if (!sessionLive) {
-            val tplWrap = WrapLayout(this, Ui.dp(this, 7), Ui.dp(this, 7)).apply {
-                setPadding(0, Ui.dp(this@MainActivity, 14), 0, 0)
-            }
-            for (tpl in templates) {
-                tplWrap.addView(Ui.noBreak(TextView(this).apply {
-                    text = "${tpl.name} \u00B7 ${Ui.formatDuration(tpl.minutes)}"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 12f
-                    setTextColor(Ui.SAGE)
-                    background = Ui.roundRect(
-                        Ui.SAGE_SOFT,
-                        Ui.dpf(this@MainActivity, 99f),
-                        Ui.SAGE_BORDER,
-                        Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
-                    )
-                    setPadding(Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7))
-                    isClickable = true
-                    isLongClickable = true
-                    setOnLongClickListener {
-                        confirmDeleteFocusTemplate(tpl)
-                        true
-                    }
-                    setOnClickListener {
-                        IconAnim.tapBounce(this)
-                        // القوالب القديمة ممكن تكون شايلة "botanical"/"silk"، وfromKey بتحوّلهم.
-                        SessionScenePrefs.set(this@MainActivity, SessionScenePrefs.fromKey(tpl.sceneStyle))
-                        val safeSound = if (tpl.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(this@MainActivity).isBlank()) {
-                            SessionSound.OFF
-                        } else tpl.soundKey
-                        Prefs.setSessionSound(this@MainActivity, safeSound)
-                        val startIntent = Intent(this@MainActivity, SessionActivity::class.java).apply {
-                            putExtra(SessionActivity.EXTRA_START_MINUTES, tpl.minutes)
-                            putExtra(SessionActivity.EXTRA_START_TASK, tpl.task)
-                        }
-                        startActivity(startIntent)
-                    }
-                }))
-            }
-            tplWrap.addView(Ui.noBreak(TextView(this).apply {
-                text = "+ Save preset"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 12f
-                setTextColor(if (Ui.isLight) Ui.MUTED else Color.parseColor("#CBD3C4"))
-                background = Ui.roundRect(
-                    if (Ui.isLight) Ui.SURFACE_2 else Color.parseColor("#33141713"),
-                    Ui.dpf(this@MainActivity, 99f),
-                    if (Ui.isLight) Ui.LINE_STRONG else Color.parseColor("#33F2F1E8"),
-                    Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
-                )
-                setPadding(Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7), Ui.dp(this@MainActivity, 13), Ui.dp(this@MainActivity, 7))
-                isClickable = true
-                setOnClickListener {
-                    IconAnim.tapBounce(this)
-                    showFocusSaveTemplateDialog()
-                }
-            }))
-            body.addView(tplWrap)
-        }
-
-        val blocked = selectedPackages.toList()
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
-            val stack = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                blocked.take(3).forEachIndexed { idx, pkg ->
-                    val iv = ImageView(this@MainActivity).apply {
-                        setImageDrawable(cachedAppIcon(pkg))
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                    }
-                    addView(iv, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 24), Ui.dp(this@MainActivity, 24)).apply {
-                        if (idx > 0) marginStart = Ui.dp(this@MainActivity, -6)
-                    })
-                }
-            }
-            addView(stack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@MainActivity, 10)
-            })
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
-                    text = when {
-                        blocked.isEmpty() -> "No apps blocked"
-                        blocked.size == 1 -> "1 app blocked"
-                        else -> "${blocked.size} apps blocked"
-                    }
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13.5f
-                    setTextColor(Ui.TEXT)
-                }))
-                addView(TextView(this@MainActivity).apply {
-                    text = "No Gatekeeper passes allowed"
-                    typeface = Ui.SANS
-                    textSize = 11.5f
-                    setTextColor(Ui.DIM)
-                })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.pillAction(this@MainActivity, "Edit") {
-                currentTab = 2
-                updateTabStyles()
-                renderCurrentTab()
-                restartTicker()
-            })
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(this@MainActivity, 22)
-            bottomMargin = Ui.dp(this@MainActivity, 16)
-        })
-
-        // التاسك الاختياري: تحت كارت التطبيقات المحجوبة وفوق زرار البدء، ومخفي وقت أي
-        // جلسة أو استراحة شغالة. مش بيظهر تحت العدّاد ولا في أي إشعار.
-        if (!sessionLive) {
-            val taskField = EditText(this).apply {
+        // 1) خانة المهمة أولاً (تكتب مهمتك وتختار البريست وتبدأ).
+        val taskField = if (!sessionLive) {
+            EditText(act).apply {
                 hint = "Working on (optional)..."
                 setHintTextColor(Ui.DIM)
                 setTextColor(Ui.TEXT)
                 typeface = Ui.SANS
-                textSize = 13.5f
+                textSize = 14f
                 isSingleLine = true
-                setText(Prefs.continueTask(this@MainActivity))
+                setText(Prefs.continueTask(act))
                 setSelection(text.length)
-                background = Ui.roundRect(
-                    if (Ui.isLight) Ui.SURFACE_2 else Color.parseColor("#33141713"),
-                    Ui.dpf(this@MainActivity, 18f),
-                    if (Ui.isLight) Ui.LINE_STRONG else Color.parseColor("#38F2F1E8"),
-                    Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
-                )
-                setPadding(
-                    Ui.dp(this@MainActivity, 14),
-                    Ui.dp(this@MainActivity, 10),
-                    Ui.dp(this@MainActivity, 14),
-                    Ui.dp(this@MainActivity, 10)
-                )
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 16f), Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(act, 14), Ui.dp(act, 11), Ui.dp(act, 14), Ui.dp(act, 11))
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        Prefs.setContinueTask(this@MainActivity, s?.toString() ?: "")
+                        Prefs.setContinueTask(act, s?.toString() ?: "")
                     }
                     override fun afterTextChanged(s: Editable?) {}
                 })
+            }.also {
+                body.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(act, 14)
+                })
             }
-            focusTaskInput = taskField
-            body.addView(taskField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@MainActivity, 14)
-            })
-        } else {
-            focusTaskInput = null
+        } else null
+
+        // 2) كارت المعاينة (Hero) يعرض تفاصيل البريست المختار (الزمن / الخلفية / الصوت).
+        val heroCard = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Ui.dp(act, 20), Ui.dp(act, 22), Ui.dp(act, 20), Ui.dp(act, 20))
+        }
+        val heroCaps = Ui.capsLabel(act, "Selected Preset", Ui.SAGE)
+        val heroTv = Ui.noBreak(TextView(act).apply {
+            typeface = Ui.SERIF
+            textSize = 58f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 4))
+        })
+        val endsTv = Ui.noBreak(TextView(act).apply {
+            typeface = Ui.SANS
+            textSize = 12.5f
+            setTextColor(Ui.MUTED)
+            gravity = Gravity.CENTER
+        })
+        val pillsRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(act, 12), 0, 0)
+        }
+        heroCard.addView(heroCaps)
+        heroCard.addView(heroTv)
+        heroCard.addView(endsTv)
+        heroCard.addView(pillsRow)
+        body.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(act, 14)
+            bottomMargin = Ui.dp(act, 16)
+        })
+
+        // 3) قسم الـ Presets (بدون أزرار 25/50/90/Custom وبدون افتراضيات وبدون كارت apps blocked).
+        val presetsHeading = Ui.capsLabel(act, "Countdown Presets", Ui.MUTED)
+        val newPresetBtn = Ui.pillAction(act, "+ New preset", Ui.SAGE_SOFT, Ui.SAGE, Ui.SAGE_BORDER) {
+            showPresetEditorDialog(existing = null, isFlow = focusModeFlow) {
+                renderFocusTab()
+            }
+        }
+        val presetsHeaderRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, Ui.dp(act, 10))
+            addView(presetsHeading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(newPresetBtn)
+        }
+        val presetsHolder = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        if (!sessionLive) {
+            body.addView(presetsHeaderRow)
+            body.addView(presetsHolder)
         }
 
-        val focusCta = when {
+        val startCtaLabel = when {
             pendingBreak -> "Session complete \u00B7 Break"
             breakLive -> "Open Break"
             sessionLive -> "Open Active Session"
+            focusModeFlow -> "Start Flow Session"
             else -> "Start Focus Session"
         }
-        val ctaCountdown = Ui.creamButton(this, focusCta, IconKind.PLAY) {
-            val openIntent = Intent(this, SessionActivity::class.java)
-            if (!sessionLive) {
-                val mins = if (customOpen) {
-                    val p = customInput.text.toString().trim().toIntOrNull()
-                    if (p == null || p !in 1..600) {
-                        Toast.makeText(this, "Enter a number from 1 to 600", Toast.LENGTH_SHORT).show()
-                        return@creamButton
-                    }
-                    p
-                } else focusDurationMin
-                openIntent.putExtra(SessionActivity.EXTRA_START_MINUTES, mins)
-                openIntent.putExtra(SessionActivity.EXTRA_START_TASK, Prefs.continueTask(this))
+
+        val startBtn = Ui.creamButton(act, startCtaLabel, IconKind.PLAY) {
+            if (sessionLive) {
+                startActivity(Intent(act, SessionActivity::class.java))
+                return@creamButton
+            }
+            val list = Prefs.getTemplates(act).filter { it.isFlow == focusModeFlow }
+            val selId = if (focusModeFlow) selectedFlowPresetId else selectedCountdownPresetId
+            val sel = list.firstOrNull { it.id == selId }
+            if (sel == null) {
+                Toast.makeText(act, "Create or select a preset first", Toast.LENGTH_SHORT).show()
+                showPresetEditorDialog(existing = null, isFlow = focusModeFlow) {
+                    renderFocusTab()
+                }
+                return@creamButton
+            }
+            if (focusModeFlow) {
+                val flowStyle = FlowSceneStyle.values().firstOrNull { it.key == sel.sceneStyle } ?: FlowSceneStyle.RIPPLES
+                FlowScenePrefs.set(act, flowStyle)
+            } else {
+                SessionScenePrefs.set(act, SessionScenePrefs.fromKey(sel.sceneStyle))
+            }
+            val safeSound = if (sel.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(act).isBlank()) {
+                SessionSound.OFF
+            } else sel.soundKey
+            Prefs.setSessionSound(act, safeSound)
+            val task = taskField?.text?.toString() ?: Prefs.continueTask(act)
+            val openIntent = Intent(act, SessionActivity::class.java).apply {
+                if (focusModeFlow) {
+                    putExtra(SessionActivity.EXTRA_START_FLOW, true)
+                } else {
+                    putExtra(SessionActivity.EXTRA_START_MINUTES, sel.minutes)
+                }
+                putExtra(SessionActivity.EXTRA_START_TASK, task)
             }
             startActivity(openIntent)
         }
-        val ctaFlow = Ui.creamButton(this, "Start Flow Session", IconKind.PLAY) {
-            val openIntent = Intent(this, SessionActivity::class.java)
-            openIntent.putExtra(SessionActivity.EXTRA_START_FLOW, true)
-            openIntent.putExtra(SessionActivity.EXTRA_START_TASK, Prefs.continueTask(this))
-            startActivity(openIntent)
-        }
-        body.addView(ctaCountdown)
-        body.addView(ctaFlow)
+        val startBtnText = startBtn.getChildAt(1) as? TextView
+        body.addView(startBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 54)).apply {
+            topMargin = Ui.dp(act, 20)
+        })
 
-        applyFocusMode = {
+        fun metaPill(label: String): TextView = Ui.noBreak(TextView(act).apply {
+            text = label
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setTextColor(Ui.TEXT)
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 99f), Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 12), Ui.dp(act, 5), Ui.dp(act, 12), Ui.dp(act, 5))
+        })
+
+        lateinit var refreshFocusUi: () -> Unit
+        refreshFocusUi = {
             val flow = focusModeFlow
-            val activeBg = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(this, 99f))
+            val activeBg = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 99f))
             countSeg.background = if (!flow) activeBg else null
             countSeg.setTextColor(if (!flow) Ui.TEXT else Ui.MUTED)
             flowSeg.background = if (flow) activeBg else null
             flowSeg.setTextColor(if (flow) Ui.TEXT else Ui.MUTED)
-            sessionCaps.text = if (flow) "FLOW \u00B7 FREE SESSION" else "Session Length"
-            if (flow) {
-                heroTv.text = "\u221E"
-                endsTv.text = "Counts up from 00:00 \u2014 finish whenever you're ready"
-                focusEndsRef = null
-            } else {
-                heroTv.text = Ui.formatDuration(focusDurationMin)
-                endsTv.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
-                focusEndsRef = endsTv
+
+            val list = Prefs.getTemplates(act).filter { it.isFlow == flow }
+            val currentSelId = if (flow) selectedFlowPresetId else selectedCountdownPresetId
+            val sel = list.firstOrNull { it.id == currentSelId }
+            if (sel == null) {
+                if (flow) selectedFlowPresetId = null else selectedCountdownPresetId = null
             }
-            chipsRow.visibility = if (flow) View.GONE else View.VISIBLE
-            customInput.visibility = if (flow || !customOpen) View.GONE else View.VISIBLE
-            ctaCountdown.visibility = if (flow) View.GONE else View.VISIBLE
-            ctaFlow.visibility = if (flow) View.VISIBLE else View.GONE
+
+            presetsHeading.text = if (flow) "Flow Presets" else "Countdown Presets"
+            if (!sessionLive) {
+                startBtnText?.text = if (flow) "Start Flow Session" else "Start Focus Session"
+            }
+
+            pillsRow.removeAllViews()
+            if (sel != null) {
+                heroCard.background = Ui.cardBg(act, sceneTintFor(flow, sel.sceneStyle), 24, Ui.SAGE_BORDER)
+                heroCaps.text = sel.name
+                if (flow) {
+                    heroTv.text = "\u221E"
+                    endsTv.text = "Counts up from 00:00 \u2014 finish whenever ready"
+                    focusEndsRef = null
+                } else {
+                    focusDurationMin = sel.minutes
+                    heroTv.text = Ui.formatDuration(sel.minutes)
+                    endsTv.text = "Ends around ${Ui.formatEndTime(sel.minutes * 60_000L)}"
+                    focusEndsRef = endsTv
+                }
+                pillsRow.addView(metaPill("Scene \u00B7 ${sceneLabelFor(flow, sel.sceneStyle)}"),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = Ui.dp(act, 7)
+                    })
+                pillsRow.addView(metaPill("Sound \u00B7 ${SessionSound.label(act, sel.soundKey)}"))
+                pillsRow.visibility = View.VISIBLE
+            } else {
+                heroCard.background = Ui.cardBg(act, Ui.SURFACE, 24, Ui.LINE_STRONG)
+                heroCaps.text = if (flow) "FLOW \u00B7 FREE SESSION" else "SELECTED PRESET"
+                heroTv.text = if (flow) "\u221E" else "\u2014"
+                endsTv.text = if (list.isEmpty()) {
+                    "No presets yet \u2014 tap + New preset"
+                } else {
+                    "Tap a preset below to load it"
+                }
+                focusEndsRef = null
+                pillsRow.visibility = View.GONE
+            }
+
+            presetsHolder.removeAllViews()
+            if (list.isEmpty()) {
+                val emptyBg = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = Ui.dpf(act, 20f)
+                    setColor(Color.TRANSPARENT)
+                    setStroke(Ui.dp(act, 1).coerceAtLeast(1), Ui.LINE_STRONG, Ui.dpf(act, 5f), Ui.dpf(act, 4f))
+                }
+                presetsHolder.addView(TextView(act).apply {
+                    text = if (flow) {
+                        "No flow presets saved yet.\nCreate one with your preferred background and sound."
+                    } else {
+                        "No countdown presets saved yet.\nCreate one with your preferred time, background, and sound."
+                    }
+                    typeface = Ui.SANS
+                    textSize = 12.5f
+                    setTextColor(Ui.MUTED)
+                    gravity = Gravity.CENTER
+                    setLineSpacing(Ui.dpf(act, 2f), 1.15f)
+                    background = emptyBg
+                    setPadding(Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            } else {
+                val wrap = WrapLayout(act, Ui.dp(act, 8), Ui.dp(act, 8))
+                for (tpl in list) {
+                    val isSel = sel != null && sel.id == tpl.id
+                    val chipText = if (flow) {
+                        "${tpl.name} \u00B7 ${sceneLabelFor(true, tpl.sceneStyle)}"
+                    } else {
+                        "${tpl.name} \u00B7 ${Ui.formatDuration(tpl.minutes)}"
+                    }
+                    val chipRow = LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = Ui.roundRect(
+                            if (isSel) Ui.CTA_BG else Ui.SURFACE,
+                            Ui.dpf(act, 99f),
+                            if (isSel) Ui.CTA_BG else Ui.LINE_STRONG,
+                            Ui.dp(act, 1).coerceAtLeast(1)
+                        )
+                        setPadding(Ui.dp(act, 14), Ui.dp(act, 8), Ui.dp(act, 8), Ui.dp(act, 8))
+                        isClickable = true
+                        isLongClickable = true
+                        setOnClickListener {
+                            IconAnim.tapBounce(this)
+                            if (flow) selectedFlowPresetId = tpl.id else selectedCountdownPresetId = tpl.id
+                            refreshFocusUi()
+                        }
+                        setOnLongClickListener {
+                            showPresetEditorDialog(tpl, isFlow = flow) { refreshFocusUi() }
+                            true
+                        }
+                        addView(Ui.noBreak(TextView(act).apply {
+                            text = chipText
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 12.5f
+                            setTextColor(if (isSel) Ui.CTA_FG else Ui.TEXT)
+                        }))
+                        addView(Ui.noBreak(TextView(act).apply {
+                            text = "Edit"
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 10.5f
+                            setTextColor(if (isSel) Ui.CTA_FG else Ui.MUTED)
+                            alpha = if (isSel) 0.72f else 0.9f
+                            background = Ui.roundRect(
+                                if (isSel) Color.argb(36, 128, 128, 128) else Ui.SURFACE_2,
+                                Ui.dpf(act, 99f)
+                            )
+                            setPadding(Ui.dp(act, 8), Ui.dp(act, 3), Ui.dp(act, 8), Ui.dp(act, 3))
+                            isClickable = true
+                            setOnClickListener {
+                                showPresetEditorDialog(tpl, isFlow = flow) { refreshFocusUi() }
+                            }
+                        }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = Ui.dp(act, 8)
+                        })
+                    }
+                    wrap.addView(chipRow)
+                }
+                presetsHolder.addView(wrap)
+            }
         }
+
         countSeg.setOnClickListener {
             IconAnim.tapBounce(it)
             focusModeFlow = false
-            applyFocusMode()
+            refreshFocusUi()
         }
         flowSeg.setOnClickListener {
             IconAnim.tapBounce(it)
             focusModeFlow = true
-            applyFocusMode()
+            refreshFocusUi()
         }
-        applyFocusMode()
+        refreshFocusUi()
 
         contentHost.removeAllViews()
         contentHost.addView(scroll)
     }
 
+    private fun accordionCard(
+        title: String,
+        subtitle: String,
+        trailingBadge: View,
+        initiallyOpen: Boolean,
+        onToggle: (Boolean) -> Unit,
+        buildBody: (LinearLayout) -> Unit
+    ): LinearLayout {
+        val act = this
+        var expanded = initiallyOpen
+        val card = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            clipToOutline = true
+        }
+        val chevron = VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 2.0f).apply {
+            rotation = if (expanded) 90f else 0f
+        }
+        val body = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (expanded) View.VISIBLE else View.GONE
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 4), Ui.dp(act, 16), Ui.dp(act, 16))
+        }
+        val bodyDivider = View(act).apply {
+            setBackgroundColor(Ui.LINE)
+            visibility = if (expanded) View.VISIBLE else View.GONE
+        }
+        buildBody(body)
+
+        val head = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 15), Ui.dp(act, 16), Ui.dp(act, 15))
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.capsLabel(act, title, Ui.MUTED))
+                addView(Ui.singleLineEllipsize(TextView(act).apply {
+                    text = subtitle
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.DIM)
+                    setPadding(0, Ui.dp(act, 2), 0, 0)
+                }))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(act, 8)
+            })
+            addView(trailingBadge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(act, 8)
+            })
+            addView(chevron, LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)))
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                expanded = !expanded
+                body.visibility = if (expanded) View.VISIBLE else View.GONE
+                bodyDivider.visibility = if (expanded) View.VISIBLE else View.GONE
+                chevron.animate().rotation(if (expanded) 90f else 0f).setDuration(180L).start()
+                onToggle(expanded)
+            }
+        }
+
+        card.addView(head)
+        card.addView(bodyDivider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 1).coerceAtLeast(1)))
+        card.addView(body)
+        return card
+    }
+
+    private fun formatTime12h(hour: Int, minute: Int): String {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+            set(Calendar.MINUTE, minute.coerceIn(0, 59))
+        }
+        return SimpleDateFormat("h:mm a", Locale.US).format(cal.time)
+    }
+
+    private fun neutralPillBadge(label: String): TextView {
+        val act = this
+        return Ui.noBreak(TextView(act).apply {
+            text = label
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11f
+            setTextColor(Ui.MUTED)
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 99f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 10), Ui.dp(act, 4))
+        })
+    }
+
     @Suppress("DEPRECATION")
     private fun renderSettingsTab() {
+        val act = this
         val (scroll, body) = newTabScroll()
         settingsScrollRef = scroll
         val (permsReady, permsTotal) = permissionsProgress()
 
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@MainActivity, 14))
-            addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+            setPadding(0, 0, 0, Ui.dp(act, 14))
+            addView(Ui.singleLineEllipsize(TextView(act).apply {
                 text = "Settings"
                 typeface = Ui.SERIF
                 textSize = 29f
                 setTextColor(Ui.TEXT)
             }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.statusBadge(this@MainActivity, "$permsReady/$permsTotal Ready", permsReady == permsTotal))
+            addView(Ui.statusBadge(act, "$permsReady/$permsTotal Ready", permsReady == permsTotal))
         })
 
-        val permsCard = LinearLayout(this).apply {
+        // Appearance
+        val appearanceCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
-            addView(Ui.capsLabel(this@MainActivity, "Permissions", Ui.MUTED).apply {
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 8))
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 14))
+            addView(Ui.capsLabel(act, "Appearance", Ui.MUTED).apply {
+                setPadding(0, 0, 0, Ui.dp(act, 10))
             })
         }
-        permissionsCardRef = permsCard
-
-        fun permRow(icon: IconKind, title: String, desc: String, ok: Boolean, onTap: () -> Unit) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                isClickable = true
-                isFocusable = true
-                setPadding(0, Ui.dp(this@MainActivity, 9), 0, Ui.dp(this@MainActivity, 9))
-                setOnClickListener {
-                    IconAnim.tapBounce(this)
-                    try { onTap() } catch (_: Exception) {}
-                }
-            }
-            row.addView(
-                Ui.iconChip(
-                    this, icon,
-                    tint = if (ok) Ui.GREEN else Ui.AMBER,
-                    bg = if (ok) {
-                        if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182317")
-                    } else {
-                        if (Ui.isLight) Color.parseColor("#F5EBD6") else Color.parseColor("#231E14")
-                    },
-                    border = if (ok) {
-                        if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2B3E28")
-                    } else {
-                        if (Ui.isLight) Color.parseColor("#E2C58E") else Color.parseColor("#3E331F")
-                    }
-                ),
-                LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) }
-            )
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
-                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
-                    text = title
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13.5f
-                    setTextColor(Ui.TEXT)
-                }))
-                addView(TextView(this@MainActivity).apply {
-                    text = desc
-                    typeface = Ui.SANS
-                    textSize = 11.5f
-                    setTextColor(Ui.MUTED)
-                })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(Ui.statusBadge(this, if (ok) "On" else "Enable", ok))
-            permsCard.addView(row)
-        }
-
-        fun stateBadge(state: AppPermissions.State): View = when (state) {
-            AppPermissions.State.ON -> Ui.statusBadge(this, state.label, true)
-            AppPermissions.State.OFF -> Ui.statusBadge(this, state.label, false)
-            else -> Ui.noBreak(TextView(this).apply {
-                text = state.label
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11f
-                setTextColor(Ui.DIM)
-                background = Ui.roundRect(
-                    Ui.SURFACE_3,
-                    Ui.dpf(this@MainActivity, 99f),
-                    Ui.LINE,
-                    Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
-                )
-                setPadding(Ui.dp(this@MainActivity, 11), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 11), Ui.dp(this@MainActivity, 5))
-            })
-        }
-
-        fun permStateRow(icon: IconKind, title: String, desc: String, state: AppPermissions.State, onTap: () -> Unit) {
-            val off = state == AppPermissions.State.OFF
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                isClickable = off
-                isFocusable = off
-                setPadding(0, Ui.dp(this@MainActivity, 9), 0, Ui.dp(this@MainActivity, 9))
-                if (off) {
-                    setOnClickListener {
-                        IconAnim.tapBounce(this)
-                        try { onTap() } catch (_: Exception) {}
-                    }
-                }
-            }
-            row.addView(
-                Ui.iconChip(
-                    this, icon,
-                    tint = if (off) Ui.AMBER else Ui.GREEN,
-                    bg = if (off) {
-                        if (Ui.isLight) Color.parseColor("#F5EBD6") else Color.parseColor("#231E14")
-                    } else {
-                        if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182317")
-                    },
-                    border = if (off) {
-                        if (Ui.isLight) Color.parseColor("#E2C58E") else Color.parseColor("#3E331F")
-                    } else {
-                        if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2B3E28")
-                    }
-                ),
-                LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) }
-            )
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
-                addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
-                    text = title
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13.5f
-                    setTextColor(Ui.TEXT)
-                }))
-                addView(TextView(this@MainActivity).apply {
-                    text = desc
-                    typeface = Ui.SANS
-                    textSize = 11.5f
-                    setTextColor(Ui.MUTED)
-                })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(stateBadge(state))
-            permsCard.addView(row)
-        }
-
-        permRow(IconKind.SHIELD, "Accessibility Service", "Detects & closes blocked apps", Ui.isAccessibilityEnabled(this)) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        permsCard.addView(Ui.divider(this, 2))
-        permRow(IconKind.LAYERS, "Display over other apps", "Opens Check In reliably", Ui.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        permsCard.addView(Ui.divider(this, 2))
-        permRow(IconKind.BATTERY, "Unrestricted Battery", "Stops timer delays \u00B7 <1%/day", Ui.isBatteryUnrestricted(this)) {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        }
-        permsCard.addView(Ui.divider(this, 2))
-        permStateRow(
-            IconKind.BELL,
-            "Notifications",
-            "Needed on Android 13+ \u00B7 session alerts and reminders",
-            AppPermissions.notificationsState(this)
-        ) { AppPermissions.openNotificationSettings(this) }
-        permsCard.addView(Ui.divider(this, 2))
-        permStateRow(
-            IconKind.STOPWATCH,
-            "Exact alarms",
-            "Needed on Android 12+ \u00B7 wakes a sleeping phone at session end",
-            AppPermissions.exactAlarmsState(this)
-        ) { AppPermissions.openExactAlarmSettings(this) }
-        permsCard.addView(Ui.divider(this, 2))
-        permStateRow(
-            IconKind.BELL,
-            "Do Not Disturb (optional)",
-            "Only needed if you turn on Auto DND during sessions",
-            AppPermissions.dndPolicyState(this)
-        ) { AppPermissions.openDndSettings(this) }
-
-        // كارت المظهر: Light / Dark / System + تثبيت جلسات التركيز غامقة.
-        val appearanceCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
-            addView(Ui.capsLabel(this@MainActivity, "Appearance", Ui.MUTED).apply {
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10))
-            })
-        }
-        val appearanceWrap = LinearLayout(this).apply {
+        val appearanceWrap = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 99f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3), Ui.dp(this@MainActivity, 3))
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 99f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3))
         }
         val modeChoices = listOf("light" to "Light", "dark" to "Dark", "system" to "System")
-        val modeViews = modeChoices.map { (key, label) ->
-            Ui.noBreak(TextView(this).apply {
+        modeChoices.forEach { (key, label) ->
+            val tv = Ui.noBreak(TextView(act).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12.5f
                 gravity = Gravity.CENTER
-                setPadding(Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 8), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 8))
+                setPadding(Ui.dp(act, 6), Ui.dp(act, 8), Ui.dp(act, 6), Ui.dp(act, 8))
                 isClickable = true
-                val active = Prefs.themeMode(this@MainActivity) == key
-                background = if (active) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(this@MainActivity, 99f)) else null
+                val active = Prefs.themeMode(act) == key
+                background = if (active) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 99f)) else null
                 setTextColor(if (active) Ui.TEXT else Ui.MUTED)
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    Prefs.setThemeMode(this@MainActivity, key)
-                    Ui.applyTheme(this@MainActivity)
+                    Prefs.setThemeMode(act, key)
+                    Ui.applyTheme(act)
                     recreate()
                 }
             })
+            appearanceWrap.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        modeViews.forEach { tv -> appearanceWrap.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
         appearanceCard.addView(appearanceWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        appearanceCard.addView(LinearLayout(this).apply {
+        appearanceCard.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
-            addView(LinearLayout(this@MainActivity).apply {
+            setPadding(0, Ui.dp(act, 12), 0, 0)
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "Keep Focus sessions dark"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
                 }))
-                addView(TextView(this@MainActivity).apply {
+                addView(TextView(act).apply {
                     text = "In light mode, sessions stay paper-light by default."
                     typeface = Ui.SANS
                     textSize = 11.5f
                     setTextColor(Ui.MUTED)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.toggleSwitch(this@MainActivity, Prefs.isKeepFocusDarkEnabled(this@MainActivity)) { on ->
-                Prefs.setKeepFocusDarkEnabled(this@MainActivity, on)
+            addView(Ui.toggleSwitch(act, Prefs.isKeepFocusDarkEnabled(act)) { on ->
+                Prefs.setKeepFocusDarkEnabled(act, on)
             })
         })
         body.addView(appearanceCard, cardLp(14))
 
-        // كارت مذكرة الموسم: جملة قصيرة يقرأها Gemini مع كل قرار.
-        val seasonCard = LinearLayout(this).apply {
+        // Focus & Guard
+        val guardCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
-            addView(Ui.capsLabel(this@MainActivity, "Season Note (for Gemini)", Ui.MUTED).apply {
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 8))
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = "One line about this season of your life. The gatekeeper weighs it with every verdict."
-                typeface = Ui.SANS
-                textSize = 11.5f
-                setTextColor(Ui.MUTED)
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10))
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16))
+            addView(Ui.capsLabel(act, "Focus & Guard", Ui.MUTED).apply {
+                setPadding(0, 0, 0, Ui.dp(act, 10))
             })
         }
-        val seasonSaveRunnable = Runnable { }
-        val seasonInput = EditText(this).apply {
-            hint = "e.g. Finals in 3 weeks \u2014 protect my mornings"
-            setHintTextColor(Ui.DIM)
-            setTextColor(Ui.TEXT)
-            typeface = Ui.SANS
-            textSize = 13.5f
-            isSingleLine = false
-            maxLines = 2
-            setText(Prefs.seasonNote(this@MainActivity))
-            setSelection(text.length)
-            background = Ui.roundRect(
-                if (Ui.isLight) Ui.SURFACE_2 else Color.parseColor("#33141713"),
-                Ui.dpf(this@MainActivity, 16f),
-                if (Ui.isLight) Ui.LINE_STRONG else Color.parseColor("#33F2F1E8"),
-                Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
-            )
-            setPadding(
-                Ui.dp(this@MainActivity, 13),
-                Ui.dp(this@MainActivity, 10),
-                Ui.dp(this@MainActivity, 13),
-                Ui.dp(this@MainActivity, 10)
-            )
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    handler.removeCallbacks(seasonSaveRunnable)
-                    val value = s?.toString() ?: ""
-                    handler.postDelayed({ Prefs.setSeasonNote(this@MainActivity, value) }, 400L)
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-        }
-        seasonCard.addView(seasonInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        body.addView(seasonCard, cardLp(14))
-
-        body.addView(permsCard, cardLp(14))
-
-        // كارت Focus & Guard: عدم الإزعاج التلقائي، وقفة التنفس، ومدة الحجز الأساسية.
-        val guardCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
-            addView(Ui.capsLabel(this@MainActivity, "Focus & Guard", Ui.MUTED).apply {
-                setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10))
-            })
-        }
-
-        // سويتش عدم الإزعاج التلقائي.
-        guardCard.addView(LinearLayout(this).apply {
+        guardCard.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, Ui.dp(this@MainActivity, 10), 0)
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                setPadding(0, 0, Ui.dp(act, 10), 0)
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "Auto Do Not Disturb"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
                 }))
-                addView(TextView(this@MainActivity).apply {
+                addView(TextView(act).apply {
                     text = "Silences notifications while a session runs and restores after"
                     typeface = Ui.SANS
                     textSize = 11.5f
                     setTextColor(Ui.MUTED)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.toggleSwitch(this@MainActivity, Prefs.isDndSyncEnabled(this@MainActivity)) { checked ->
-                Prefs.setDndSyncEnabled(this@MainActivity, checked)
-                if (checked && AppPermissions.dndPolicyState(this@MainActivity) == AppPermissions.State.OFF) {
-                    Toast.makeText(this@MainActivity, "Allow Do Not Disturb access to enable auto-sync", Toast.LENGTH_SHORT).show()
-                    AppPermissions.openDndSettings(this@MainActivity)
+            addView(Ui.toggleSwitch(act, Prefs.isDndSyncEnabled(act)) { checked ->
+                Prefs.setDndSyncEnabled(act, checked)
+                if (checked && AppPermissions.dndPolicyState(act) == AppPermissions.State.OFF) {
+                    Toast.makeText(act, "Allow Do Not Disturb access to enable auto-sync", Toast.LENGTH_SHORT).show()
+                    AppPermissions.openDndSettings(act)
                 }
             })
         })
-        guardCard.addView(Ui.divider(this, 12))
-
-        // سويتش وقفة التنفس 5 ثوانٍ.
-        guardCard.addView(LinearLayout(this).apply {
+        guardCard.addView(Ui.divider(act, 12))
+        guardCard.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, Ui.dp(this@MainActivity, 10), 0)
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                setPadding(0, 0, Ui.dp(act, 10), 0)
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "5s breathing pause"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
                 }))
-                addView(TextView(this@MainActivity).apply {
+                addView(TextView(act).apply {
                     text = "Brief pause before asking Gatekeeper on a blocked app"
                     typeface = Ui.SANS
                     textSize = 11.5f
                     setTextColor(Ui.MUTED)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.toggleSwitch(this@MainActivity, Prefs.isBreathPauseEnabled(this@MainActivity)) { checked ->
-                Prefs.setBreathPauseEnabled(this@MainActivity, checked)
+            addView(Ui.toggleSwitch(act, Prefs.isBreathPauseEnabled(act)) { checked ->
+                Prefs.setBreathPauseEnabled(act, checked)
             })
         })
-        guardCard.addView(Ui.divider(this, 12))
-
-        // اختيار مدة الحجز الأساسية (تتضاعف فقط بعد 3 رفضات في ساعة بسقف 15 دقيقة).
-        var curBaseHold = Prefs.baseHoldMinutes(this)
+        guardCard.addView(Ui.divider(act, 12))
+        var curBaseHold = Prefs.baseHoldMinutes(act)
         val holdChips = ArrayList<Pair<Int, TextView>>()
         fun refreshHoldChips() {
             holdChips.forEach { (m, tv) ->
                 val active = m == curBaseHold
                 tv.background = Ui.roundRect(
                     if (active) Ui.CREAM else Ui.SURFACE_2,
-                    Ui.dpf(this, 99f),
+                    Ui.dpf(act, 99f),
                     if (active) Ui.CREAM else Ui.LINE,
-                    Ui.dp(this, 1).coerceAtLeast(1)
+                    Ui.dp(act, 1).coerceAtLeast(1)
                 )
                 tv.setTextColor(if (active) Ui.INK else Ui.TEXT)
             }
         }
-        val holdRow = LinearLayout(this).apply {
+        guardCard.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                setPadding(0, 0, Ui.dp(act, 8), 0)
+                addView(Ui.noBreak(TextView(act).apply {
                     text = "Base hold duration"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
                 }))
-                addView(TextView(this@MainActivity).apply {
+                addView(TextView(act).apply {
                     text = "Doubles on 3rd refusal/hr (max 15m)"
                     typeface = Ui.SANS
                     textSize = 11f
                     setTextColor(Ui.MUTED)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            val chipHolder = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
+            val chipHolder = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             listOf(3, 5, 10).forEach { m ->
-                val tv = Ui.noBreak(TextView(this@MainActivity).apply {
+                val tv = Ui.noBreak(TextView(act).apply {
                     text = "${m}m"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12f
-                    setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 6))
+                    setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6))
                     isClickable = true
                     setOnClickListener {
                         IconAnim.tapBounce(this)
                         curBaseHold = m
-                        Prefs.setBaseHoldMinutes(this@MainActivity, m)
+                        Prefs.setBaseHoldMinutes(act, m)
                         refreshHoldChips()
                     }
                 })
                 holdChips.add(m to tv)
                 chipHolder.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = Ui.dp(this@MainActivity, 6)
+                    marginStart = Ui.dp(act, 6)
                 })
             }
             refreshHoldChips()
             addView(chipHolder)
-        }
-        guardCard.addView(holdRow)
+        })
         body.addView(guardCard, cardLp(14))
 
-        // كارت الصوت المحيطي: مستوى الصوت + ملف صوتي محلي مخصص.
-        val volPctTv = Ui.noBreak(TextView(this).apply {
-            text = "${(Prefs.soundVolume(this@MainActivity) * 100f).roundToInt()}%"
+        // Daily Receipt notification (compact row)
+        val curHour = Prefs.receiptNotifHour(act)
+        val curMin = Prefs.receiptNotifMinute(act)
+        val timePillTv = Ui.noBreak(TextView(act).apply {
+            text = formatTime12h(curHour, curMin)
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12f
+            setTextColor(Ui.SAGE)
+            background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(act, 99f), Ui.SAGE_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6))
+            isClickable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                TimePickerDialog(
+                    act,
+                    { _, h, m ->
+                        Prefs.setReceiptNotifTime(act, h, m)
+                        text = formatTime12h(h, m)
+                        ReceiptAlarm.scheduleNext(act)
+                    },
+                    Prefs.receiptNotifHour(act),
+                    Prefs.receiptNotifMinute(act),
+                    false
+                ).show()
+            }
+        })
+        body.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 15), Ui.dp(act, 16), Ui.dp(act, 15))
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 0, Ui.dp(act, 10), 0)
+                    addView(Ui.noBreak(TextView(act).apply {
+                        text = "Daily Receipt notification"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 13.5f
+                        setTextColor(Ui.TEXT)
+                    }))
+                    addView(TextView(act).apply {
+                        text = "Sends nightly receipt even on quiet days"
+                        typeface = Ui.SANS
+                        textSize = 11.5f
+                        setTextColor(Ui.MUTED)
+                    })
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.toggleSwitch(act, Prefs.isReceiptNotifEnabled(act)) { enabled ->
+                    Prefs.setReceiptNotifEnabled(act, enabled)
+                    ReceiptAlarm.scheduleNext(act)
+                    timePillTv.alpha = if (enabled) 1f else 0.45f
+                })
+            })
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(act, 11), 0, 0)
+                addView(TextView(act).apply {
+                    text = "Reminder time"
+                    typeface = Ui.SANS
+                    textSize = 12.5f
+                    setTextColor(Ui.MUTED)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                timePillTv.alpha = if (Prefs.isReceiptNotifEnabled(act)) 1f else 0.45f
+                addView(timePillTv)
+            })
+        }, cardLp(14))
+
+        // Ambient Audio
+        val volPctTv = Ui.noBreak(TextView(act).apply {
+            text = "${(Prefs.soundVolume(act) * 100f).roundToInt()}%"
             typeface = Ui.SANS_MEDIUM
             textSize = 12.5f
             setTextColor(Ui.SAGE)
         })
-        val volBar = SeekBar(this).apply {
-            max = 95 // 5% to 100%
-            progress = ((Prefs.soundVolume(this@MainActivity) * 100f).roundToInt() - 5).coerceIn(0, 95)
-            progressDrawable = Ui.roundRect(if (Ui.isLight) Ui.RING_TRACK else Color.parseColor("#232A20"), Ui.dpf(this@MainActivity, 4f))
+        val volBar = SeekBar(act).apply {
+            max = 95
+            progress = ((Prefs.soundVolume(act) * 100f).roundToInt() - 5).coerceIn(0, 95)
+            progressDrawable = Ui.roundRect(if (Ui.isLight) Ui.RING_TRACK else Color.parseColor("#232A20"), Ui.dpf(act, 4f))
             thumb = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setSize(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20))
+                setSize(Ui.dp(act, 20), Ui.dp(act, 20))
                 setColor(Ui.CREAM)
-                setStroke(Ui.dp(this@MainActivity, 2), Ui.SAGE)
+                setStroke(Ui.dp(act, 2), Ui.SAGE)
             }
             splitTrack = false
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -2766,41 +3032,41 @@ class MainActivity : Activity() {
                     if (!fromUser) return
                     val pct = (p + 5).coerceIn(5, 100)
                     volPctTv.text = "$pct%"
-                    Prefs.setSoundVolume(this@MainActivity, pct / 100f)
+                    Prefs.setSoundVolume(act, pct / 100f)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        val customName = Prefs.soundCustomName(this)
-        val hasCustomAudio = Prefs.soundCustomUri(this).isNotBlank()
-        body.addView(LinearLayout(this).apply {
+        val customName = Prefs.soundCustomName(act)
+        val hasCustomAudio = Prefs.soundCustomUri(act).isNotBlank()
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
-            addView(LinearLayout(this@MainActivity).apply {
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(Ui.capsLabel(this@MainActivity, "Ambient Audio", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.capsLabel(act, "Ambient Audio", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(volPctTv)
             })
-            addView(volBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 32)).apply {
-                topMargin = Ui.dp(this@MainActivity, 8)
+            addView(volBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 32)).apply {
+                topMargin = Ui.dp(act, 8)
             })
-            addView(Ui.divider(this@MainActivity, 10))
-            addView(LinearLayout(this@MainActivity).apply {
+            addView(Ui.divider(act, 10))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(LinearLayout(this@MainActivity).apply {
+                addView(LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(0, 0, Ui.dp(this@MainActivity, 8), 0)
-                    addView(Ui.noBreak(TextView(this@MainActivity).apply {
+                    setPadding(0, 0, Ui.dp(act, 8), 0)
+                    addView(Ui.noBreak(TextView(act).apply {
                         text = "Custom loop"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 13.5f
                         setTextColor(Ui.TEXT)
                     }))
-                    addView(Ui.singleLineEllipsize(TextView(this@MainActivity).apply {
+                    addView(Ui.singleLineEllipsize(TextView(act).apply {
                         text = if (hasCustomAudio) customName.ifBlank { "Selected audio" } else "None selected (.ogg / .mp3)"
                         typeface = Ui.SANS
                         textSize = 11.5f
@@ -2808,14 +3074,14 @@ class MainActivity : Activity() {
                     }))
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 if (hasCustomAudio) {
-                    addView(Ui.pillAction(this@MainActivity, "Clear", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE) {
-                        Prefs.clearSoundCustom(this@MainActivity)
+                    addView(Ui.pillAction(act, "Clear", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE) {
+                        Prefs.clearSoundCustom(act)
                         renderSettingsTab()
                     }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        marginEnd = Ui.dp(this@MainActivity, 6)
+                        marginEnd = Ui.dp(act, 6)
                     })
                 }
-                addView(Ui.pillAction(this@MainActivity, "Pick file") {
+                addView(Ui.pillAction(act, "Pick file") {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "audio/*"
@@ -2824,215 +3090,398 @@ class MainActivity : Activity() {
                     try {
                         startActivityForResult(intent, REQ_PICK_AUDIO)
                     } catch (_: Throwable) {
-                        Toast.makeText(this@MainActivity, "No file picker available", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(act, "No file picker available", Toast.LENGTH_SHORT).show()
                     }
                 })
             })
         }, cardLp(14))
 
-        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(Ui.capsLabel(this@MainActivity, "Daily Goal", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(this@MainActivity).apply {
-                    text = Ui.formatDuration(goalMin)
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13f
-                    setTextColor(Ui.SAGE)
-                }))
-            })
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
-                addView(TextView(this@MainActivity).apply {
-                    text = "Synced with Today ring & Stats chart"
-                    typeface = Ui.SANS
-                    textSize = 12.5f
-                    setTextColor(Ui.MUTED)
+        // Accordion 1: Permissions (مقفولة افتراضياً، وتُفتح تلقائي عند قدوم المستخدم من تنبيه Today).
+        val permsCard = accordionCard(
+            title = "Permissions",
+            subtitle = "Tap to review system access",
+            trailingBadge = Ui.statusBadge(act, "$permsReady/$permsTotal On", permsReady == permsTotal),
+            initiallyOpen = accPermissionsOpen,
+            onToggle = { accPermissionsOpen = it }
+        ) { permsBody ->
+            fun permRow(icon: IconKind, title: String, desc: String, ok: Boolean, onTap: () -> Unit) {
+                val row = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    isClickable = true
+                    isFocusable = true
+                    setPadding(0, Ui.dp(act, 9), 0, Ui.dp(act, 9))
+                    setOnClickListener {
+                        IconAnim.tapBounce(this)
+                        try { onTap() } catch (_: Exception) {}
+                    }
+                }
+                row.addView(
+                    Ui.iconChip(
+                        act, icon,
+                        tint = if (ok) Ui.GREEN else Ui.AMBER,
+                        bg = if (ok) {
+                            if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182317")
+                        } else {
+                            if (Ui.isLight) Color.parseColor("#F5EBD6") else Color.parseColor("#231E14")
+                        },
+                        border = if (ok) {
+                            if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2B3E28")
+                        } else {
+                            if (Ui.isLight) Color.parseColor("#E2C58E") else Color.parseColor("#3E331F")
+                        }
+                    ),
+                    LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)).apply { marginEnd = Ui.dp(act, 12) }
+                )
+                row.addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 0, Ui.dp(act, 8), 0)
+                    addView(Ui.singleLineEllipsize(TextView(act).apply {
+                        text = title
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 13.5f
+                        setTextColor(Ui.TEXT)
+                    }))
+                    addView(TextView(act).apply {
+                        text = desc
+                        typeface = Ui.SANS
+                        textSize = 11.5f
+                        setTextColor(Ui.MUTED)
+                    })
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.pillAction(this@MainActivity, "Customize") {
-                    Ui.showGoalEditorDialog(this@MainActivity) { renderSettingsTab() }
-                })
-            })
-        }, cardLp(14))
-
-        val apiCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
-        }
-        val currentKey = Prefs.getApiKey(this)
-        val hasKey = currentKey.length >= 10
-        apiCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(Ui.capsLabel(this@MainActivity, "Gemini API", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.noBreak(TextView(this@MainActivity).apply {
-                text = if (hasKey) "Connected" else "Missing"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11.5f
-                setTextColor(if (hasKey) Ui.GREEN else Ui.RED)
-            }))
-        })
-
-        if (!editingApiKey && hasKey) {
-            apiCard.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
-                addView(Ui.iconChip(this@MainActivity, IconKind.KEY), LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 36), Ui.dp(this@MainActivity, 36)).apply { marginEnd = Ui.dp(this@MainActivity, 12) })
-                addView(TextView(this@MainActivity).apply {
-                    text = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${currentKey.takeLast(4)}"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13.5f
-                    letterSpacing = 0.08f
-                    setTextColor(Ui.TEXT)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.pillAction(this@MainActivity, "Change") {
-                    editingApiKey = true
-                    renderSettingsTab()
-                })
-            })
-        } else {
-            val keyInput = EditText(this).apply {
-                hint = "Paste Gemini API key..."
-                setText(currentKey)
-                setHintTextColor(Ui.DIM)
-                setTextColor(Ui.TEXT)
-                typeface = Ui.SANS
-                textSize = 13f
-                isSingleLine = true
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 14f), Ui.LINE_STRONG, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-                setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 12))
+                row.addView(Ui.statusBadge(act, if (ok) "On" else "Enable", ok))
+                permsBody.addView(row)
             }
-            apiCard.addView(keyInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@MainActivity, 12)
-                bottomMargin = Ui.dp(this@MainActivity, 10)
-            })
-            apiCard.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END
-                if (hasKey) {
-                    addView(Ui.ghostButton(this@MainActivity, "Cancel") {
-                        editingApiKey = false
-                        renderSettingsTab()
+
+            fun stateBadge(state: AppPermissions.State): View = when (state) {
+                AppPermissions.State.ON -> Ui.statusBadge(act, state.label, true)
+                AppPermissions.State.OFF -> Ui.statusBadge(act, state.label, false)
+                else -> neutralPillBadge(state.label)
+            }
+
+            fun permStateRow(icon: IconKind, title: String, desc: String, state: AppPermissions.State, onTap: () -> Unit) {
+                val off = state == AppPermissions.State.OFF
+                val row = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    isClickable = off
+                    isFocusable = off
+                    setPadding(0, Ui.dp(act, 9), 0, Ui.dp(act, 9))
+                    if (off) {
+                        setOnClickListener {
+                            IconAnim.tapBounce(this)
+                            try { onTap() } catch (_: Exception) {}
+                        }
+                    }
+                }
+                row.addView(
+                    Ui.iconChip(
+                        act, icon,
+                        tint = if (off) Ui.AMBER else Ui.GREEN,
+                        bg = if (off) {
+                            if (Ui.isLight) Color.parseColor("#F5EBD6") else Color.parseColor("#231E14")
+                        } else {
+                            if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182317")
+                        },
+                        border = if (off) {
+                            if (Ui.isLight) Color.parseColor("#E2C58E") else Color.parseColor("#3E331F")
+                        } else {
+                            if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2B3E28")
+                        }
+                    ),
+                    LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)).apply { marginEnd = Ui.dp(act, 12) }
+                )
+                row.addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 0, Ui.dp(act, 8), 0)
+                    addView(Ui.singleLineEllipsize(TextView(act).apply {
+                        text = title
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 13.5f
+                        setTextColor(Ui.TEXT)
+                    }))
+                    addView(TextView(act).apply {
+                        text = desc
+                        typeface = Ui.SANS
+                        textSize = 11.5f
+                        setTextColor(Ui.MUTED)
+                    })
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(stateBadge(state))
+                permsBody.addView(row)
+            }
+
+            permRow(IconKind.SHIELD, "Accessibility Service", "Detects & closes blocked apps", Ui.isAccessibilityEnabled(act)) {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            permsBody.addView(Ui.divider(act, 2))
+            permRow(IconKind.LAYERS, "Display over other apps", "Opens Check In reliably", Ui.canDrawOverlays(act)) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+            permsBody.addView(Ui.divider(act, 2))
+            permRow(IconKind.BATTERY, "Unrestricted Battery", "Stops timer delays \u00B7 <1%/day", Ui.isBatteryUnrestricted(act)) {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            }
+            permsBody.addView(Ui.divider(act, 2))
+            permStateRow(
+                IconKind.BELL,
+                "Notifications",
+                "Needed on Android 13+ \u00B7 session alerts and daily receipt",
+                AppPermissions.notificationsState(act)
+            ) { AppPermissions.openNotificationSettings(act) }
+            permsBody.addView(Ui.divider(act, 2))
+            permStateRow(
+                IconKind.STOPWATCH,
+                "Exact alarms",
+                "Needed on Android 12+ \u00B7 wakes a sleeping phone at session end",
+                AppPermissions.exactAlarmsState(act)
+            ) { AppPermissions.openExactAlarmSettings(act) }
+            permsBody.addView(Ui.divider(act, 2))
+            permStateRow(
+                IconKind.BELL,
+                "Do Not Disturb (optional)",
+                "Only needed if you turn on Auto DND during sessions",
+                AppPermissions.dndPolicyState(act)
+            ) { AppPermissions.openDndSettings(act) }
+        }
+        permissionsCardRef = permsCard
+        body.addView(permsCard, cardLp(14))
+
+        // Accordion 2: Season Note (مقفولة افتراضياً).
+        val seasonBadge = neutralPillBadge(if (Prefs.seasonNote(act).isNotBlank()) "Set" else "Empty")
+        body.addView(
+            accordionCard(
+                title = "Season Note",
+                subtitle = "Context Gemini weighs with verdicts",
+                trailingBadge = seasonBadge,
+                initiallyOpen = accSeasonOpen,
+                onToggle = { accSeasonOpen = it }
+            ) { seasonBody ->
+                seasonBody.addView(TextView(act).apply {
+                    text = "One line about this season of your life. The gatekeeper weighs it with every verdict."
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 10))
+                })
+                seasonBody.addView(EditText(act).apply {
+                    hint = "e.g. Finals in 3 weeks \u2014 protect my mornings"
+                    setHintTextColor(Ui.DIM)
+                    setTextColor(Ui.TEXT)
+                    typeface = Ui.SANS
+                    textSize = 13.5f
+                    isSingleLine = false
+                    maxLines = 2
+                    setText(Prefs.seasonNote(act))
+                    setSelection(text.length)
+                    background = Ui.roundRect(
+                        if (Ui.isLight) Ui.SURFACE_2 else Color.parseColor("#33141713"),
+                        Ui.dpf(act, 16f),
+                        if (Ui.isLight) Ui.LINE_STRONG else Color.parseColor("#33F2F1E8"),
+                        Ui.dp(act, 1).coerceAtLeast(1)
+                    )
+                    setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 13), Ui.dp(act, 10))
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                            seasonSaveRunnable?.let { handler.removeCallbacks(it) }
+                            val value = s?.toString() ?: ""
+                            seasonBadge.text = if (value.trim().isNotEmpty()) "Set" else "Empty"
+                            val task = Runnable { Prefs.setSeasonNote(act, value) }
+                            seasonSaveRunnable = task
+                            handler.postDelayed(task, 400L)
+                        }
+                        override fun afterTextChanged(s: Editable?) {}
+                    })
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            },
+            cardLp(14)
+        )
+
+        // Accordion 3: Gemini API (مقفولة افتراضياً).
+        val currentKey = Prefs.getApiKey(act)
+        val hasKey = currentKey.length >= 10
+        val apiBadge = Ui.noBreak(TextView(act).apply {
+            text = if (hasKey) "Connected" else "Missing"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11f
+            setTextColor(if (hasKey) Ui.GREEN else Ui.RED)
+            background = Ui.roundRect(
+                if (hasKey) Ui.SAGE_SOFT else Ui.ERROR_BG,
+                Ui.dpf(act, 99f),
+                if (hasKey) Ui.SAGE_BORDER else Ui.ERROR_LINE,
+                Ui.dp(act, 1).coerceAtLeast(1)
+            )
+            setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 10), Ui.dp(act, 4))
+        })
+        body.addView(
+            accordionCard(
+                title = "Gemini API",
+                subtitle = "Key & language preferences",
+                trailingBadge = apiBadge,
+                initiallyOpen = accGeminiOpen,
+                onToggle = { accGeminiOpen = it }
+            ) { apiBody ->
+                if (!editingApiKey && hasKey) {
+                    apiBody.addView(LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, Ui.dp(act, 8), 0, 0)
+                        addView(Ui.iconChip(act, IconKind.KEY), LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)).apply { marginEnd = Ui.dp(act, 12) })
+                        addView(TextView(act).apply {
+                            text = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${currentKey.takeLast(4)}"
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 13.5f
+                            letterSpacing = 0.08f
+                            setTextColor(Ui.TEXT)
+                        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                        addView(Ui.pillAction(act, "Change") {
+                            editingApiKey = true
+                            accGeminiOpen = true
+                            renderSettingsTab()
+                        })
+                    })
+                } else {
+                    val keyInput = EditText(act).apply {
+                        hint = "Paste Gemini API key..."
+                        setText(currentKey)
+                        setHintTextColor(Ui.DIM)
+                        setTextColor(Ui.TEXT)
+                        typeface = Ui.SANS
+                        textSize = 13f
+                        isSingleLine = true
+                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 14f), Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+                        setPadding(Ui.dp(act, 14), Ui.dp(act, 12), Ui.dp(act, 14), Ui.dp(act, 12))
+                    }
+                    apiBody.addView(keyInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = Ui.dp(act, 8)
+                        bottomMargin = Ui.dp(act, 10)
+                    })
+                    apiBody.addView(LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END
+                        if (hasKey) {
+                            addView(Ui.ghostButton(act, "Cancel") {
+                                editingApiKey = false
+                                accGeminiOpen = true
+                                renderSettingsTab()
+                            })
+                        }
+                        addView(Ui.pillAction(act, "Save Key", Ui.SAGE, Ui.INK, null) {
+                            val v = keyInput.text.toString().trim()
+                            if (v.length < 10) {
+                                Toast.makeText(act, "Key must be at least 10 characters", Toast.LENGTH_SHORT).show()
+                                return@pillAction
+                            }
+                            Prefs.setApiKey(act, v)
+                            editingApiKey = false
+                            accGeminiOpen = true
+                            Toast.makeText(act, "API key saved", Toast.LENGTH_SHORT).show()
+                            renderSettingsTab()
+                        })
                     })
                 }
-                addView(Ui.pillAction(this@MainActivity, "Save Key", Ui.SAGE, Ui.INK, null) {
-                    val v = keyInput.text.toString().trim()
-                    if (v.length < 10) {
-                        Toast.makeText(this@MainActivity, "Key must be at least 10 characters", Toast.LENGTH_SHORT).show()
-                        return@pillAction
-                    }
-                    Prefs.setApiKey(this@MainActivity, v)
-                    editingApiKey = false
-                    Toast.makeText(this@MainActivity, "API key saved", Toast.LENGTH_SHORT).show()
-                    renderSettingsTab()
+                apiBody.addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 99f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+                    setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5))
+                    addView(VectorIconView(act, IconKind.GLOBE, Ui.MUTED, strokeDp = 1.8f), LinearLayout.LayoutParams(Ui.dp(act, 12), Ui.dp(act, 12)).apply { marginEnd = Ui.dp(act, 6) })
+                    addView(TextView(act).apply {
+                        text = "UI: English \u00B7 Gatekeeper: Egyptian Arabic"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 11f
+                        setTextColor(Ui.MUTED)
+                    })
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(act, 12)
                 })
-            })
-        }
+            },
+            cardLp(14)
+        )
 
-        apiCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@MainActivity, 99f), Ui.LINE, Ui.dp(this@MainActivity, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 10), Ui.dp(this@MainActivity, 5))
-            addView(VectorIconView(this@MainActivity, IconKind.GLOBE, Ui.MUTED, strokeDp = 1.8f), LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 12)).apply { marginEnd = Ui.dp(this@MainActivity, 6) })
-            addView(TextView(this@MainActivity).apply {
-                text = "UI: English \u00B7 Gatekeeper: Egyptian Arabic"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11f
-                setTextColor(Ui.MUTED)
-            })
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(this@MainActivity, 12)
-        })
-        body.addView(apiCard, cardLp(14))
-
-        // كارت النسخ الاحتياطي المحلي (Export / Import JSON).
-        val includeKeyCb = CheckBox(this).apply {
-            text = "Include Gemini API key when exporting"
-            isChecked = exportIncludeApiKey
-            setTextColor(Ui.MUTED)
-            textSize = 12f
-            typeface = Ui.SANS
-            setOnCheckedChangeListener { _, checked ->
-                exportIncludeApiKey = checked
-            }
-        }
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
-            addView(Ui.capsLabel(this@MainActivity, "Backup & Restore", Ui.MUTED))
-            addView(TextView(this@MainActivity).apply {
-                text = "Save or restore settings, blocked apps, presets, and full history as a local JSON file."
-                typeface = Ui.SANS
-                textSize = 12f
-                setTextColor(Ui.MUTED)
-                setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 6))
-            })
-            addView(includeKeyCb)
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, Ui.dp(this@MainActivity, 10), 0, 0)
-                addView(Ui.pillAction(this@MainActivity, "Export JSON", Ui.CREAM, Ui.INK, null) {
-                    val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/json"
-                        putExtra(Intent.EXTRA_TITLE, "awareness-backup-$dateStamp.json")
+        // Accordion 4: Backup & Restore (مقفولة افتراضياً).
+        body.addView(
+            accordionCard(
+                title = "Backup & Restore",
+                subtitle = "Local JSON export / import",
+                trailingBadge = neutralPillBadge("JSON"),
+                initiallyOpen = accBackupOpen,
+                onToggle = { accBackupOpen = it }
+            ) { backupBody ->
+                backupBody.addView(TextView(act).apply {
+                    text = "Save or restore settings, blocked apps, presets, and full history as a local JSON file."
+                    typeface = Ui.SANS
+                    textSize = 12f
+                    setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 6))
+                })
+                backupBody.addView(CheckBox(act).apply {
+                    text = "Include Gemini API key when exporting"
+                    isChecked = exportIncludeApiKey
+                    setTextColor(Ui.MUTED)
+                    textSize = 12f
+                    typeface = Ui.SANS
+                    setOnCheckedChangeListener { _, checked ->
+                        exportIncludeApiKey = checked
                     }
-                    try {
-                        startActivityForResult(intent, REQ_EXPORT_BACKUP)
-                    } catch (_: Throwable) {
-                        Toast.makeText(this@MainActivity, "No file picker available", Toast.LENGTH_SHORT).show()
-                    }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 8) })
-                addView(Ui.pillAction(this@MainActivity, "Import JSON", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
-                    }
-                    try {
-                        startActivityForResult(intent, REQ_IMPORT_BACKUP)
-                    } catch (_: Throwable) {
-                        Toast.makeText(this@MainActivity, "No file picker available", Toast.LENGTH_SHORT).show()
-                    }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            })
-        }, cardLp(14))
+                })
+                backupBody.addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, Ui.dp(act, 10), 0, 0)
+                    addView(Ui.pillAction(act, "Export JSON", Ui.CREAM, Ui.INK, null) {
+                        val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_TITLE, "awareness-backup-$dateStamp.json")
+                        }
+                        try {
+                            startActivityForResult(intent, REQ_EXPORT_BACKUP)
+                        } catch (_: Throwable) {
+                            Toast.makeText(act, "No file picker available", Toast.LENGTH_SHORT).show()
+                        }
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 8) })
+                    addView(Ui.pillAction(act, "Import JSON", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        try {
+                            startActivityForResult(intent, REQ_IMPORT_BACKUP)
+                        } catch (_: Throwable) {
+                            Toast.makeText(act, "No file picker available", Toast.LENGTH_SHORT).show()
+                        }
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                })
+            },
+            cardLp(14)
+        )
 
         val versionName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "3.6"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.9"
         } catch (_: Exception) {
-            "3.6"
+            "4.9"
         }
-        body.addView(LinearLayout(this).apply {
+        body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cardBg(this@MainActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 16))
-            addView(LinearLayout(this@MainActivity).apply {
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16))
+            addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(Ui.capsLabel(this@MainActivity, "Awareness", Ui.MUTED))
-                addView(TextView(this@MainActivity).apply {
+                addView(Ui.capsLabel(act, "Awareness", Ui.MUTED))
+                addView(TextView(act).apply {
                     text = "Version $versionName \u00B7 Local-only data"
                     typeface = Ui.SANS
                     textSize = 12f
                     setTextColor(Ui.DIM)
-                    setPadding(0, Ui.dp(this@MainActivity, 4), 0, 0)
+                    setPadding(0, Ui.dp(act, 4), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.pillAction(this@MainActivity, "Setup", Ui.SURFACE_2, Ui.TEXT, Ui.LINE, IconKind.ROTATE) {
-                startActivity(Intent(this@MainActivity, OnboardingActivity::class.java))
+            addView(Ui.pillAction(act, "Setup", Ui.SURFACE_2, Ui.TEXT, Ui.LINE, IconKind.ROTATE) {
+                startActivity(Intent(act, OnboardingActivity::class.java))
             })
         }, cardLp(12))
 
@@ -3043,6 +3492,7 @@ class MainActivity : Activity() {
     companion object {
         const val EXTRA_OPEN_PERMISSIONS = "open_permissions_section"
         const val EXTRA_SHOW_FOCUS = "show_focus_tab"
+        const val EXTRA_OPEN_RECEIPT_DATE = "open_receipt_date"
         private const val SETTINGS_TAB = 4
         private const val FOCUS_TAB = 3
 
@@ -3056,11 +3506,12 @@ class MainActivity : Activity() {
         private const val STATE_SEARCH = "main_search"
         private const val STATE_PROTECTED_ONLY = "main_protected_only"
         private const val STATE_FOCUS_MIN = "main_focus_min"
-        private const val STATE_FOCUS_FLOW = "state_focus_flow"
-        private const val STATE_APPS_FILTER = "state_apps_filter"
         private const val STATE_EXPORT_KEY = "main_export_include_key"
+        private const val STATE_FOCUS_FLOW = "main_focus_flow"
+        private const val STATE_APPS_FILTER = "state_apps_filter"
+        private const val STATE_SEL_CD_PRESET = "main_sel_cd_preset"
+        private const val STATE_SEL_FLOW_PRESET = "main_sel_flow_preset"
 
-        /** حجم خط الاقتباس تحت شاشة النهاردة، وأقل حجم بنسمح بيه لو النص طويل. */
         private const val QUOTE_TEXT_SIZE_SP = 13.5f
         private const val MIN_QUOTE_TEXT_SIZE_SP = 10f
     }

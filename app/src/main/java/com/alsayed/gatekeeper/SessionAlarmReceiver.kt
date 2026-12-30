@@ -70,6 +70,10 @@ class BootReceiver : BroadcastReceiver() {
             DndSync.restoreIfNeeded(app)
         } catch (_: Throwable) {
         }
+        try {
+            ReceiptAlarm.scheduleNext(app)
+        } catch (_: Throwable) {
+        }
         runAlertReceiver(this) { onDone ->
             SessionAlarm.rearm(app, onDone)
         }

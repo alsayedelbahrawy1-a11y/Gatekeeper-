@@ -35,7 +35,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class ReceiptLine(
     val timestamp: Long,
@@ -60,19 +62,21 @@ data class ReceiptModel(
     val driftedCount: Int,
     val netMinutes: Int,
     val stampLabel: String,
-    val stampTone: String, // "CLEAN" | "STEADY" | "HEAVY"
+    val stampTone: String, // "CLEAN" | "STEADY" | "QUIET" | "HEAVY"
     val lines: List<ReceiptLine>
 )
 
 /**
- * إيصال اليوم الورقي: يتبع قاعدة الكونتراست المعكوسة (دارك -> كريمي بحبر غامق، لايت -> حبري غامق بكريمي).
- * الحافة السفلية: مثلثات صغيرة وبين كل مثلثين نص دايرة ناعمة للداخل.
+ * إيصال اليوم بنفس لغة تذاكر PASS/HOLD: زوايا دائرية نظيفة،
+ * وتجويفان نص دايرة على الجنبين عند خط التقطيع المتقطع بين السجل والإجمالي،
+ * مع 4 ألوان مختلفة للأختام وحساب عرض ديناميكي آمن بعد الدوران.
  */
 object DailyReceipt {
 
     private data class ReceiptPalette(
         val desk: Int,
         val paper: Int,
+        val border: Int,
         val ink: Int,
         val muted: Int,
         val dash: Int,
@@ -81,10 +85,10 @@ object DailyReceipt {
         val excuseBg: Int,
         val excuseTxt: Int,
         val green: Int,
-        val cutoff: Int,
         val steady: Int,
-        val terra: Int,
-        val markMode: MeridianColorMode
+        val quiet: Int,
+        val cutoff: Int,
+        val terra: Int
     )
 
     private fun paletteFor(darkTicket: Boolean): ReceiptPalette = if (darkTicket) {
@@ -92,6 +96,7 @@ object DailyReceipt {
         ReceiptPalette(
             desk = Color.parseColor("#E2DDD0"),
             paper = Color.parseColor("#191D16"),
+            border = Color.argb(42, 242, 241, 232),
             ink = Color.parseColor("#F3EFE2"),
             muted = Color.parseColor("#A9AFA2"),
             dash = Color.parseColor("#4D5347"),
@@ -99,17 +104,18 @@ object DailyReceipt {
             foot = Color.parseColor("#7E8577"),
             excuseBg = Color.argb(26, 243, 239, 226),
             excuseTxt = Color.parseColor("#D5D2C6"),
-            green = Color.parseColor("#A7CE88"),
+            green = Color.parseColor("#9AD47E"),
+            steady = Color.parseColor("#E8BF6E"),
+            quiet = Color.parseColor("#94B4CC"),
             cutoff = Color.parseColor("#E2BE78"),
-            steady = Color.parseColor("#C6D5B0"),
-            terra = Color.parseColor("#E58A80"),
-            markMode = MeridianColorMode.CREAM_ON_INK
+            terra = Color.parseColor("#EA897F")
         )
     } else {
         // Dark Mode -> تيكت كريمي #F3EFE2 فوق خلفية غامقة #0B0D0A
         ReceiptPalette(
             desk = Color.parseColor("#0B0D0A"),
             paper = Color.parseColor("#F3EFE2"),
+            border = Color.parseColor("#D9D2BE"),
             ink = Color.parseColor("#16180F"),
             muted = Color.parseColor("#6E6856"),
             dash = Color.parseColor("#C2BAA4"),
@@ -117,11 +123,11 @@ object DailyReceipt {
             foot = Color.parseColor("#847D6A"),
             excuseBg = Color.argb(15, 22, 24, 15),
             excuseTxt = Color.parseColor("#544F42"),
-            green = Color.parseColor("#3D6B2A"),
+            green = Color.parseColor("#2F6B28"),
+            steady = Color.parseColor("#9A6B1A"),
+            quiet = Color.parseColor("#4A677D"),
             cutoff = Color.parseColor("#8F6424"),
-            steady = Color.parseColor("#4B4638"),
-            terra = Color.parseColor("#B5544A"),
-            markMode = MeridianColorMode.INK_ON_CREAM
+            terra = Color.parseColor("#B5443A")
         )
     }
 
@@ -187,6 +193,11 @@ object DailyReceipt {
                         HistoryStore.OUTCOME_DRIFTED -> driftedCount++
                     }
                 }
+                val subTxt = when {
+                    c.emergency -> "MANUAL CODE"
+                    c.minutes in 1..3 -> "QUICK PASS"
+                    else -> ""
+                }
                 lines.add(
                     ReceiptLine(
                         timestamp = c.timestamp,
@@ -194,7 +205,7 @@ object DailyReceipt {
                         kind = if (c.emergency) "EMERGENCY" else "PASS",
                         label = (if (c.emergency) "EMERG \u00B7 " else "") + c.appLabel.uppercase(Locale.US).take(15),
                         valueText = "${c.minutes}m",
-                        subText = if (c.emergency) "MANUAL CODE" else "",
+                        subText = subTxt,
                         outcome = if (c.emergency) "" else c.outcome,
                         excuse = if (c.emergency) "" else c.reason.trim()
                     )
@@ -222,7 +233,7 @@ object DailyReceipt {
         val netMin = focusMin - passMin
 
         val (stampLabel, stampTone) = when {
-            focusMin == 0 && heldCount == 0 && passesCount == 0 -> "QUIET DAY" to "STEADY"
+            focusMin == 0 && heldCount == 0 && passesCount == 0 -> "QUIET DAY" to "QUIET"
             (focusMin >= goalMin || (focusMin >= 60 && passMin <= 15)) && driftedCount == 0 -> "CLEAN DAY" to "CLEAN"
             focusMin >= 25 && netMin >= 0 -> "STEADY DAY" to "STEADY"
             else -> "HEAVY DAY" to "HEAVY"
@@ -262,6 +273,35 @@ object DailyReceipt {
             .setIncludePad(false)
             .setLineSpacing(2f, 1.15f)
             .build()
+    }
+
+    /** يرسم شعار Meridian بنسب الأيقونة الأساسية الجديدة (متماثل وآمن للرسم من أي Thread). */
+    private fun drawReceiptMark(canvas: Canvas, cx: Float, cy: Float, scale: Float, ink: Int, paper: Int) {
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 1.8f * scale
+            color = ink
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = ink
+        }
+        val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = paper
+        }
+        val arcOval = RectF(-8.5f * scale, -8.5f * scale, 8.5f * scale, 8.5f * scale)
+        val sweepHalf = Math.toDegrees(1.15).toFloat()
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.drawArc(arcOval, -sweepHalf, sweepHalf * 2f, false, strokePaint)
+        canvas.drawArc(arcOval, 180f - sweepHalf, sweepHalf * 2f, false, strokePaint)
+        canvas.drawOval(-1.2f * scale, -10.0f * scale, 1.2f * scale, 10.0f * scale, fillPaint)
+        canvas.drawCircle(0f, -3.0f * scale, 3.2f * scale, cutPaint)
+        canvas.drawCircle(0f, -3.0f * scale, 2.0f * scale, fillPaint)
+        canvas.restore()
     }
 
     fun renderBitmap(
@@ -312,104 +352,93 @@ object DailyReceipt {
         }
 
         val hasStampTotals = showStamps && (model.doneCount + model.cutoffCount + model.driftedCount > 0)
-        val headerHeight = 106f * scale
-        val totalsHeight = (if (hasStampTotals) 142f else 124f) * scale
-        val bottomMargin = 20f * scale
+        val headerHeight = 98f * scale
+        val notchY = py + headerHeight + linesHeight + 10f * scale
+        val stubHeight = (if (hasStampTotals) 178f else 160f) * scale
+        val paperBottom = notchY + stubHeight
+        val bottomMargin = 16f * scale
         val totalW = (logW * scale).roundToInt()
-        val totalH = (py + headerHeight + linesHeight + totalsHeight + bottomMargin).roundToInt()
+        val totalH = (paperBottom + bottomMargin).roundToInt()
 
         val bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(pal.desk)
 
-        // حافة إيصال ناعمة: مثلثات صغيرة وبين كل اتنين نص دايرة ناعمة للداخل.
-        val paperBottom = totalH - bottomMargin
-        val toothW = 5.5f * scale
-        val toothH = 3.6f * scale
-        val scallopW = 8.5f * scale
-        val scallopDepth = 3.2f * scale
-        val radius = 12f * scale
+        // نفس ستايل تذاكر PASS/HOLD: زوايا دائرية + تجويفان نص دايرة على الجنبين عند خط التقطيع.
+        val radius = 18f * scale
+        val notchR = 9f * scale
+        val arcRect = RectF()
         val paperPath = Path().apply {
             moveTo(px + radius, py)
             lineTo(px + pw - radius, py)
             quadTo(px + pw, py, px + pw, py + radius)
-            lineTo(px + pw, paperBottom)
-            var x = px + pw
-            while (x > px + 0.5f) {
-                val txNext = (x - toothW).coerceAtLeast(px)
-                val tw = x - txNext
-                if (tw >= toothW * 0.6f) {
-                    lineTo(x - tw * 0.5f, paperBottom + toothH)
-                    lineTo(txNext, paperBottom)
-                } else {
-                    lineTo(txNext, paperBottom)
-                }
-                x = txNext
-                if (x <= px + 0.5f) break
-                val scNext = (x - scallopW).coerceAtLeast(px)
-                val sw = x - scNext
-                if (sw >= scallopW * 0.6f) {
-                    quadTo(x - sw * 0.5f, paperBottom - scallopDepth * 1.45f, scNext, paperBottom)
-                } else {
-                    lineTo(scNext, paperBottom)
-                }
-                x = scNext
-            }
+            lineTo(px + pw, notchY - notchR)
+            arcRect.set(px + pw - notchR, notchY - notchR, px + pw + notchR, notchY + notchR)
+            arcTo(arcRect, -90f, -180f, false)
+            lineTo(px + pw, paperBottom - radius)
+            quadTo(px + pw, paperBottom, px + pw - radius, paperBottom)
+            lineTo(px + radius, paperBottom)
+            quadTo(px, paperBottom, px, paperBottom - radius)
+            lineTo(px, notchY + notchR)
+            arcRect.set(px - notchR, notchY - notchR, px + notchR, notchY + notchR)
+            arcTo(arcRect, 90f, -180f, false)
             lineTo(px, py + radius)
             quadTo(px, py, px + radius, py)
             close()
         }
+
         val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.paper
             setShadowLayer(8f * scale, 0f, 3f * scale, Color.argb(if (darkTicket) 46 else 90, 0, 0, 0))
         }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = pal.border
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f * scale
+        }
         canvas.drawPath(paperPath, paperPaint)
+        canvas.drawPath(paperPath, borderPaint)
 
-        // علامة Meridian v4.
-        val markSize = 28f * scale
-        canvas.save()
-        canvas.translate(totalW * 0.5f - markSize * 0.5f, py + 15f * scale)
-        MeridianMarkView.drawStatic(canvas, markSize, 0.85f, pal.markMode, pal.paper)
-        canvas.restore()
+        // شعار التطبيق بالرسمة الجديدة فوق العنوان.
+        drawReceiptMark(canvas, totalW * 0.5f, py + 24f * scale, 1.0f * scale, pal.ink, pal.paper)
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = pal.div
+            strokeWidth = 1f * scale
+        }
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.dash
-            strokeWidth = 1.15f * scale
-            pathEffect = DashPathEffect(floatArrayOf(4.5f * scale, 3.8f * scale), 0f)
+            strokeWidth = 1.35f * scale
+            pathEffect = DashPathEffect(floatArrayOf(4.5f * scale, 4f * scale), 0f)
         }
 
-        fun drawDash(yy: Float) {
-            canvas.drawLine(contentLeft, yy, contentRight, yy, dashPaint)
-        }
-
-        var y = py + 65f * scale
+        var y = py + 56f * scale
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = pal.ink
         textPaint.typeface = Ui.SERIF
-        textPaint.textSize = 20f * scale
+        textPaint.textSize = 19f * scale
         textPaint.letterSpacing = 0.14f
         canvas.drawText("AWARENESS", totalW * 0.5f, y, textPaint)
 
-        y += 17f * scale
+        y += 16f * scale
         textPaint.typeface = Typeface.MONOSPACE
-        textPaint.textSize = 10f * scale
+        textPaint.textSize = 9.6f * scale
         textPaint.color = pal.muted
         textPaint.letterSpacing = 0.08f
-        canvas.drawText("DAILY LOG \u00B7 ${model.displayDate}", totalW * 0.5f, y, textPaint)
+        canvas.drawText("DAILY RECEIPT \u00B7 ${model.displayDate}", totalW * 0.5f, y, textPaint)
         textPaint.letterSpacing = 0f
 
-        y += 14f * scale
-        drawDash(y)
-        y += 20f * scale
+        y += 12f * scale
+        canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
+        y += 22f * scale
 
         if (model.lines.isEmpty()) {
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.typeface = Typeface.MONOSPACE
-            textPaint.textSize = 11f * scale
+            textPaint.textSize = 10.8f * scale
             textPaint.color = pal.muted
-            canvas.drawText("No activity recorded on this day.", totalW * 0.5f, y + 10f * scale, textPaint)
-            y += 42f * scale
+            canvas.drawText("No activity recorded on this day.", totalW * 0.5f, y + 8f * scale, textPaint)
         } else {
             val rect = RectF()
             val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.excuseBg }
@@ -474,12 +503,14 @@ object DailyReceipt {
             }
         }
 
-        drawDash(y)
-        y += 19f * scale
+        // خط التقطيع المتقطع واصل بين التجويفين على الجنبين.
+        canvas.drawLine(px + notchR + 6f * scale, notchY, px + pw - notchR - 6f * scale, notchY, dashPaint)
+
+        y = notchY + 26f * scale
 
         fun totalRow(k: String, v: String, bold: Boolean = false) {
             textPaint.typeface = if (bold) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE
-            textPaint.textSize = (if (bold) 12.2f else 10.8f) * scale
+            textPaint.textSize = (if (bold) 12.2f else 10.6f) * scale
             textPaint.color = if (bold) pal.ink else pal.muted
             textPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(k, contentLeft, y, textPaint)
@@ -495,44 +526,52 @@ object DailyReceipt {
             totalRow("STAMPS (D / C / X)", "${model.doneCount} / ${model.cutoffCount} / ${model.driftedCount}")
         }
 
-        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = pal.div
-            strokeWidth = 1f * scale
-        }
         canvas.drawLine(contentLeft, y - 9f * scale, contentRight, y - 9f * scale, divPaint)
         y += 6f * scale
         val netPrefix = if (model.netMinutes >= 0) "+" else "-"
         totalRow("NET TIME SAVED", "$netPrefix${Ui.formatDuration(abs(model.netMinutes))}", bold = true)
 
-        y += 16f * scale
+        y += 22f * scale
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.typeface = Typeface.MONOSPACE
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
-        canvas.drawText("AWARENESS 4.8", contentLeft, y + 12f * scale, textPaint)
+        canvas.drawText("AWARENESS 4.9", contentLeft, y + 12f * scale, textPaint)
 
+        // أربع ألوان مختلفة للأختام الأربعة + قياس ديناميكي آمن بعد الدوران -7 درجات.
         val stampColor = when (model.stampTone) {
             "CLEAN" -> pal.green
-            "HEAVY" -> pal.terra
-            else -> pal.steady
+            "STEADY" -> pal.steady
+            "QUIET" -> pal.quiet
+            else -> pal.terra
         }
+        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textPaint.textSize = 10f * scale
+        textPaint.letterSpacing = 0.1f
+        val measuredStampW = textPaint.measureText(model.stampLabel)
+        val boxW = maxOf(88f * scale, measuredStampW + 24f * scale)
+        val boxH = 26f * scale
+        val rad = Math.toRadians(7.0)
+        val rotHalfW = (boxW * 0.5f * cos(rad) + boxH * 0.5f * sin(rad)).toFloat()
+        val stampCx = contentRight - rotHalfW - 2f * scale
+        val stampCy = y + 4f * scale
+        val fm = textPaint.fontMetrics
+        val textBaselineY = -(fm.descent + fm.ascent) * 0.5f
+
         canvas.save()
-        canvas.translate(contentRight - 50f * scale, y + 4f * scale)
+        canvas.translate(stampCx, stampCy)
         canvas.rotate(-7f)
         val stampStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = stampColor
             style = Paint.Style.STROKE
             strokeWidth = 2f * scale
         }
-        val stampRect = RectF(-48f * scale, -13f * scale, 48f * scale, 13f * scale)
+        val stampRect = RectF(-boxW * 0.5f, -boxH * 0.5f, boxW * 0.5f, boxH * 0.5f)
         canvas.drawRoundRect(stampRect, 4f * scale, 4f * scale, stampStroke)
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = stampColor
-        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        textPaint.textSize = 10.5f * scale
-        textPaint.letterSpacing = 0.1f
-        canvas.drawText(model.stampLabel, 0f, 3.8f * scale, textPaint)
+        canvas.drawText(model.stampLabel, 0f, textBaselineY, textPaint)
         textPaint.letterSpacing = 0f
         canvas.restore()
 

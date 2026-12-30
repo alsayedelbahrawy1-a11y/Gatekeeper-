@@ -4,27 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- قوسا الميريديان (مقفولين جوه المساحة الآمنة للأيقونات التكيفية) -->
+    <!-- Meridian arcs matched to the Daily Receipt icon proportions (R=19, +-65.89deg, stroke=4.0) -->
     <path
-        android:pathData="M61.20,36.18 A19.22,19.22 0 0,1 61.20,71.82"
+        android:pathData="M61.76,36.66 A19.0,19.0 0 0,1 61.76,71.34"
         android:strokeColor="#FFC6D5B0"
-        android:strokeWidth="2.9"
+        android:strokeWidth="4.0"
         android:strokeLineCap="round" />
     <path
-        android:pathData="M46.80,71.82 A19.22,19.22 0 0,1 46.80,36.18"
+        android:pathData="M46.24,71.34 A19.0,19.0 0 0,1 46.24,36.66"
         android:strokeColor="#FFC6D5B0"
-        android:strokeWidth="2.9"
+        android:strokeWidth="4.0"
         android:strokeLineCap="round" />
-    <!-- إبرة اللحظة العمودية المدبّبة -->
+    <!-- Symmetrical center spine ellipse (rx=2.68, ry=22.35) -->
     <path
         android:fillColor="#FFC6D5B0"
-        android:pathData="M54,29.2 Q55.92,52.8 54,78.8 Q52.08,52.8 54,29.2 Z" />
-    <!-- فراغ فصل نضيف حوالين اللؤلؤة -->
+        android:pathData="M54,31.65 A2.68,22.35 0 1,0 54,76.35 A2.68,22.35 0 1,0 54,31.65 Z" />
+    <!-- Clean breathing cutout around the pearl (cy=47.29, r=7.15) -->
     <path
         android:fillColor="#FF0E120D"
-        android:pathData="M54,37.43 A6.57,6.57 0 1,0 54,50.57 A6.57,6.57 0 1,0 54,37.43 Z" />
-    <!-- لؤلؤة الحضور -->
+        android:pathData="M54,40.14 A7.15,7.15 0 1,0 54,54.44 A7.15,7.15 0 1,0 54,40.14 Z" />
+    <!-- Presence pearl (cy=47.29, r=4.47) -->
     <path
         android:fillColor="#FFF3EFE2"
-        android:pathData="M54,39.47 A4.53,4.53 0 1,0 54,48.53 A4.53,4.53 0 1,0 54,39.47 Z" />
+        android:pathData="M54,42.82 A4.47,4.47 0 1,0 54,51.76 A4.47,4.47 0 1,0 54,42.82 Z" />
 </vector>

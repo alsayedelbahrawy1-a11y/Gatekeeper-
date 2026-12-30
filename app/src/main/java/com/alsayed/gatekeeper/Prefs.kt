@@ -137,6 +137,12 @@ object Prefs {
     private const val KEY_SEASON_NOTE = "season_note"
     private const val KEY_GOAL_CELEBRATED_DAY = "goal_celebrated_day"
 
+    // إشعار الإيصال اليومي آخر اليوم.
+    private const val KEY_RECEIPT_NOTIF_ENABLED = "receipt_notif_enabled"
+    private const val KEY_RECEIPT_NOTIF_HOUR = "receipt_notif_hour"
+    private const val KEY_RECEIPT_NOTIF_MINUTE = "receipt_notif_minute"
+    private const val KEY_RECEIPT_NOTIF_LAST_DAY = "receipt_notif_last_day"
+
     // جلسة Flow الحر (عدّاد تصاعدي) — مفاتيح مؤقتة مش بتتصدّر في النسخ الاحتياطي.
     private const val KEY_SESSION_FLOW = "session_is_flow"
     private const val KEY_SESSION_START_AT = "session_start_at"
@@ -182,6 +188,30 @@ object Prefs {
 
     fun markGoalCelebratedToday(c: Context) {
         sp(c).edit().putString(KEY_GOAL_CELEBRATED_DAY, dayKey()).apply()
+    }
+
+    // ---------- إشعار الإيصال اليومي ----------
+    fun isReceiptNotifEnabled(c: Context): Boolean = sp(c).getBoolean(KEY_RECEIPT_NOTIF_ENABLED, true)
+
+    fun setReceiptNotifEnabled(c: Context, enabled: Boolean) {
+        sp(c).edit().putBoolean(KEY_RECEIPT_NOTIF_ENABLED, enabled).apply()
+    }
+
+    fun receiptNotifHour(c: Context): Int = sp(c).getInt(KEY_RECEIPT_NOTIF_HOUR, 22).coerceIn(0, 23)
+
+    fun receiptNotifMinute(c: Context): Int = sp(c).getInt(KEY_RECEIPT_NOTIF_MINUTE, 0).coerceIn(0, 59)
+
+    fun setReceiptNotifTime(c: Context, hour: Int, minute: Int) {
+        sp(c).edit()
+            .putInt(KEY_RECEIPT_NOTIF_HOUR, hour.coerceIn(0, 23))
+            .putInt(KEY_RECEIPT_NOTIF_MINUTE, minute.coerceIn(0, 59))
+            .apply()
+    }
+
+    fun receiptNotifLastDay(c: Context): String = sp(c).getString(KEY_RECEIPT_NOTIF_LAST_DAY, "") ?: ""
+
+    fun markReceiptNotifSentToday(c: Context, date: String) {
+        sp(c).edit().putString(KEY_RECEIPT_NOTIF_LAST_DAY, date).apply()
     }
 
     // ---------- وضع Flow الحر (عدّاد تصاعدي) ----------
@@ -1047,11 +1077,12 @@ object Prefs {
                 val id = obj.optString("id", "").ifBlank { "tpl_$i" }
                 val name = obj.optString("name", "").trim()
                 val minutes = obj.optInt("min", 25).coerceIn(1, MAX_SESSION_MINUTES)
-                val scene = obj.optString("scene", "botanical")
+                val isFlow = obj.optBoolean("flow", false)
+                val scene = obj.optString("scene", if (isFlow) "ripples" else "mist")
                 val sound = obj.optString("sound", "off")
                 val task = obj.optString("task", "")
                 if (name.isNotBlank()) {
-                    out.add(SessionTemplate(id, name, minutes, scene, sound, task))
+                    out.add(SessionTemplate(id, name, minutes, scene, sound, task, isFlow))
                 }
             }
             out
@@ -1071,6 +1102,7 @@ object Prefs {
                     put("scene", t.sceneStyle)
                     put("sound", t.soundKey)
                     put("task", t.task.trim())
+                    put("flow", t.isFlow)
                 }
             )
         }
@@ -1280,6 +1312,9 @@ object Prefs {
             put(KEY_THEME_MODE, themeMode(c))
             put(KEY_KEEP_FOCUS_DARK, isKeepFocusDarkEnabled(c))
             put(KEY_SEASON_NOTE, seasonNote(c))
+            put(KEY_RECEIPT_NOTIF_ENABLED, isReceiptNotifEnabled(c))
+            put(KEY_RECEIPT_NOTIF_HOUR, receiptNotifHour(c))
+            put(KEY_RECEIPT_NOTIF_MINUTE, receiptNotifMinute(c))
             put(KEY_BEST_STREAK, bestStreakCount(c))
             put(KEY_TEMPLATES, s.getString(KEY_TEMPLATES, "[]") ?: "[]")
             put(KEY_STAT_DAY, s.getString(KEY_STAT_DAY, "") ?: "")
@@ -1345,6 +1380,9 @@ object Prefs {
         }
         if (obj.has(KEY_KEEP_FOCUS_DARK)) editor.putBoolean(KEY_KEEP_FOCUS_DARK, obj.optBoolean(KEY_KEEP_FOCUS_DARK, false))
         if (obj.has(KEY_SEASON_NOTE)) editor.putString(KEY_SEASON_NOTE, obj.optString(KEY_SEASON_NOTE, "").take(280))
+        if (obj.has(KEY_RECEIPT_NOTIF_ENABLED)) editor.putBoolean(KEY_RECEIPT_NOTIF_ENABLED, obj.optBoolean(KEY_RECEIPT_NOTIF_ENABLED, true))
+        if (obj.has(KEY_RECEIPT_NOTIF_HOUR)) editor.putInt(KEY_RECEIPT_NOTIF_HOUR, obj.optInt(KEY_RECEIPT_NOTIF_HOUR, 22).coerceIn(0, 23))
+        if (obj.has(KEY_RECEIPT_NOTIF_MINUTE)) editor.putInt(KEY_RECEIPT_NOTIF_MINUTE, obj.optInt(KEY_RECEIPT_NOTIF_MINUTE, 0).coerceIn(0, 59))
         if (obj.has(KEY_BEST_STREAK)) editor.putInt(KEY_BEST_STREAK, obj.optInt(KEY_BEST_STREAK, 0).coerceAtLeast(0))
         if (obj.has(KEY_TEMPLATES)) {
             val rawTpl = obj.optString(KEY_TEMPLATES, "[]")
@@ -1402,5 +1440,6 @@ data class SessionTemplate(
     val minutes: Int,
     val sceneStyle: String,
     val soundKey: String,
-    val task: String
+    val task: String,
+    val isFlow: Boolean = false
 )

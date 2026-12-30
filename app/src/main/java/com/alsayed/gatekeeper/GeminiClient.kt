@@ -179,9 +179,12 @@ object GeminiClient {
             if (mem != null) {
                 val totalStamped = mem.doneCount30d + mem.cutoffCount30d + mem.driftedCount30d
                 val hasAnyMem = totalStamped > 0 || mem.recentCheckIns.isNotEmpty() ||
-                    mem.emergencyCount14d > 0 || mem.repeatedReasonCount7d > 0
+                    mem.emergencyCount14d > 0 || mem.repeatedReasonCount7d > 0 ||
+                    mem.quickPasses1h > 0
                 if (hasAnyMem) {
                     append("\nPer-app memory (this app only):\n")
+                    append("- Quick passes (1-3 min) granted on this app in the last hour: ")
+                        .append(mem.quickPasses1h).append(" / 3\n")
                     if (totalStamped > 0) {
                         append("- Past pass outcomes (last 30d): ")
                             .append(mem.doneCount30d).append(" DONE, ")
@@ -291,9 +294,12 @@ object GeminiClient {
         }
 
         append("\nRules:\n")
-        append("- Decide YES only if the reason describes something necessary right now ")
+        append("- Important enforcement fact: Awareness automatically force-closes the blocked app and returns the user to Home when the timer hits 00:00, so a short 1-3 minute pass cannot turn into an endless doomscroll session on its own.\n")
+        append("- QUICK PASS (1 to 3 minutes): Decide YES for 1 to 3 minutes (usually 2) if the user states a specific, quick, bounded action (for example playing audio/a playlist and leaving, checking one link/message/tracking status/notification, toggling a setting, or grabbing a file) — even if it is not urgent study or work — as long as quick passes (1-3 min) on this app in the last hour are strictly less than 3.\n")
+        append("- ANTI-LOOP GUARD: If quick passes (1-3 min) on this app in the last hour are already 3 or more, decide NO to prevent chaining short passes.\n")
+        append("- For longer needs (5 to 15 minutes): decide YES only if the reason describes something necessary right now ")
         append("(study, work, an urgent message, navigation, a real deadline).\n")
-        append("- Decide NO if it is vague, entertainment, scrolling, or just a habit.\n")
+        append("- Decide NO if the reason is vague, boredom, entertainment scrolling, or just a habit without a concrete bounded action.\n")
         append("- Use per-app memory like continuous conversation: notice recycled excuses and reference earlier times naturally when relevant.\n")
         append("- Weigh credibility calmly: if past outcomes on this app are mostly DONE, trust brief specific reasons more readily (still refuse vague scrolling). ")
         append("If recent outcomes include repeated DRIFTED or the excuse is recycled/vague, be stricter: refuse, ask for specifics (if allowed), or shorten YES to 5 minutes.\n")
@@ -316,11 +322,11 @@ object GeminiClient {
         append("\nAnswer with exactly these three lines and nothing else:\n")
         if (allowClarify && !isMultiTurn) {
             append("DECISION: YES or NO or ASK\n")
-            append("MINUTES: a number from 5 to 15 (or 15 to 30 if GOAL REACHED reward applies), or 0 if the decision is NO or ASK\n")
+            append("MINUTES: 1 to 3 for a quick bounded action, 5 to 15 for necessary longer tasks (or 15 to 30 if GOAL REACHED reward applies), or 0 if the decision is NO or ASK\n")
             append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision (or the single clarifying question if ASK)")
         } else {
             append("DECISION: YES or NO\n")
-            append("MINUTES: a number from 5 to 15 (or 15 to 30 if GOAL REACHED reward applies), or 0 if the decision is NO\n")
+            append("MINUTES: 1 to 3 for a quick bounded action, 5 to 15 for necessary longer tasks (or 15 to 30 if GOAL REACHED reward applies), or 0 if the decision is NO\n")
             append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision")
         }
     }

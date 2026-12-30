@@ -4,7 +4,14 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -55,7 +62,11 @@ class BlockActivity : Activity() {
     private var clarificationUsed = false
 
     private var breathEndsAtMs = 0L
+    private var breathTotalMs = BREATH_SHORT_MS
+    private var breathPromptText = "Take a calm breath before asking."
     private var breathDone = false
+    private var breathRingRef: View? = null
+    private var breathPromptRef: TextView? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var holdTimerTv: TextView? = null
@@ -155,7 +166,9 @@ class BlockActivity : Activity() {
             }
             val secs = ((leftMs + 999L) / 1000L).toInt().coerceAtLeast(1)
             breathLabelRef?.text = "Take a breath \u00B7 ${secs}s"
-            val frac = (1f - (leftMs.toFloat() / BREATH_DURATION_MS.toFloat())).coerceIn(0f, 1f)
+            breathPromptRef?.text = breathPromptText
+            val total = breathTotalMs.coerceAtLeast(1000L).toFloat()
+            val frac = (1f - (leftMs.toFloat() / total)).coerceIn(0f, 1f)
             breathFillRef?.let { bar ->
                 val parentW = (bar.parent as? View)?.width ?: 0
                 if (parentW > 0) {
@@ -164,7 +177,11 @@ class BlockActivity : Activity() {
                     bar.layoutParams = lp
                 }
             }
-            handler.postDelayed(this, 100L)
+            val wave = kotlin.math.sin((System.currentTimeMillis() % 3200L) / 3200.0 * Math.PI * 2.0).toFloat()
+            val ringScale = 0.86f + (0.5f + 0.5f * wave) * 0.20f
+            breathRingRef?.scaleX = ringScale
+            breathRingRef?.scaleY = ringScale
+            handler.postDelayed(this, 90L)
         }
     }
 
@@ -347,12 +364,43 @@ class BlockActivity : Activity() {
         } else {
             null
         }
-        if (Prefs.isBreathPauseEnabled(this)) {
-            breathDone = false
-            breathEndsAtMs = System.currentTimeMillis() + BREATH_DURATION_MS
-        } else {
+        scheduleFrictionBreath()
+    }
+
+    private fun scheduleFrictionBreath() {
+        if (!Prefs.isBreathPauseEnabled(this)) {
             breathDone = true
             breathEndsAtMs = 0L
+            return
+        }
+        val startedAt = System.currentTimeMillis()
+        breathDone = false
+        breathTotalMs = BREATH_SHORT_MS
+        breathPromptText = "Take a calm breath before asking."
+        breathEndsAtMs = startedAt + breathTotalMs
+        val appCtx = applicationContext
+        val pkg = targetPkg
+        val tok = requestToken
+        if (pkg.isNotBlank()) {
+            Thread {
+                val opensToday = try {
+                    HistoryStore.appTodayStats(appCtx, pkg).blocks
+                } catch (_: Throwable) {
+                    1
+                }
+                val (targetMs, prompt) = when {
+                    opensToday >= 6 -> BREATH_LONG_MS to "Still want to open $appLabel right now?"
+                    opensToday >= 3 -> BREATH_MID_MS to "You have checked this a few times today. Pause for a moment."
+                    else -> BREATH_SHORT_MS to "Take a calm breath before asking."
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || tok != requestToken || breathDone) return@runOnUiThread
+                    breathTotalMs = targetMs
+                    breathPromptText = prompt
+                    breathEndsAtMs = startedAt + targetMs
+                    breathPromptRef?.text = prompt
+                }
+            }.start()
         }
     }
 
@@ -366,6 +414,8 @@ class BlockActivity : Activity() {
         breathBannerRef = null
         breathLabelRef = null
         breathFillRef = null
+        breathRingRef = null
+        breathPromptRef = null
         inputRef = null
         sendBtnRef = null
         sendIconRef = null
@@ -661,13 +711,7 @@ class BlockActivity : Activity() {
                         if (isFinishing || isDestroyed) return@postDelayed
                         pendingVerdict = null
                         stampAnimLock = false
-                        if (Prefs.isBreathPauseEnabled(this@BlockActivity)) {
-                            breathDone = false
-                            breathEndsAtMs = System.currentTimeMillis() + BREATH_DURATION_MS
-                        } else {
-                            breathDone = true
-                            breathEndsAtMs = 0L
-                        }
+                        scheduleFrictionBreath()
                         buildScreen()
                     }, 560L)
                 }
@@ -1008,12 +1052,40 @@ class BlockActivity : Activity() {
                     topMargin = Ui.dp(this@BlockActivity, 16)
                 }
             }
-            val labelTv = Ui.noBreak(TextView(this).apply {
-                text = "Take a breath \u00B7 5s"
+            val ringView = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(30, Color.red(Ui.SAGE), Color.green(Ui.SAGE), Color.blue(Ui.SAGE)))
+                    setStroke(hairlinePx(), Ui.SAGE)
+                }
+            }
+            val headerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val labelTv = TextView(this).apply {
+                text = "Take a breath \u00B7 ${(breathTotalMs / 1000L)}s"
                 typeface = Ui.SANS_MEDIUM
-                textSize = 13f
+                textSize = 13.5f
                 setTextColor(Ui.SAGE)
+            }
+            Ui.noBreak(labelTv)
+            val promptTv = TextView(this).apply {
+                text = breathPromptText
+                typeface = Ui.SANS
+                textSize = 12f
+                setTextColor(Ui.MUTED)
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            textCol.addView(labelTv)
+            textCol.addView(promptTv)
+            headerRow.addView(ringView, LinearLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26)).apply {
+                marginEnd = Ui.dp(this@BlockActivity, 11)
             })
+            headerRow.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
             val trackBgCol = if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21")
             val track = FrameLayout(this).apply {
                 background = Ui.roundRect(trackBgCol, Ui.dpf(this@BlockActivity, 3f))
@@ -1022,15 +1094,17 @@ class BlockActivity : Activity() {
                 background = Ui.roundRect(Ui.SAGE, Ui.dpf(this@BlockActivity, 3f))
             }
             track.addView(fill, FrameLayout.LayoutParams(0, Ui.dp(this, 5)))
-            breathCard.addView(labelTv)
+            breathCard.addView(headerRow)
             breathCard.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 5)).apply {
-                topMargin = Ui.dp(this@BlockActivity, 10)
+                topMargin = Ui.dp(this@BlockActivity, 12)
                 bottomMargin = Ui.dp(this@BlockActivity, 12)
             })
             breathCard.addView(Ui.creamButton(this, "Go back") { goHomeAndFinish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)))
 
             breathBannerRef = breathCard
             breathLabelRef = labelTv
+            breathPromptRef = promptTv
+            breathRingRef = ringView
             breathFillRef = fill
             list.addView(breathCard)
         } else if (!breathDone && (chatMessages.isNotEmpty() || lastError != null)) {
@@ -1152,82 +1226,355 @@ class BlockActivity : Activity() {
             list.addView(gatekeeperBubble(reply))
         }
 
-        val ticket = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = TicketBackgroundDrawable(this@BlockActivity, Ui.TICKET_BG, showPerforation = true, splitFraction = 0.72f)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@BlockActivity, 126)).apply {
+        TicketTearAudio.warmUp()
+
+        val ticketH = Ui.dp(this, 142)
+        val notchR = Ui.dpf(this, 8f)
+        val outerR = Ui.dpf(this, 20f)
+        val seamR = Ui.dpf(this, 4f)
+        val strokeW = Ui.dpf(this, 0.85f).coerceAtLeast(1f)
+
+        val leftHalfDrawable = object : Drawable() {
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.TICKET_BG }
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+                color = Ui.TICKET_DIV
+            }
+            private val p = Path()
+            private val arcRect = RectF()
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val l = b.left.toFloat()
+                val t = b.top.toFloat()
+                val r = b.right.toFloat()
+                val bt = b.bottom.toFloat()
+                val midY = t + b.height() * 0.5f
+                val lNotch = notchR * 0.72f
+                p.reset()
+                p.moveTo(l + outerR, t)
+                p.lineTo(r - notchR, t)
+                arcRect.set(r - notchR, t - notchR, r + notchR, t + notchR)
+                p.arcTo(arcRect, 180f, -90f, false)
+                p.lineTo(r, bt - notchR)
+                arcRect.set(r - notchR, bt - notchR, r + notchR, bt + notchR)
+                p.arcTo(arcRect, -90f, -90f, false)
+                p.lineTo(l + outerR, bt)
+                p.quadTo(l, bt, l, bt - outerR)
+                p.lineTo(l, midY + lNotch)
+                arcRect.set(l - lNotch, midY - lNotch, l + lNotch, midY + lNotch)
+                p.arcTo(arcRect, 90f, -180f, false)
+                p.lineTo(l, t + outerR)
+                p.quadTo(l, t, l + outerR, t)
+                p.close()
+                canvas.drawPath(p, fillPaint)
+                canvas.drawPath(p, strokePaint)
+            }
+            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; strokePaint.alpha = alpha }
+            override fun setColorFilter(cf: ColorFilter?) { fillPaint.colorFilter = cf }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+
+        val rightHalfDrawable = object : Drawable() {
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.TICKET_BG }
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+                color = Ui.TICKET_DIV
+            }
+            private val p = Path()
+            private val arcRect = RectF()
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val l = b.left.toFloat()
+                val t = b.top.toFloat()
+                val r = b.right.toFloat()
+                val bt = b.bottom.toFloat()
+                p.reset()
+                p.moveTo(l + notchR, t)
+                p.lineTo(r - outerR, t)
+                p.quadTo(r, t, r, t + outerR)
+                p.lineTo(r, bt - outerR)
+                p.quadTo(r, bt, r - outerR, bt)
+                p.lineTo(l + notchR, bt)
+                arcRect.set(l - notchR, bt - notchR, l + notchR, bt + notchR)
+                p.arcTo(arcRect, 0f, -90f, false)
+                p.lineTo(l, t + notchR)
+                arcRect.set(l - notchR, t - notchR, l + notchR, t + notchR)
+                p.arcTo(arcRect, 90f, -90f, false)
+                p.close()
+                canvas.drawPath(p, fillPaint)
+                canvas.drawPath(p, strokePaint)
+            }
+            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; strokePaint.alpha = alpha }
+            override fun setColorFilter(cf: ColorFilter?) { fillPaint.colorFilter = cf }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+
+        val tearHost = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ticketH).apply {
                 topMargin = Ui.dp(this@BlockActivity, 14)
                 bottomMargin = Ui.dp(this@BlockActivity, 8)
             }
         }
 
+        val revealPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(Ui.SAGE_SOFT, outerR, Ui.SAGE_BORDER, hairlinePx())
+            alpha = 0f
+            scaleX = 0.94f
+            scaleY = 0.94f
+        }
+        val revealTitle = TextView(this).apply {
+            text = "Opening $appLabel\u2026"
+            typeface = Ui.SERIF
+            textSize = 20f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.CENTER
+        }
+        val revealSub = TextView(this).apply {
+            text = "Auto-locks cleanly at 00:00 ($minutes min)"
+            typeface = Ui.SANS
+            textSize = 11.5f
+            setTextColor(Ui.MUTED)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
+        }
+        revealPanel.addView(revealTitle)
+        revealPanel.addView(revealSub)
+        tearHost.addView(revealPanel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val ticketRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+        }
+
         val mainPart = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
+            background = leftHalfDrawable
             setPadding(Ui.dp(this@BlockActivity, 22), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 16))
-            addView(LinearLayout(this@BlockActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(
-                    Ui.capsLabel(this@BlockActivity, if (emergency) "Emergency Pass" else "Pass", Ui.TICKET_MUTED, 10.5f),
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                )
-                addView(TextView(this@BlockActivity).apply {
-                    text = appLabel
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 12f
-                    setTextColor(Ui.TICKET_MUTED)
-                    Ui.singleLineEllipsize(this)
-                })
-            })
-            addView(Ui.noBreak(TextView(this@BlockActivity).apply {
-                text = "$minutes min"
-                typeface = Ui.SERIF
-                textSize = 38f
-                setTextColor(Ui.TICKET_FG)
-                setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
-            }))
         }
+        val mainTopRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        mainTopRow.addView(
+            Ui.capsLabel(this, if (emergency) "Emergency Pass" else "Pass \u00B7 Valid Now", Ui.TICKET_MUTED, 10f),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val passAppTv = TextView(this).apply {
+            text = appLabel
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12f
+            setTextColor(Ui.TICKET_MUTED)
+        }
+        Ui.singleLineEllipsize(passAppTv)
+        mainTopRow.addView(passAppTv)
+        val passMinTv = TextView(this).apply {
+            text = "$minutes min"
+            typeface = Ui.SERIF
+            textSize = 38f
+            setTextColor(Ui.TICKET_FG)
+            setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
+        }
+        Ui.noBreak(passMinTv)
+        mainPart.addView(mainTopRow)
+        mainPart.addView(passMinTv)
 
         val pullBg = if (Ui.isLight) Color.parseColor("#2A3025") else Color.parseColor("#E3DCC7")
         val pullCircle = FrameLayout(this).apply {
-            background = Ui.roundRect(pullBg, Ui.dpf(this@BlockActivity, 21f), Ui.TICKET_DIV, hairlinePx())
-            addView(VectorIconView(this@BlockActivity, IconKind.ARROW_RIGHT, Ui.TICKET_FG, strokeDp = 2.0f), FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 17), Ui.dp(this@BlockActivity, 17), Gravity.CENTER))
+            background = Ui.roundRect(pullBg, Ui.dpf(this@BlockActivity, 22f), Ui.TICKET_DIV, hairlinePx())
         }
+        pullCircle.addView(
+            VectorIconView(this, IconKind.ARROW_RIGHT, Ui.TICKET_FG, strokeDp = 2.0f),
+            FrameLayout.LayoutParams(Ui.dp(this, 17), Ui.dp(this, 17), Gravity.CENTER)
+        )
+        val pullPctTv = TextView(this).apply {
+            text = "DRAG"
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 9.5f
+            setTextColor(Ui.TICKET_MUTED)
+        }
+        Ui.noBreak(pullPctTv)
 
         val stubPart = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            background = rightHalfDrawable
             isClickable = true
             isFocusable = true
-            addView(Ui.capsLabel(this@BlockActivity, "Pull", Ui.TICKET_MUTED, 10.5f))
-            addView(pullCircle, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 42), Ui.dp(this@BlockActivity, 42)).apply {
-                topMargin = Ui.dp(this@BlockActivity, 8)
-            })
-            setOnClickListener {
-                IconAnim.tapBounce(pullCircle)
-                launchUnlockedApp()
+        }
+        stubPart.addView(Ui.capsLabel(this, "Pull", Ui.TICKET_MUTED, 10f))
+        stubPart.addView(pullCircle, LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)).apply {
+            topMargin = Ui.dp(this@BlockActivity, 7)
+            bottomMargin = Ui.dp(this@BlockActivity, 5)
+        })
+        stubPart.addView(pullPctTv)
+
+        ticketRow.addView(mainPart, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.72f))
+        ticketRow.addView(stubPart, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.28f))
+        tearHost.addView(ticketRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val seamDotCount = 12
+        val seamDots = ArrayList<View>(seamDotCount)
+        val seamCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        for (i in 0 until seamDotCount) {
+            val dot = View(this).apply {
+                background = Ui.roundRect(Ui.TICKET_DIV, seamR)
+            }
+            seamDots.add(dot)
+            val lp = LinearLayout.LayoutParams(Ui.dp(this, 2).coerceAtLeast(2), 0, 1f).apply {
+                topMargin = Ui.dp(this@BlockActivity, 2)
+                bottomMargin = Ui.dp(this@BlockActivity, 2)
+            }
+            seamCol.addView(dot, lp)
+        }
+        tearHost.addView(seamCol, FrameLayout.LayoutParams(Ui.dp(this, 4), ticketH - Ui.dp(this, 22), Gravity.TOP or Gravity.START).apply {
+            topMargin = Ui.dp(this@BlockActivity, 11)
+        })
+        tearHost.post {
+            seamCol.translationX = tearHost.width * 0.72f - seamCol.width * 0.5f
+        }
+
+        val maxDragPx = Ui.dpf(this, 108f)
+        var startRawX = 0f
+        var tearFrac = 0f
+        var lastSnappedDots = 0
+        var hit30 = false
+        var hit60 = false
+        var tearCompleted = false
+
+        fun applyTearVisual(f: Float) {
+            tearFrac = f.coerceIn(0f, 1f)
+            stubPart.translationX = tearFrac * Ui.dpf(this, 76f)
+            stubPart.translationY = tearFrac * Ui.dpf(this, 18f)
+            stubPart.rotation = tearFrac * 13f
+            mainPart.translationX = -tearFrac * Ui.dpf(this, 7f)
+            mainPart.rotation = -tearFrac * 1.4f
+            pullPctTv.text = if (tearFrac > 0.04f) "${(tearFrac * 100f).toInt()}%" else "DRAG"
+
+            val snapped = (tearFrac * seamDotCount * 1.25f).toInt()
+            if (snapped > lastSnappedDots && !tearCompleted) {
+                lastSnappedDots = snapped
+                TicketTearAudio.playFiberTick()
+            }
+            for (i in 0 until seamDotCount) {
+                val gone = i < snapped
+                seamDots[i].alpha = if (gone) 0f else 1f
+                seamDots[i].scaleY = if (gone) 0.2f else 1f
+            }
+            if (tearFrac >= 0.30f && !hit30) {
+                hit30 = true
+                stubPart.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            if (tearFrac >= 0.60f && !hit60) {
+                hit60 = true
+                stubPart.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
         }
 
-        var downX = 0f
+        fun resetTearVisual() {
+            lastSnappedDots = 0
+            hit30 = false
+            hit60 = false
+            tearFrac = 0f
+            stubPart.animate().translationX(0f).translationY(0f).rotation(0f).setDuration(300L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+            mainPart.animate().translationX(0f).rotation(0f).setDuration(300L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+            for (dot in seamDots) {
+                dot.animate().alpha(1f).scaleY(1f).setDuration(220L).start()
+            }
+            pullPctTv.text = "DRAG"
+        }
+
+        fun finishTearAndLaunch() {
+            if (tearCompleted) return
+            tearCompleted = true
+            TicketTearAudio.playPaperRip()
+            stubPart.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            pullPctTv.text = "DONE"
+            for (dot in seamDots) {
+                dot.alpha = 0f
+            }
+            stubPart.animate()
+                .translationX(Ui.dpf(this, 138f))
+                .translationY(Ui.dpf(this, 48f))
+                .rotation(26f)
+                .alpha(0f)
+                .setDuration(380L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+            mainPart.animate()
+                .translationX(-Ui.dpf(this, 24f))
+                .rotation(-3f)
+                .alpha(0f)
+                .setDuration(360L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+            revealPanel.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay(120L)
+                .setDuration(280L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+            handler.postDelayed({
+                if (!isFinishing && !isDestroyed) launchUnlockedApp()
+            }, 460L)
+        }
+
         stubPart.setOnTouchListener { v, event ->
+            if (tearCompleted) return@setOnTouchListener true
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = event.x; false }
-                MotionEvent.ACTION_UP -> {
-                    if (abs(event.x - downX) > Ui.dp(this, 18)) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    stubPart.animate().cancel()
+                    mainPart.animate().cancel()
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - startRawX).coerceAtLeast(0f)
+                    applyTearVisual(dx / maxDragPx)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (tearFrac >= 0.72f) {
+                        finishTearAndLaunch()
+                    } else if (abs(event.rawX - startRawX) < Ui.dpf(this, 10f)) {
                         IconAnim.tapBounce(pullCircle)
-                        launchUnlockedApp()
-                        true
-                    } else v.performClick()
+                        v.performClick()
+                    } else {
+                        resetTearVisual()
+                    }
+                    true
                 }
                 else -> false
             }
         }
 
-        ticket.addView(mainPart, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.72f))
-        ticket.addView(stubPart, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.28f))
-        list.addView(ticket)
+        list.addView(tearHost)
+        val tearHint = TextView(this).apply {
+            text = "Drag PULL right to tear & open $appLabel"
+            typeface = Ui.SANS
+            textSize = 11.5f
+            setTextColor(Ui.DIM)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
+        }
+        list.addView(tearHint)
 
         scroll.addView(list)
         outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -1630,7 +1977,9 @@ class BlockActivity : Activity() {
 
     companion object {
         const val EXTRA_PACKAGE = "extra_pkg"
-        private const val BREATH_DURATION_MS = 5_000L
+        private const val BREATH_SHORT_MS = 3_000L
+        private const val BREATH_MID_MS = 7_000L
+        private const val BREATH_LONG_MS = 12_000L
         private const val EMERGENCY_PASS_MIN = 3
     }
 }

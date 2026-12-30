@@ -553,7 +553,7 @@ object WeeklyDigest {
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
-        canvas.drawText("AWARENESS 5.0", contentLeft, y + 12f * scale, textPaint)
+        canvas.drawText("AWARENESS 5.2", contentLeft, y + 12f * scale, textPaint)
 
         // Dynamic rotated stamp box (-7 deg) guaranteed not to clip outside margin
         val stampColor = when (model.stampTone) {

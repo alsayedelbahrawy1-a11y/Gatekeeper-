@@ -61,13 +61,15 @@ object Hadith {
         return loaded
     }
 
-    /** حديث النهاردة، أو نص فاضي لو الملف مش مقروء. */
-    fun today(context: Context): String {
-        val lines = all(context)
-        if (lines.isEmpty()) return ""
-        val index = Math.floorMod(dayNumber(), lines.size.toLong()).toInt()
-        return lines[index]
+    fun todayEntry(context: Context): HadithEntry? {
+        val list = entries(context).filter { it.display.isNotEmpty() || it.arabic.isNotEmpty() }
+        if (list.isEmpty()) return null
+        val index = Math.floorMod(dayNumber(), list.size.toLong()).toInt()
+        return list[index]
     }
+
+    /** حديث النهاردة، أو نص فاضي لو الملف مش مقروء. */
+    fun today(context: Context): String = todayEntry(context)?.display ?: ""
 
     /**
      * يختار حديث مناسب للموقف (فضل الوقت / العلم / الجد في العمل / الصبر وضبط النفس)
@@ -106,7 +108,17 @@ object Hadith {
             val hay = (entry.theme + " " + entry.book + " " + entry.collection).lowercase(Locale.ROOT)
             keywords.any { kw -> hay.contains(kw) }
         }
-        val pool = if (matched.isNotEmpty()) matched else allEntries
+        val favIds = Prefs.favoriteHadithIds(context)
+        val favPool = if ((moment == HadithMoment.HOLD || moment == HadithMoment.ESCALATED_HOLD) && favIds.isNotEmpty()) {
+            allEntries.filter { it.id in favIds }
+        } else {
+            emptyList()
+        }
+        val pool = when {
+            favPool.isNotEmpty() && Random.nextFloat() < 0.65f -> favPool
+            matched.isNotEmpty() -> matched
+            else -> allEntries
+        }
 
         val recent = readRecentIds(context)
         val fresh = pool.filter { it.id !in recent }

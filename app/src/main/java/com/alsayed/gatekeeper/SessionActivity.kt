@@ -75,6 +75,7 @@ class SessionActivity : Activity() {
     private var flowStyleChipRef: TextView? = null
     private var holdEndAction: (() -> Unit)? = null
 
+    private var launchRitualRef: LaunchRitualView? = null
     private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
 
     /** جلسات Focus/Flow فاتحة افتراضياً في اللايت مود، إلا لو المستخدم ثبّتها غامقة. */
@@ -227,6 +228,18 @@ class SessionActivity : Activity() {
         refreshScreen()
     }
 
+    private fun showLaunchRitualAndStart(onStart: () -> Unit) {
+        val ritual = LaunchRitualView(this, darkMode = sessionIsDark()) {
+            launchRitualRef = null
+            if (!isFinishing && !isDestroyed) {
+                onStart()
+            }
+        }
+        launchRitualRef = ritual
+        setContentView(ritual)
+        applySessionWindow()
+    }
+
     private fun handleStartIntent(intent: Intent?): Boolean {
         if (intent != null && intent.getBooleanExtra(EXTRA_START_FLOW, false)) {
             intent.removeExtra(EXTRA_START_FLOW)
@@ -244,9 +257,10 @@ class SessionActivity : Activity() {
                 refreshScreen()
                 return true
             }
-            Prefs.startFlowSession(this, flowTask)
-            applySessionWindow()
-            renderFlowActive()
+            showLaunchRitualAndStart {
+                Prefs.startFlowSession(this, flowTask)
+                renderFlowActive()
+            }
             return true
         }
         if (intent == null || !intent.hasExtra(EXTRA_START_MINUTES)) return false
@@ -264,7 +278,9 @@ class SessionActivity : Activity() {
             return false
         }
         val task = extraTask ?: Prefs.continueTask(this)
-        startSessionMinutes(minutes, task)
+        showLaunchRitualAndStart {
+            startSessionMinutes(minutes, task)
+        }
         return true
     }
 
@@ -363,6 +379,8 @@ class SessionActivity : Activity() {
     }
 
     override fun onPause() {
+        launchRitualRef?.finishImmediately()
+        launchRitualRef = null
         cancelHoldToEnd()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)

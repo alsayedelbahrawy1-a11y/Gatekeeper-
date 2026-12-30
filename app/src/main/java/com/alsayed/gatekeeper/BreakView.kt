@@ -20,10 +20,11 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * خلفية الاستراحة الهادية (#131C16 + هالة تنفس بطيئة 8 ثوانٍ + موجات أفق منخفضة).
+ * خلفية الاستراحة الهادية (تدعم الوضع الفاتح #E9EEE2 والغامق #131C16).
  * في الـ Portrait: هالة + 3 دوائر تنفس خفيفة + موجات هادية.
  * في الـ Landscape: هالة ناعمة في اليمين المفتوح بدون دوائر، وموجات مرفوعة بالكامل فوق الزرار السفلي.
  */
@@ -46,16 +47,6 @@ internal class BreakCalmCanvasView(
     private val bgGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(
-                Color.argb(255, 198, 213, 176),
-                Color.argb(115, 143, 181, 106),
-                Color.argb(0, 19, 28, 22)
-            ),
-            floatArrayOf(0f, 0.50f, 1f),
-            Shader.TileMode.CLAMP
-        )
     }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -76,11 +67,15 @@ internal class BreakCalmCanvasView(
     private var cachedBgW = -1f
     private var cachedBgH = -1f
     private var cachedBgFinished = false
+    private var cachedBgDark = true
+    private var cachedHaloDark = !darkMode
     private var cachedMaskW = -1f
     private var cachedMaskH = -1f
+    private var cachedMaskDark = true
     private var cachedWaveW = -1f
     private var cachedWaveH = -1f
     private var cachedWaveInset = -1f
+    private var cachedWaveDark = true
     private val waveShaders = arrayOfNulls<Shader>(6)
 
     private val frameRunnable = object : Runnable {
@@ -132,7 +127,6 @@ internal class BreakCalmCanvasView(
         super.onDetachedFromWindow()
     }
 
-    /** ارتفاع شريط الأزرار تحت: الموجات والهالة مبترسمش تحته. */
     fun setBottomInset(px: Float) {
         val v = if (px < 0f) 0f else px
         if (v != bottomInsetPx) {
@@ -142,12 +136,14 @@ internal class BreakCalmCanvasView(
         }
     }
 
-    /** الوضع الفاتح: خلفية #E9EEE2 بدل الحبر الغامق. */
     fun setDarkMode(dark: Boolean) {
         if (darkMode == dark) return
         darkMode = dark
         bgPaint.color = if (dark) Color.parseColor("#131C16") else Color.parseColor("#E9EEE2")
         cachedBgW = -1f
+        cachedMaskW = -1f
+        cachedWaveW = -1f
+        waveShaders[0] = null
         invalidate()
     }
 
@@ -156,7 +152,6 @@ internal class BreakCalmCanvasView(
             finished = done
             cachedBgW = -1f
             invalidate()
-            // الشاشة المخلّصة ثابتة: مفيش سبب نشغّل أنيميشن وراها.
             if (done) {
                 stopFrameLoop()
                 lastFrameMs = 0L
@@ -168,41 +163,87 @@ internal class BreakCalmCanvasView(
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
+    private fun ensureHaloShader() {
+        if (cachedHaloDark == darkMode && haloPaint.shader != null) return
+        cachedHaloDark = darkMode
+        haloPaint.shader = if (darkMode) {
+            RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(255, 198, 213, 176),
+                    Color.argb(115, 143, 181, 106),
+                    Color.argb(0, 19, 28, 22)
+                ),
+                floatArrayOf(0f, 0.50f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(185, 105, 142, 82),
+                    Color.argb(72, 132, 165, 106),
+                    Color.argb(0, 233, 238, 226)
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+    }
+
     private fun ensureBgGlow(w: Float, h: Float) {
-        if (w == cachedBgW && h == cachedBgH && finished == cachedBgFinished) return
+        if (w == cachedBgW && h == cachedBgH && finished == cachedBgFinished && darkMode == cachedBgDark) return
         cachedBgW = w
         cachedBgH = h
         cachedBgFinished = finished
+        cachedBgDark = darkMode
         val isLand = w > h
         val gx = w * (if (isLand) 0.66f else 0.50f)
         val gy = h * (if (isLand) 0.44f else 0.42f)
         val gr = max(w, h) * 0.70f
-        bgGlowPaint.shader = RadialGradient(
-            gx, gy, gr.coerceAtLeast(1f),
-            intArrayOf(
-                if (finished) Color.argb(122, 54, 78, 56) else Color.argb(158, 34, 50, 38),
-                Color.argb(64, 22, 34, 25),
-                Color.argb(0, 19, 28, 22)
-            ),
-            floatArrayOf(0f, 0.58f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        bgGlowPaint.shader = if (darkMode) {
+            RadialGradient(
+                gx, gy, gr.coerceAtLeast(1f),
+                intArrayOf(
+                    if (finished) Color.argb(122, 54, 78, 56) else Color.argb(158, 34, 50, 38),
+                    Color.argb(64, 22, 34, 25),
+                    Color.argb(0, 19, 28, 22)
+                ),
+                floatArrayOf(0f, 0.58f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            RadialGradient(
+                gx, gy, gr.coerceAtLeast(1f),
+                intArrayOf(
+                    if (finished) Color.argb(155, 206, 221, 193) else Color.argb(165, 214, 227, 202),
+                    Color.argb(70, 224, 233, 215),
+                    Color.argb(0, 233, 238, 226)
+                ),
+                floatArrayOf(0f, 0.58f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
     }
 
     private fun ensureMask(w: Float, h: Float, usableH: Float) {
-        if (w == cachedMaskW && h == cachedMaskH) return
+        if (w == cachedMaskW && h == cachedMaskH && darkMode == cachedMaskDark) return
         cachedMaskW = w
         cachedMaskH = h
+        cachedMaskDark = darkMode
         val isLand = w > h
         val mx = w * (if (isLand) 0.24f else 0.50f)
         val my = usableH * (if (isLand) 0.46f else 0.39f)
         val mr = min(w, h) * (if (isLand) 0.56f else 0.42f)
+        val r = if (darkMode) 19 else 233
+        val g = if (darkMode) 28 else 238
+        val b = if (darkMode) 22 else 226
         maskPaint.shader = RadialGradient(
             mx, my, mr.coerceAtLeast(1f),
             intArrayOf(
-                Color.argb(173, 19, 28, 22),
-                Color.argb(66, 19, 28, 22),
-                Color.argb(0, 19, 28, 22)
+                Color.argb(173, r, g, b),
+                Color.argb(66, r, g, b),
+                Color.argb(0, r, g, b)
             ),
             floatArrayOf(0f, 0.62f, 1f),
             Shader.TileMode.CLAMP
@@ -210,12 +251,23 @@ internal class BreakCalmCanvasView(
     }
 
     private fun ensureWaveShaders(w: Float, h: Float, usableH: Float) {
-        if (w == cachedWaveW && h == cachedWaveH && usableH == cachedWaveInset && waveShaders[0] != null) return
+        if (w == cachedWaveW && h == cachedWaveH && usableH == cachedWaveInset && darkMode == cachedWaveDark && waveShaders[0] != null) return
         cachedWaveW = w
         cachedWaveH = h
         cachedWaveInset = usableH
+        cachedWaveDark = darkMode
         val isLand = w > h
         val s = min(w, h) / 360f
+        val c0r = if (darkMode) 198 else 96
+        val c0g = if (darkMode) 213 else 132
+        val c0b = if (darkMode) 176 else 74
+        val c1r = if (darkMode) 143 else 132
+        val c1g = if (darkMode) 181 else 166
+        val c1b = if (darkMode) 106 else 108
+        val bgR = if (darkMode) 19 else 233
+        val bgG = if (darkMode) 28 else 238
+        val bgB = if (darkMode) 22 else 226
+
         if (isLand) {
             val fadeBot = usableH * 0.75f
             for (i in 0 until 6) {
@@ -224,13 +276,13 @@ internal class BreakCalmCanvasView(
                 val yRight = lerp(usableH * 0.34f, usableH * 0.60f, f)
                 val amp = lerp(12f, 22f, sin(f * PI.toFloat())) * s
                 val topY = min(yLeft, yRight) - amp
-                val a0 = ((0.036f - f * 0.004f) * 255f).toInt().coerceIn(0, 255)
+                val a0 = (((if (darkMode) 0.036f else 0.065f) - f * 0.005f) * 255f).toInt().coerceIn(0, 255)
                 waveShaders[i] = LinearGradient(
                     0f, topY, 0f, fadeBot,
                     intArrayOf(
-                        Color.argb(a0, 198, 213, 176),
-                        Color.argb(3, 143, 181, 106),
-                        Color.argb(0, 19, 28, 22)
+                        Color.argb(a0, c0r, c0g, c0b),
+                        Color.argb(8, c1r, c1g, c1b),
+                        Color.argb(0, bgR, bgG, bgB)
                     ),
                     floatArrayOf(0f, 0.65f, 1f),
                     Shader.TileMode.CLAMP
@@ -242,13 +294,13 @@ internal class BreakCalmCanvasView(
                 val f = i / 4f
                 val yc = usableH * lerp(0.69f, 0.82f, f)
                 val amp = lerp(16f, 24f, sin(f * PI.toFloat())) * s
-                val a0 = ((0.032f - f * 0.004f) * 255f).toInt().coerceIn(0, 255)
+                val a0 = (((if (darkMode) 0.032f else 0.06f) - f * 0.005f) * 255f).toInt().coerceIn(0, 255)
                 waveShaders[i] = LinearGradient(
                     0f, yc - amp, 0f, fadeBot,
                     intArrayOf(
-                        Color.argb(a0, 198, 213, 176),
-                        Color.argb(3, 143, 181, 106),
-                        Color.argb(0, 19, 28, 22)
+                        Color.argb(a0, c0r, c0g, c0b),
+                        Color.argb(8, c1r, c1g, c1b),
+                        Color.argb(0, bgR, bgG, bgB)
                     ),
                     floatArrayOf(0f, 0.65f, 1f),
                     Shader.TileMode.CLAMP
@@ -266,20 +318,19 @@ internal class BreakCalmCanvasView(
         val isLand = w > h
         val s = min(w, h) / 360f
         val piF = PI.toFloat()
-        // مساحة الرسم = الشاشة ناقص شريط الأزرار اللي تحت.
         val usableH = (h - bottomInsetPx).coerceAtLeast(h * 0.55f)
 
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         ensureBgGlow(w, h)
         canvas.drawRect(0f, 0f, w, h, bgGlowPaint)
 
-        // دورة تنفس هادية كل 8 ثوانٍ.
         val breath = 0.5f - 0.5f * cos((simTime / 8.0f) * piF * 2f)
         val bx = w * (if (isLand) 0.66f else 0.50f)
         val by = usableH * (if (isLand) 0.44f else 0.43f)
         val haloR = (if (isLand) lerp(110f, 150f, breath) else lerp(108f, 152f, breath)) * s
         val haloA = if (finished) 0.14f else lerp(0.06f, 0.14f, breath)
 
+        ensureHaloShader()
         haloPaint.alpha = (haloA * 255f).toInt().coerceIn(0, 255)
         canvas.save()
         canvas.translate(bx, by)
@@ -296,10 +347,12 @@ internal class BreakCalmCanvasView(
                     val f = i / (ringCount - 1f)
                     val r = (lerp(74f, 148f, f) + breath * lerp(10f, 18f, f)) * s
                     val alpha = (if (finished) 0.08f else lerp(0.07f, 0.15f, breath)) * (1f - f * 0.35f)
-                    ringPaint.color = if (i == 0) {
-                        Color.argb((alpha * 1.15f * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                    ringPaint.color = if (darkMode) {
+                        if (i == 0) Color.argb((alpha * 1.15f * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                        else Color.argb((alpha * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
                     } else {
-                        Color.argb((alpha * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                        if (i == 0) Color.argb((alpha * 1.45f * 255f).toInt().coerceIn(0, 255), 68, 100, 55)
+                        else Color.argb((alpha * 1.25f * 255f).toInt().coerceIn(0, 255), 96, 132, 74)
                     }
                     ringPaint.strokeWidth = (if (i == 0) 1.0f else 0.75f) * s
                     canvas.drawCircle(bx, by, r, ringPaint)
@@ -338,16 +391,17 @@ internal class BreakCalmCanvasView(
                 canvas.drawPath(fillPath, fillPaint)
                 fillPaint.shader = null
 
-                strokePaint.color = if (isHero) {
-                    Color.argb(((0.18f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                strokePaint.color = if (darkMode) {
+                    if (isHero) Color.argb(((0.18f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                    else Color.argb(((0.14f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
                 } else {
-                    Color.argb(((0.14f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                    if (isHero) Color.argb(((0.22f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 68, 100, 55)
+                    else Color.argb(((0.15f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 96, 132, 74)
                 }
                 strokePaint.strokeWidth = (if (isHero) 1.15f else 0.85f) * s
                 canvas.drawPath(path, strokePaint)
             }
         } else {
-            // Landscape: مفيش دوائر منفصلة؛ موجات ناعمة مرفوعة بالكامل فوق زرار Skip break.
             val bands = 6
             val steps = 80
             val fadeBot = h * 0.75f
@@ -383,10 +437,12 @@ internal class BreakCalmCanvasView(
                 canvas.drawPath(fillPath, fillPaint)
                 fillPaint.shader = null
 
-                strokePaint.color = if (isHero) {
-                    Color.argb(((0.24f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                strokePaint.color = if (darkMode) {
+                    if (isHero) Color.argb(((0.24f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                    else Color.argb(((0.17f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
                 } else {
-                    Color.argb(((0.17f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                    if (isHero) Color.argb(((0.24f - f * 0.03f) * 255f).toInt().coerceIn(0, 255), 68, 100, 55)
+                    else Color.argb(((0.16f - f * 0.02f) * 255f).toInt().coerceIn(0, 255), 96, 132, 74)
                 }
                 strokePaint.strokeWidth = (if (isHero) 1.20f else 0.85f) * s
                 canvas.drawPath(path, strokePaint)
@@ -407,7 +463,8 @@ class BreakView(
     private val isLongBreak: Boolean,
     onSkip: () -> Unit,
     private val nextSessionMinutes: Int = 25,
-    private val onStartNext: (() -> Unit)? = null
+    private val onStartNext: (() -> Unit)? = null,
+    private val darkMode: Boolean = true
 ) : FrameLayout(activity) {
 
     private val safeMinutes: Int = breakMinutes.coerceAtLeast(1)
@@ -438,9 +495,18 @@ class BreakView(
         if (isLandscape) 78f else 66f
     }
 
+    private fun chipBgColor(): Int =
+        if (darkMode) Color.parseColor("#C416180F") else Color.parseColor("#F2F7F4EA")
+
+    private fun chipBorderColor(sageTint: Boolean): Int = if (darkMode) {
+        if (sageTint) Color.parseColor("#44C6D5B0") else Color.parseColor("#26F2F1E8")
+    } else {
+        if (sageTint) Ui.SAGE_BORDER else Ui.LINE_STRONG
+    }
+
     private fun pillChip(activity: Activity, label: String, sageTint: Boolean = false): TextView {
-        val textColor = if (sageTint) Ui.SAGE else Color.parseColor("#D6DCCD")
-        val borderColor = if (sageTint) Color.parseColor("#44C6D5B0") else Color.parseColor("#26F2F1E8")
+        val textColor = if (sageTint) Ui.SAGE else if (darkMode) Color.parseColor("#D6DCCD") else Ui.TEXT
+        val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
         return Ui.noBreak(TextView(activity).apply {
             text = label
             typeface = Ui.SANS_MEDIUM
@@ -448,12 +514,7 @@ class BreakView(
             letterSpacing = 0.04f
             setTextColor(textColor)
             gravity = Gravity.CENTER
-            background = Ui.roundRect(
-                Color.parseColor("#C416180F"),
-                Ui.dpf(activity, 18f),
-                borderColor,
-                Ui.dp(activity, 1).coerceAtLeast(1)
-            )
+            background = Ui.roundRect(chipBgColor(), Ui.dpf(activity, 18f), chipBorderColor(sageTint), strokePx)
             setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0)
         })
     }
@@ -463,7 +524,9 @@ class BreakView(
         isFocusable = true
         layoutDirection = View.LAYOUT_DIRECTION_LTR
 
-        backdropView = BreakCalmCanvasView(activity, showBreathRings = true)
+        backdropView = BreakCalmCanvasView(activity, showBreathRings = true).apply {
+            setDarkMode(darkMode)
+        }
         addView(backdropView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         val titleView = Ui.singleLineEllipsize(TextView(activity).apply {
@@ -473,11 +536,14 @@ class BreakView(
             setTextColor(Ui.TEXT)
         })
 
+        val subColor = if (darkMode) Color.parseColor("#C2CABA") else Ui.MUTED
+        val bodyColor = if (darkMode) Color.parseColor("#D1D8CA") else Ui.MUTED
+
         metadataView = Ui.singleLineEllipsize(TextView(activity).apply {
             text = "$safeMinutes minute break \u00B7 Apps locked"
             typeface = Ui.SANS_MEDIUM
             textSize = if (isLandscape) 11.5f else 12f
-            setTextColor(Color.parseColor("#C2CABA"))
+            setTextColor(subColor)
             setPadding(0, Ui.dp(activity, 1), 0, 0)
         })
 
@@ -534,7 +600,7 @@ class BreakView(
             }
             typeface = Ui.SANS_MEDIUM
             textSize = if (isLandscape) 12.5f else 13f
-            setTextColor(Color.parseColor("#D1D8CA"))
+            setTextColor(bodyColor)
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             setLineSpacing(Ui.dpf(activity, 2f), 1.15f)
             setPadding(
@@ -545,8 +611,9 @@ class BreakView(
             )
         }
 
+        val trackBgCol = if (darkMode) Color.parseColor("#44F2F1E8") else Color.parseColor("#2616180F")
         val track = FrameLayout(activity).apply {
-            background = Ui.roundRect(Color.parseColor("#44F2F1E8"), Ui.dpf(activity, 2f))
+            background = Ui.roundRect(trackBgCol, Ui.dpf(activity, 2f))
         }
         trackFill = View(activity).apply {
             background = Ui.roundRect(Ui.SAGE, Ui.dpf(activity, 2f))
@@ -652,7 +719,6 @@ class BreakView(
 
         addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         Ui.applyStatusBarInset(root)
-        // الخلفية بتقف فوق زرار Skip break بالظبط، زي مشهد الجلسة.
         root.post {
             val btn = IntArray(2)
             val rootLoc = IntArray(2)
@@ -694,15 +760,15 @@ class BreakView(
         kindChip.text = "Break complete"
         kindChip.setTextColor(Ui.SAGE)
         kindChip.background = Ui.roundRect(
-            Color.parseColor("#C416180F"),
+            chipBgColor(),
             Ui.dpf(context, 18f),
-            Color.parseColor("#44C6D5B0"),
-            Ui.dp(context, 1).coerceAtLeast(1)
+            chipBorderColor(sageTint = true),
+            Ui.dpf(context, 0.75f).roundToInt().coerceAtLeast(1)
         )
         eyebrowView.text = "BREAK COMPLETE"
         countdownView.text = "00:00"
         restMessage.text = "Nice rest. Jump back into focus whenever you\u2019re ready."
-        trackFill.background = Ui.roundRect(Ui.CREAM, Ui.dpf(context, 2f))
+        trackFill.background = Ui.roundRect(if (darkMode) Ui.CREAM else Ui.SAGE, Ui.dpf(context, 2f))
         val lp = trackFill.layoutParams
         lp.width = trackTotalWidthPx
         trackFill.layoutParams = lp

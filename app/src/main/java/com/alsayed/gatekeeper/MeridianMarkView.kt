@@ -7,16 +7,13 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sin
 
 enum class MeridianState {
@@ -39,9 +36,8 @@ enum class MeridianColorMode {
 }
 
 /**
- * شعار Meridian v4 الجديد — بديل الساعة الرملية في كل التطبيق وعلى الإيصال.
- * في وضع Flow: كل نصف دايرة ليه نبضة ضوء مقفولة جواه بس (68°->-68° يمين و112°->248° شمال)
- * وتتلاشى بنعومة قبل الفتحتين — مستحيل تعبر الفراغ أو توصل النصين ببعض.
+ * شعار Sovereign Shield (1B) الموحّد في كل شاشات التطبيق وحالاته الثمانية:
+ * IDLE / PROGRESS / ACTIVE / PAUSED / FLOW (وميض مقفول داخل كل درع) / BREAK / HOLD / Receipt.
  */
 class MeridianMarkView(
     context: Context,
@@ -149,145 +145,98 @@ class MeridianMarkView(
             MeridianColorMode.AUTO -> if (Ui.isLight) MeridianColorMode.LIGHT else MeridianColorMode.DARK
             else -> colorMode
         }
-        val cutout = cutoutColorOverride ?: when (resolvedMode) {
-            MeridianColorMode.INK_ON_CREAM -> Color.parseColor("#F3EFE2")
-            MeridianColorMode.CREAM_ON_INK -> Color.parseColor("#191D16")
-            MeridianColorMode.LIGHT -> Ui.SURFACE
-            else -> Ui.SURFACE
-        }
         canvas.save()
         canvas.translate(ox, oy)
-        drawMark(canvas, size, progress, simTime, state, resolvedMode, cutout)
+        drawMark(canvas, size, progress, simTime, state, resolvedMode)
         canvas.restore()
     }
 
     companion object {
-        private val oval = RectF()
-        private val needlePath = Path()
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
+        private val leftPath = Path().apply {
+            moveTo(42.0f, 76.5f)
+            cubicTo(16.5f, 62.0f, 16.5f, 30.0f, 42.0f, 15.5f)
+            cubicTo(26.5f, 31.5f, 26.5f, 60.5f, 42.0f, 76.5f)
+            close()
         }
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
+        private val rightPath = Path().apply {
+            moveTo(58.0f, 76.5f)
+            cubicTo(83.5f, 62.0f, 83.5f, 30.0f, 58.0f, 15.5f)
+            cubicTo(73.5f, 31.5f, 73.5f, 60.5f, 58.0f, 76.5f)
+            close()
+        }
+        private val torsoPath = Path().apply {
+            moveTo(50f, 43.0f)
+            cubicTo(57.4f, 46.2f, 56.6f, 61.0f, 50f, 77.0f)
+            cubicTo(43.4f, 61.0f, 42.6f, 46.2f, 50f, 43.0f)
+            close()
         }
 
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val cometPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
         private data class Pal(
-            val track: Int,
-            val main: Int,
-            val tip: Int,
+            val topCol: Int,
+            val botCol: Int,
             val pearl: Int,
-            val hi: Int,
             val glow: Int,
-            val flowRgb: Triple<Int, Int, Int>,
+            val flowCore: Int,
+            val flowEdge: Int,
             val alpha: Float
         )
 
         private fun palette(state: MeridianState, mode: MeridianColorMode): Pal {
             if (mode == MeridianColorMode.INK_ON_CREAM) {
-                return Pal(
-                    track = Color.argb(86, 22, 24, 15),
-                    main = Color.parseColor("#16180F"),
-                    tip = Color.parseColor("#16180F"),
-                    pearl = Color.parseColor("#16180F"),
-                    hi = Color.argb(0, 0, 0, 0),
-                    glow = Color.argb(0, 0, 0, 0),
-                    flowRgb = Triple(22, 24, 15),
-                    alpha = 1f
-                )
+                val ink = Color.parseColor("#16180F")
+                return Pal(ink, ink, ink, Color.TRANSPARENT, ink, ink, 1f)
             }
             if (mode == MeridianColorMode.CREAM_ON_INK) {
-                return Pal(
-                    track = Color.argb(86, 243, 239, 226),
-                    main = Color.parseColor("#F3EFE2"),
-                    tip = Color.parseColor("#F3EFE2"),
-                    pearl = Color.parseColor("#F3EFE2"),
-                    hi = Color.argb(0, 0, 0, 0),
-                    glow = Color.argb(0, 0, 0, 0),
-                    flowRgb = Triple(243, 239, 226),
-                    alpha = 1f
-                )
+                val cream = Color.parseColor("#F3EFE2")
+                return Pal(cream, cream, cream, Color.TRANSPARENT, cream, cream, 1f)
             }
             val light = mode == MeridianColorMode.LIGHT
             if (state == MeridianState.HOLD) {
                 return if (light) {
                     Pal(
-                        Color.argb(72, 181, 84, 74), Color.parseColor("#B5544A"), Color.parseColor("#8C352C"),
-                        Color.parseColor("#B5544A"), Color.argb(88, 255, 255, 255), Color.argb(60, 181, 84, 74),
-                        Triple(181, 84, 74), 1f
+                        Color.parseColor("#C26156"), Color.parseColor("#9B3F35"),
+                        Color.parseColor("#B5544A"), Color.argb(65, 181, 84, 74),
+                        Color.parseColor("#B5544A"), Color.TRANSPARENT, 1f
                     )
                 } else {
                     Pal(
-                        Color.argb(76, 217, 117, 107), Color.parseColor("#E0877D"), Color.parseColor("#B5544A"),
-                        Color.parseColor("#EEDAD6"), Color.argb(115, 255, 255, 255), Color.argb(92, 217, 117, 107),
-                        Triple(217, 117, 107), 1f
+                        Color.parseColor("#EA968D"), Color.parseColor("#C4655B"),
+                        Color.parseColor("#F2DAD7"), Color.argb(90, 224, 135, 125),
+                        Color.parseColor("#F2DAD7"), Color.TRANSPARENT, 1f
                     )
                 }
             }
             if (state == MeridianState.PAUSED) {
                 return if (light) {
                     Pal(
-                        Color.argb(56, 83, 89, 76), Color.parseColor("#757B6D"), Color.parseColor("#53594C"),
-                        Color.parseColor("#53594C"), Color.argb(50, 255, 255, 255), Color.argb(0, 0, 0, 0),
-                        Triple(83, 89, 76), 0.72f
+                        Color.parseColor("#6B7264"), Color.parseColor("#53594C"),
+                        Color.parseColor("#53594C"), Color.TRANSPARENT,
+                        Color.parseColor("#53594C"), Color.TRANSPARENT, 0.72f
                     )
                 } else {
                     Pal(
-                        Color.argb(56, 168, 174, 162), Color.parseColor("#9AA391"), Color.parseColor("#6E7767"),
-                        Color.parseColor("#D2D3C8"), Color.argb(65, 255, 255, 255), Color.argb(0, 0, 0, 0),
-                        Triple(168, 174, 162), 0.72f
+                        Color.parseColor("#959E8E"), Color.parseColor("#757E6F"),
+                        Color.parseColor("#CBD0C6"), Color.TRANSPARENT,
+                        Color.parseColor("#CBD0C6"), Color.TRANSPARENT, 0.72f
                     )
                 }
             }
             return if (light) {
                 Pal(
-                    Color.argb(56, 70, 101, 57), Color.parseColor("#466539"), Color.parseColor("#16180F"),
-                    Color.parseColor("#16180F"), Color.argb(95, 243, 239, 226), Color.argb(72, 105, 138, 84),
-                    Triple(22, 24, 15), 1f
+                    Color.parseColor("#3B5730"), Color.parseColor("#24381C"),
+                    Color.parseColor("#446437"), Color.argb(64, 68, 100, 55),
+                    Color.parseColor("#446437"), Color.argb(0, 68, 100, 55), 1f
                 )
             } else {
                 Pal(
-                    Color.argb(72, 198, 213, 176), Color.parseColor("#C6D5B0"), Color.parseColor("#F3EFE2"),
-                    Color.parseColor("#F3EFE2"), Color.argb(132, 255, 255, 255), Color.argb(92, 243, 239, 226),
-                    Triple(243, 239, 226), 1f
+                    Color.parseColor("#E4EED5"), Color.parseColor("#8FA87A"),
+                    Color.parseColor("#F3EFE2"), Color.argb(96, 243, 239, 226),
+                    Color.parseColor("#FFFEF6"), Color.argb(0, 198, 213, 176), 1f
                 )
-            }
-        }
-
-        /** يرسم نبضة ضوء مقفولة بدقة داخل نصف دائرة واحد (startDeg -> endDeg) بدون أي عبور للفتحتين. */
-        private fun drawClampedArcPulse(
-            canvas: Canvas,
-            startDeg: Float,
-            endDeg: Float,
-            phase: Float,
-            rgb: Triple<Int, Int, Int>,
-            width: Float
-        ) {
-            val dir = if (endDeg >= startDeg) 1f else -1f
-            val total = abs(endDeg - startDeg)
-            val segLen = total * 0.45f
-            val head = -segLen + phase * (total + segLen * 2f)
-            val tail = head - segLen
-            val cTail = max(0f, min(total, tail))
-            val cHead = max(0f, min(total, head))
-            if (cHead - cTail <= 0.6f) return
-
-            val steps = 14
-            strokePaint.strokeWidth = width
-            strokePaint.shader = null
-            for (i in 0 until steps) {
-                val f0 = i.toFloat() / steps
-                val f1 = (i + 1).toFloat() / steps
-                val pos0 = cTail + (cHead - cTail) * f0
-                val pos1 = cTail + (cHead - cTail) * f1
-                val a0 = startDeg + dir * pos0
-                val sweep = dir * (pos1 - pos0)
-                val edgeFade = sin(((pos0 / total) * PI).toFloat()).coerceIn(0f, 1f)
-                val comet = f0.pow(0.85f)
-                val alpha = (comet * edgeFade * 1.15f * 255f).toInt().coerceIn(0, 255)
-                if (alpha <= 1) continue
-                strokePaint.color = Color.argb(alpha, rgb.first, rgb.second, rgb.third)
-                canvas.drawArc(oval, a0, sweep, false, strokePaint)
             }
         }
 
@@ -296,9 +245,9 @@ class MeridianMarkView(
             sizePx: Float,
             progress: Float,
             mode: MeridianColorMode,
-            cutoutColor: Int
+            @Suppress("UNUSED_PARAMETER") cutoutColor: Int = Color.TRANSPARENT
         ) {
-            drawMark(canvas, sizePx, progress, 0f, MeridianState.IDLE, mode, cutoutColor)
+            drawMark(canvas, sizePx, progress, 0f, MeridianState.IDLE, mode)
         }
 
         fun drawMark(
@@ -308,95 +257,131 @@ class MeridianMarkView(
             simTime: Float,
             state: MeridianState,
             mode: MeridianColorMode,
-            cutoutColor: Int
+            @Suppress("UNUSED_PARAMETER") cutoutColor: Int = Color.TRANSPARENT
         ) {
             val pal = palette(state, mode)
             val s = sizePx / 100f
             val p = progress.coerceIn(0f, 1f)
-            val br = when (state) {
-                MeridianState.PAUSED, MeridianState.IDLE, MeridianState.HOLD -> 0f
-                MeridianState.BREAK -> 0.5f - 0.5f * cos(simTime * (PI.toFloat() * 2f / 8f))
-                else -> 0.5f + 0.5f * sin(simTime * 1.9f)
-            }
 
             canvas.save()
             canvas.scale(s, s)
-            oval.set(19f, 19f, 81f, 81f) // مركز (50,50) ونصف قطر 31
+            canvas.translate(50f, 50f)
+            canvas.scale(0.92f, 0.92f)
+            canvas.translate(-50f, -46f)
 
-            val alphaInt = (pal.alpha * 255f).toInt().coerceIn(0, 255)
-
-            // 1. نصفي الدايرة (فتحتان فارغتان فوق 248..292 وتحت 68..112).
-            strokePaint.shader = null
-            strokePaint.color = pal.track
-            strokePaint.strokeWidth = 4.6f
-            strokePaint.alpha = (Color.alpha(pal.track) * pal.alpha).toInt().coerceIn(0, 255)
-            canvas.drawArc(oval, -68f, 136f, false, strokePaint)
-            canvas.drawArc(oval, 112f, 136f, false, strokePaint)
-
-            // تكات أفقية خفيفة.
-            if (mode != MeridianColorMode.INK_ON_CREAM && mode != MeridianColorMode.CREAM_ON_INK) {
-                strokePaint.color = pal.main
-                strokePaint.alpha = (alphaInt * 0.45f).toInt().coerceIn(0, 255)
-                strokePaint.strokeWidth = 2.6f
-                canvas.drawLine(13.5f, 50f, 18.5f, 50f, strokePaint)
-                canvas.drawLine(81.5f, 50f, 86.5f, 50f, strokePaint)
+            val baseAlpha = (pal.alpha * 255f).toInt().coerceIn(0, 255)
+            val shieldSpread = when (state) {
+                MeridianState.BREAK -> {
+                    val b = 0.5f - 0.5f * cos(simTime * (PI.toFloat() * 2f / 8f))
+                    1.6f + b * 1.4f
+                }
+                MeridianState.HOLD -> -1.4f
+                else -> 0f
             }
 
-            // 2. مسار Flow (مقفول جوه كل نصف) أو تقدم الهدف.
+            val pearlY = if (state == MeridianState.FLOW) {
+                32.0f + sin(simTime * 1.2f) * 2.0f
+            } else {
+                32.0f
+            }
+
+            // هالة ناعمة خلف اللؤلؤة في حالات التركيز والاستراحة والحجز والفلو والاقتراب من الهدف.
+            val showAura = Color.alpha(pal.glow) > 0 && (
+                state == MeridianState.ACTIVE ||
+                    state == MeridianState.BREAK ||
+                    state == MeridianState.FLOW ||
+                    state == MeridianState.HOLD ||
+                    state == MeridianState.COMPLETE ||
+                    p >= 0.90f
+                )
+            if (showAura) {
+                val (haloR, haloAlpha) = when (state) {
+                    MeridianState.BREAK -> {
+                        val b = 0.5f - 0.5f * cos(simTime * (PI.toFloat() * 2f / 8f))
+                        (14f + b * 9f) to (0.14f + b * 0.18f)
+                    }
+                    MeridianState.HOLD -> {
+                        val b = 0.5f + 0.5f * sin(simTime * 1.4f)
+                        (13f + b * 3f) to (0.16f + b * 0.09f)
+                    }
+                    else -> {
+                        val b = 0.5f + 0.5f * sin(simTime * 2.1f)
+                        (13f + b * 7f) to (0.15f + b * 0.15f)
+                    }
+                }
+                haloPaint.shader = RadialGradient(
+                    50f, pearlY, haloR,
+                    intArrayOf(pal.glow, Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                haloPaint.alpha = (haloAlpha * pal.alpha * 255f).toInt().coerceIn(0, 255)
+                canvas.drawCircle(50f, pearlY, haloR, haloPaint)
+                haloPaint.shader = null
+            }
+
+            fillPaint.shader = LinearGradient(50f, 15.5f, 50f, 77f, pal.topCol, pal.botCol, Shader.TileMode.CLAMP)
+            val shieldAlpha = if (state == MeridianState.FLOW) {
+                (baseAlpha * 0.38f).toInt().coerceIn(0, 255)
+            } else {
+                baseAlpha
+            }
+            fillPaint.alpha = shieldAlpha
+
+            // الدرع الأيسر
+            canvas.save()
+            if (shieldSpread != 0f) canvas.translate(-shieldSpread, 0f)
+            canvas.drawPath(leftPath, fillPaint)
             if (state == MeridianState.FLOW) {
-                val ph = (simTime * 0.36f) % 1f
-                drawClampedArcPulse(canvas, 68f, -68f, ph, pal.flowRgb, 4.9f)
-                drawClampedArcPulse(canvas, 112f, 248f, ph, pal.flowRgb, 4.9f)
-            } else if (p > 0.01f) {
-                val sweep = 136f * p
-                strokePaint.shader = LinearGradient(50f, 82f, 50f, 18f, pal.main, pal.tip, Shader.TileMode.CLAMP)
-                strokePaint.strokeWidth = 4.8f
-                strokePaint.alpha = alphaInt
-                canvas.drawArc(oval, 112f, sweep, false, strokePaint)
-                canvas.drawArc(oval, 68f, -sweep, false, strokePaint)
-                strokePaint.shader = null
+                val ph = (simTime * 0.42f) % 1f
+                val yL = 75f - ph * 58f
+                canvas.save()
+                canvas.clipPath(leftPath)
+                cometPaint.shader = RadialGradient(
+                    26f, yL, 16f,
+                    intArrayOf(pal.flowCore, pal.flowEdge),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                cometPaint.alpha = baseAlpha
+                canvas.drawCircle(26f, yL, 16f, cometPaint)
+                canvas.restore()
             }
+            canvas.restore()
 
-            // 3. الإبرة العمودية المدبّبة.
-            needlePath.reset()
-            needlePath.moveTo(50f, 10f)
-            needlePath.quadTo(53.1f, 48f, 50f, 90f)
-            needlePath.quadTo(46.9f, 48f, 50f, 10f)
-            needlePath.close()
-            fillPaint.shader = LinearGradient(50f, 10f, 50f, 90f, pal.tip, pal.main, Shader.TileMode.CLAMP)
-            fillPaint.alpha = alphaInt
-            canvas.drawPath(needlePath, fillPaint)
+            // الدرع الأيمن
+            canvas.save()
+            if (shieldSpread != 0f) canvas.translate(shieldSpread, 0f)
+            canvas.drawPath(rightPath, fillPaint)
+            if (state == MeridianState.FLOW) {
+                val ph = (simTime * 0.42f) % 1f
+                val yR = 17f + ph * 58f
+                canvas.save()
+                canvas.clipPath(rightPath)
+                cometPaint.shader = RadialGradient(
+                    74f, yR, 16f,
+                    intArrayOf(pal.flowCore, pal.flowEdge),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                cometPaint.alpha = baseAlpha
+                canvas.drawCircle(74f, yR, 16f, cometPaint)
+                canvas.restore()
+            }
+            canvas.restore()
+            cometPaint.shader = null
+
+            // جسم الشخصية (Precision Monolith)
+            fillPaint.alpha = baseAlpha
+            val figShiftY = if (state == MeridianState.FLOW) sin(simTime * 1.2f) * 2.0f else 0f
+            canvas.save()
+            if (figShiftY != 0f) canvas.translate(0f, figShiftY)
+            canvas.drawPath(torsoPath, fillPaint)
             fillPaint.shader = null
-
-            // 4. لؤلؤة الحضور.
-            val py = when (state) {
-                MeridianState.FLOW -> 50f - sin(simTime * 0.9f) * 10f
-                MeridianState.HOLD -> 58f
-                else -> 72f - p * 44f
-            }
-
-            if (Color.alpha(pal.glow) > 0 && (p > 0.92f || state == MeridianState.ACTIVE || state == MeridianState.BREAK || state == MeridianState.FLOW || state == MeridianState.HOLD)) {
-                val hr = (if (p > 0.92f) 21f else 15f) + br * 4.5f
-                fillPaint.shader = RadialGradient(50f, py, hr, pal.glow, Color.TRANSPARENT, Shader.TileMode.CLAMP)
-                fillPaint.alpha = alphaInt
-                canvas.drawCircle(50f, py, hr, fillPaint)
-                fillPaint.shader = null
-            }
-
-            fillPaint.color = cutoutColor
-            fillPaint.alpha = 255
-            canvas.drawCircle(50f, py, 10.6f, fillPaint)
-
-            val pr = 7.3f + br * 0.6f
             fillPaint.color = pal.pearl
-            fillPaint.alpha = alphaInt
-            canvas.drawCircle(50f, py, pr, fillPaint)
-
-            if (Color.alpha(pal.hi) > 0) {
-                fillPaint.color = pal.hi
-                fillPaint.alpha = (Color.alpha(pal.hi) * pal.alpha).toInt().coerceIn(0, 255)
-                canvas.drawCircle(50f - pr * 0.28f, py - pr * 0.28f, pr * 0.27f, fillPaint)
-            }
+            fillPaint.alpha = baseAlpha
+            canvas.drawCircle(50f, 32.0f, 7.0f, fillPaint)
+            canvas.restore()
 
             canvas.restore()
         }

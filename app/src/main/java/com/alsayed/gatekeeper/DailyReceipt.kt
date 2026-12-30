@@ -275,32 +275,39 @@ object DailyReceipt {
             .build()
     }
 
-    /** يرسم شعار Meridian بنسب الأيقونة الأساسية الجديدة (متماثل وآمن للرسم من أي Thread). */
-    private fun drawReceiptMark(canvas: Canvas, cx: Float, cy: Float, scale: Float, ink: Int, paper: Int) {
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = 1.8f * scale
-            color = ink
-        }
+    /** يرسم شعار Sovereign Shield (1B) بلون أحادي حاد وآمن للرسم من أي Thread. */
+    private fun drawReceiptMark(canvas: Canvas, cx: Float, cy: Float, scale: Float, ink: Int, @Suppress("UNUSED_PARAMETER") paper: Int) {
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = ink
         }
-        val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = paper
+        val ms = 0.28f * scale
+        val left = Path().apply {
+            moveTo(42.0f, 76.5f)
+            cubicTo(16.5f, 62.0f, 16.5f, 30.0f, 42.0f, 15.5f)
+            cubicTo(26.5f, 31.5f, 26.5f, 60.5f, 42.0f, 76.5f)
+            close()
         }
-        val arcOval = RectF(-8.5f * scale, -8.5f * scale, 8.5f * scale, 8.5f * scale)
-        val sweepHalf = Math.toDegrees(1.15).toFloat()
-
+        val right = Path().apply {
+            moveTo(58.0f, 76.5f)
+            cubicTo(83.5f, 62.0f, 83.5f, 30.0f, 58.0f, 15.5f)
+            cubicTo(73.5f, 31.5f, 73.5f, 60.5f, 58.0f, 76.5f)
+            close()
+        }
+        val torso = Path().apply {
+            moveTo(50f, 43.0f)
+            cubicTo(57.4f, 46.2f, 56.6f, 61.0f, 50f, 77.0f)
+            cubicTo(43.4f, 61.0f, 42.6f, 46.2f, 50f, 43.0f)
+            close()
+        }
         canvas.save()
         canvas.translate(cx, cy)
-        canvas.drawArc(arcOval, -sweepHalf, sweepHalf * 2f, false, strokePaint)
-        canvas.drawArc(arcOval, 180f - sweepHalf, sweepHalf * 2f, false, strokePaint)
-        canvas.drawOval(-1.2f * scale, -10.0f * scale, 1.2f * scale, 10.0f * scale, fillPaint)
-        canvas.drawCircle(0f, -3.0f * scale, 3.2f * scale, cutPaint)
-        canvas.drawCircle(0f, -3.0f * scale, 2.0f * scale, fillPaint)
+        canvas.scale(ms, ms)
+        canvas.translate(-50f, -46f)
+        canvas.drawPath(left, fillPaint)
+        canvas.drawPath(right, fillPaint)
+        canvas.drawPath(torso, fillPaint)
+        canvas.drawCircle(50f, 32.0f, 7.0f, fillPaint)
         canvas.restore()
     }
 
@@ -311,8 +318,9 @@ object DailyReceipt {
         showStamps: Boolean,
         darkTicket: Boolean = Ui.isLight
     ): Bitmap {
+        Ui.initFonts(context)
         val pal = paletteFor(darkTicket)
-        val scale = 2.5f
+        val scale = 3.5f
         val logW = 360f
         val px = 14f * scale
         val py = 14f * scale
@@ -324,7 +332,7 @@ object DailyReceipt {
         val labelLeft = contentLeft + timeColW
         val excuseWidth = (contentRight - labelLeft - 14f * scale).roundToInt()
 
-        val excusePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        val excusePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             color = pal.excuseTxt
             textSize = 11.2f * scale
             typeface = Ui.SANS
@@ -402,7 +410,7 @@ object DailyReceipt {
         // شعار التطبيق بالرسمة الجديدة فوق العنوان.
         drawReceiptMark(canvas, totalW * 0.5f, py + 24f * scale, 1.0f * scale, pal.ink, pal.paper)
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.div
             strokeWidth = 1f * scale
@@ -537,7 +545,7 @@ object DailyReceipt {
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
-        canvas.drawText("AWARENESS 4.9", contentLeft, y + 12f * scale, textPaint)
+        canvas.drawText("AWARENESS 5.0", contentLeft, y + 12f * scale, textPaint)
 
         // أربع ألوان مختلفة للأختام الأربعة + قياس ديناميكي آمن بعد الدوران -7 درجات.
         val stampColor = when (model.stampTone) {

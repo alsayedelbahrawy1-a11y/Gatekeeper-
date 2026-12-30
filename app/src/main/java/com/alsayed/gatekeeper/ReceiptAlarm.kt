@@ -149,7 +149,7 @@ object ReceiptAlarm {
                 Notification.Builder(app).setPriority(Notification.PRIORITY_DEFAULT)
             }
             val notification = builder
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)

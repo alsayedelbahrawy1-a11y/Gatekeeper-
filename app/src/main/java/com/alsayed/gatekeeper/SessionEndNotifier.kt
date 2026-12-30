@@ -100,7 +100,7 @@ object SessionEndNotifier {
                 Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
             }
             val notification = builder
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle(texts.first)
                 .setContentText(texts.second)
                 .setAutoCancel(true)
@@ -159,7 +159,7 @@ object SessionEndNotifier {
             ).build()
             val safe = breakMinutes.coerceAtLeast(1)
             val notification = builder
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle("Break finished")
                 .setContentText("Your $safe-minute break is over. Ready for the next block?")
                 .setAutoCancel(true)

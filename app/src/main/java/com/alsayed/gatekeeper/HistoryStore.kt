@@ -718,6 +718,26 @@ object HistoryStore {
         }
     }
 
+    /** إجمالي ختومات آخر 30 يوم لكل التطبيقات (Done / Cutoff / Drifted) لسطر Patterns في Stats. */
+    fun followThrough30d(context: Context): Triple<Int, Int, Int> {
+        val cut30d = System.currentTimeMillis() - 30L * DAY_MS
+        synchronized(lock) {
+            var done = 0
+            var cutoff = 0
+            var drifted = 0
+            for (c in parseCheckInsLocked(context)) {
+                if (c.timestamp >= cut30d && c.decision == "YES" && !c.emergency) {
+                    when (c.outcome) {
+                        OUTCOME_DONE -> done++
+                        OUTCOME_CUTOFF -> cutoff++
+                        OUTCOME_DRIFTED -> drifted++
+                    }
+                }
+            }
+            return Triple(done, cutoff, drifted)
+        }
+    }
+
     /** سجل المحادثات (الأسباب والردود فقط بدون سطور BLOCK) لتطبيق واحد، الأحدث أولًا. */
     fun checkInsForApp(context: Context, pkg: String): List<CheckInEntry> {
         synchronized(lock) {

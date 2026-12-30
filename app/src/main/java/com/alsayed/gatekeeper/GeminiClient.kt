@@ -10,6 +10,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * الـGatekeeper بيتكلم مع Gemini بالمفتاح اللي المستخدم بيدخله في التطبيق.
@@ -32,6 +33,11 @@ object GeminiClient {
     )
 
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+    private const val CONNECT_TIMEOUT_MS = 4000
+    private const val READ_TIMEOUT_MINIMAL_MS = 6000
+    private const val READ_TIMEOUT_LOW_MS = 8000
+    private const val DEAD_MODEL_COOLDOWN_MS = 30L * 60_000L
+    private val deadModelUntil = ConcurrentHashMap<String, Long>()
 
     /** حقائق رقمية + ذاكرة نفس التطبيق (اختيارية) لتقييم مستمر وأذكى. */
     data class ContextInfo(
@@ -88,30 +94,36 @@ object GeminiClient {
     ): Result<Verdict> {
         if (apiKey.isBlank()) {
             return Result.failure(
-                IllegalStateException("مفيش مفتاح Gemini محفوظ — الصقه في الشاشة الرئيسية واضغط «حفظ المفتاح».")
+                IllegalStateException("No Gemini API key saved \u2014 add it in Settings \u2192 Gemini API.")
             )
         }
         val safeMessages = if (messages.isEmpty()) listOf(Turn(true, "")) else messages
         val contents = buildContents(appLabel, safeMessages, contextInfo, allowClarify)
-        var lastError = "مفيش رد من أي موديل"
-        for (model in MODELS) {
+        val now = System.currentTimeMillis()
+        val activeModels = MODELS.filter { (deadModelUntil[it.id] ?: 0L) <= now }
+            .ifEmpty { MODELS }
+        var lastError = "No response from any model"
+        for (model in activeModels) {
             try {
-                return Result.success(parse(call(model, apiKey, contents), allowClarify))
+                val reply = call(model, apiKey, contents)
+                deadModelUntil.remove(model.id)
+                return Result.success(parse(reply, allowClarify))
             } catch (e: ApiError) {
                 lastError = e.readable()
                 if (e.status == 401 || e.status == 403 || isInvalidKeyError(e)) {
                     return Result.failure(
-                        IllegalStateException("مفتاح Gemini مرفوض أو غير صحيح: " + lastError)
+                        IllegalStateException("Gemini API key rejected or invalid: $lastError")
                     )
+                }
+                if (e.status == 404 || isModelMissingError(e)) {
+                    deadModelUntil[model.id] = System.currentTimeMillis() + DEAD_MODEL_COOLDOWN_MS
                 }
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
             }
         }
         return Result.failure(
-            IllegalStateException(
-                "كل موديلات Gemini فشلت (" + MODELS.size + " موديل). آخر خطأ: " + lastError
-            )
+            IllegalStateException("All Gemini models failed (${activeModels.size}). Last error: $lastError")
         )
     }
 
@@ -121,6 +133,13 @@ object GeminiClient {
         return msg.contains("api_key_invalid") ||
             msg.contains("api key not valid") ||
             msg.contains("invalid api key")
+    }
+
+    private fun isModelMissingError(e: ApiError): Boolean {
+        val msg = e.apiMessage.lowercase()
+        return msg.contains("not found") ||
+            msg.contains("not supported") ||
+            msg.contains("does not exist")
     }
 
     private fun cleanSnippet(raw: String, maxLen: Int): String {
@@ -381,8 +400,8 @@ object GeminiClient {
         conn.requestMethod = "POST"
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         conn.setRequestProperty("x-goog-api-key", apiKey)
-        conn.connectTimeout = 10000
-        conn.readTimeout = 15000
+        conn.connectTimeout = CONNECT_TIMEOUT_MS
+        conn.readTimeout = if (model.thinkingLevel == "LOW") READ_TIMEOUT_LOW_MS else READ_TIMEOUT_MINIMAL_MS
         conn.doOutput = true
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
@@ -401,9 +420,9 @@ object GeminiClient {
                     json.optJSONObject("promptFeedback")?.optString("blockReason")
                         ?.takeIf { it.isNotBlank() }
                         ?.let { "Gemini blocked prompt: $it" }
-                        ?: "رد غير متوقع من Gemini"
+                        ?: "Unexpected response from Gemini"
                 )
-            if (candidates.length() == 0) throw IllegalStateException("Gemini رجع رد فاضي")
+            if (candidates.length() == 0) throw IllegalStateException("Gemini returned an empty response")
 
             val candidate = candidates.getJSONObject(0)
             val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
@@ -411,7 +430,7 @@ object GeminiClient {
                 val finishReason = candidate.optString("finishReason", "")
                 throw IllegalStateException(
                     if (finishReason.isNotBlank()) "Gemini stopped: $finishReason"
-                    else "Gemini رجع رد فاضي"
+                    else "Gemini returned an empty response"
                 )
             }
             val answer = StringBuilder()
@@ -422,7 +441,7 @@ object GeminiClient {
                 if (piece.isNotBlank()) answer.append(piece)
             }
             val textOut = answer.toString().trim()
-            if (textOut.isEmpty()) throw IllegalStateException("Gemini رجع رد فاضي")
+            if (textOut.isEmpty()) throw IllegalStateException("Gemini returned an empty response")
             return textOut
         } finally {
             conn.disconnect()

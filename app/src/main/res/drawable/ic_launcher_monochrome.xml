@@ -5,23 +5,15 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M61.76,36.66 A19.0,19.0 0 0,1 61.76,71.34"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="4.0"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M46.24,71.34 A19.0,19.0 0 0,1 46.24,36.66"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="4.0"
-        android:strokeLineCap="round" />
-    <!-- Center ellipse split around the pearl with true transparent cutout -->
+        android:fillColor="#FF000000"
+        android:pathData="M47.60,78.40 C27.20,66.80 27.20,41.20 47.60,29.60 C35.20,42.40 35.20,65.60 47.60,78.40 Z" />
     <path
         android:fillColor="#FF000000"
-        android:pathData="M51.88,40.46 A2.68,22.35 0 0,1 56.12,40.46 A7.15,7.15 0 0,0 51.88,40.46 Z" />
+        android:pathData="M60.40,78.40 C80.80,66.80 80.80,41.20 60.40,29.60 C72.80,42.40 72.80,65.60 60.40,78.40 Z" />
     <path
         android:fillColor="#FF000000"
-        android:pathData="M56.68,53.92 A2.68,22.35 0 0,1 51.32,53.92 A7.15,7.15 0 0,0 56.68,53.92 Z" />
+        android:pathData="M54.00,51.60 C59.92,54.16 59.28,66.00 54.00,78.80 C48.72,66.00 48.08,54.16 54.00,51.60 Z" />
     <path
         android:fillColor="#FF000000"
-        android:pathData="M54,42.82 A4.47,4.47 0 1,0 54,51.76 A4.47,4.47 0 1,0 54,42.82 Z" />
+        android:pathData="M54.00,37.20 A5.60,5.60 0 1,0 54.00,48.40 A5.60,5.60 0 1,0 54.00,37.20 Z" />
 </vector>

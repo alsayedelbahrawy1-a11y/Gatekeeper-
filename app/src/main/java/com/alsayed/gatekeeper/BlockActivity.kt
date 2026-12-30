@@ -28,6 +28,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class BlockActivity : Activity() {
 
@@ -99,6 +100,13 @@ class BlockActivity : Activity() {
         return mins >= 23 * 60 + 30 || mins < 5 * 60
     }
 
+    private fun lockScreenIsDark(): Boolean = !Ui.isLight || Prefs.isKeepFocusDarkEnabled(this)
+
+    private fun disabledSendBg(): Int =
+        if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#353B31")
+
+    private fun hairlinePx(): Int = Ui.dpf(this, 0.75f).roundToInt().coerceAtLeast(1)
+
     private fun getHadithFor(moment: Hadith.HadithMoment): Hadith.HadithEntry? {
         val key = "$targetPkg|${moment.name}"
         if (cachedHadithKey == key && cachedHadith != null) return cachedHadith
@@ -132,8 +140,8 @@ class BlockActivity : Activity() {
         }
         val hasText = enabled && !input.text.isNullOrBlank()
         sendBtnRef?.isEnabled = enabled
-        sendBtnRef?.background = Ui.roundRect(if (hasText) Ui.SAGE else Color.parseColor("#353B31"), Ui.dpf(this, 24f))
-        sendIconRef?.setState(IconKind.ARROW_UP, if (hasText) Ui.INK else Ui.DIM, false, 2.2f)
+        sendBtnRef?.background = Ui.roundRect(if (hasText) Ui.SAGE else disabledSendBg(), Ui.dpf(this, 24f))
+        sendIconRef?.setState(IconKind.ARROW_UP, if (hasText) (if (Ui.isLight) Ui.CREAM else Ui.INK) else Ui.DIM, false, 2.2f)
     }
 
     private val breathTick = object : Runnable {
@@ -179,6 +187,16 @@ class BlockActivity : Activity() {
         override fun run() {
             if (completeExpiredSessionIfNeeded()) {
                 buildScreen()
+                return
+            }
+            val flowActive = Prefs.isFlowActive(this@BlockActivity)
+            val flowPaused = Prefs.isFlowPaused(this@BlockActivity)
+            if (flowActive || flowPaused) {
+                sessionTimerTv?.text = Ui.formatClock(Prefs.flowElapsedMs(this@BlockActivity))
+                sessionSubtitleTv?.text = if (flowActive) "Flow session active" else "Flow session paused"
+                if (flowActive) {
+                    handler.postDelayed(this, 1000L)
+                }
                 return
             }
             val active = Prefs.isSessionActive(this@BlockActivity)
@@ -251,6 +269,11 @@ class BlockActivity : Activity() {
         when {
             sessionTimerTv != null -> {
                 when {
+                    Prefs.isFlowActive(this) -> handler.post(sessionTick)
+                    Prefs.isFlowPaused(this) -> {
+                        sessionTimerTv?.text = Ui.formatClock(Prefs.flowElapsedMs(this))
+                        sessionSubtitleTv?.text = "Flow session paused"
+                    }
                     Prefs.isSessionActive(this) -> handler.post(sessionTick)
                     Prefs.isSessionPaused(this) -> {
                         sessionTimerTv?.text = Ui.formatClock(Prefs.pausedLeftMs(this))
@@ -269,15 +292,14 @@ class BlockActivity : Activity() {
             }
             holdTimerTv != null -> {
                 val leftMs = getHoldUntil(targetPkg) - System.currentTimeMillis()
-                if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || Prefs.isBreakActive(this) || leftMs <= 0L) {
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || leftMs <= 0L) {
                     if (leftMs <= 0L) clearHold(targetPkg)
                     buildScreen()
                 } else {
                     handler.post(holdTick)
                 }
             }
-            Prefs.isSessionActive(this) ||
-                Prefs.isSessionPaused(this) ||
+            Prefs.isAnySessionLive(this) ||
                 Prefs.isBreakActive(this) ||
                 getHoldUntil(targetPkg) > System.currentTimeMillis() -> buildScreen()
             !breathDone && breathEndsAtMs > 0L && inputRef != null -> handler.post(breathTick)
@@ -351,7 +373,7 @@ class BlockActivity : Activity() {
 
         completeExpiredSessionIfNeeded()
 
-        if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this)) {
+        if (Prefs.isAnySessionLive(this)) {
             buildSessionLockScreen()
             return
         }
@@ -399,9 +421,9 @@ class BlockActivity : Activity() {
             addView(LinearLayout(this@BlockActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6))
-                addView(MeridianMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)).apply {
+                addView(MeridianMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 15)).apply {
                     marginEnd = Ui.dp(this@BlockActivity, 7)
                 })
                 addView(Ui.noBreak(TextView(this@BlockActivity).apply {
@@ -439,14 +461,11 @@ class BlockActivity : Activity() {
     }
 
     private fun buildHadithMomentCard(entry: Hadith.HadithEntry, tagLabel: String): LinearLayout {
+        val cardBg = if (Ui.isLight) Ui.SURFACE else Color.parseColor("#EB141713")
+        val cardBorder = if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#33C6D5B0")
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.roundRect(
-                Color.parseColor("#EB141713"),
-                Ui.dpf(this@BlockActivity, 18f),
-                Color.parseColor("#33C6D5B0"),
-                Ui.dp(this@BlockActivity, 1).coerceAtLeast(1)
-            )
+            background = Ui.roundRect(cardBg, Ui.dpf(this@BlockActivity, 18f), cardBorder, hairlinePx())
             clipToOutline = true
         }
         card.addView(View(this).apply {
@@ -502,7 +521,7 @@ class BlockActivity : Activity() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = AmbientBackgroundDrawable(Color.parseColor("#1B261A"), Ui.BG, 0.25f)
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.25f)
         }
 
         outer.addView(buildTopBar())
@@ -522,10 +541,10 @@ class BlockActivity : Activity() {
         val cardBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = Ui.dpf(this@BlockActivity, 20f)
-            setColor(Color.parseColor("#EAE4D2"))
+            setColor(Ui.TICKET_BG)
             setStroke(
-                Ui.dp(this@BlockActivity, 1).coerceAtLeast(1),
-                Color.parseColor("#BFB7A1"),
+                hairlinePx(),
+                Ui.TICKET_DIV,
                 Ui.dpf(this@BlockActivity, 5f),
                 Ui.dpf(this@BlockActivity, 4f)
             )
@@ -548,25 +567,26 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(
-                Ui.capsLabel(this@BlockActivity, "Previous Pass", Color.parseColor("#6E6856"), 10.5f),
+                Ui.capsLabel(this@BlockActivity, "Previous Pass", Ui.TICKET_MUTED, 10.5f),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
             addView(Ui.noBreak(TextView(this@BlockActivity).apply {
                 text = "$timeFmt \u00B7 ${verdict.minutes}m"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11.5f
-                setTextColor(Color.parseColor("#6E6856"))
+                setTextColor(Ui.TICKET_MUTED)
             }))
         })
 
         val shownReason = verdict.reason.ifBlank { "No reason recorded" }
+        val quoteBg = if (Ui.isLight) Color.argb(26, 243, 239, 226) else Color.parseColor("#1216180F")
         cardContent.addView(TextView(this).apply {
             text = "\u201C$shownReason\u201D"
             typeface = Ui.SANS_MEDIUM
             textSize = 14f
             setTextColor(Ui.TICKET_FG)
             setLineSpacing(Ui.dpf(this@BlockActivity, 2f), 1.18f)
-            background = Ui.roundRect(Color.parseColor("#1216180F"), Ui.dpf(this@BlockActivity, 12f))
+            background = Ui.roundRect(quoteBg, Ui.dpf(this@BlockActivity, 12f))
             setPadding(Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 10))
             Ui.applySmartDirection(this, shownReason)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -583,13 +603,14 @@ class BlockActivity : Activity() {
             setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 12))
         })
 
+        val stampOverlayBg = if (Ui.isLight) Color.parseColor("#EC191D16") else Color.parseColor("#ECEAE4D2")
         val stampOverlay = TextView(this).apply {
             text = "DONE"
             typeface = android.graphics.Typeface.MONOSPACE
             textSize = 12f
             letterSpacing = 0.14f
-            setTextColor(Color.parseColor("#2E5A1F"))
-            background = Ui.roundRect(Color.parseColor("#DCEAE4D2"), Ui.dpf(this@BlockActivity, 6f), Color.parseColor("#3D6B2A"), Ui.dp(this@BlockActivity, 2).coerceAtLeast(2))
+            setTextColor(Ui.TICKET_GREEN)
+            background = Ui.roundRect(stampOverlayBg, Ui.dpf(this@BlockActivity, 6f), Ui.TICKET_GREEN, Ui.dp(this@BlockActivity, 2).coerceAtLeast(2))
             setPadding(Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 4), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 4))
             rotation = -12f
             alpha = 0f
@@ -597,17 +618,14 @@ class BlockActivity : Activity() {
             scaleY = 1.6f
         }
 
-        fun makeStampBtn(label: String, outcome: String, fgHex: String, borderHex: String, bgHex: String): TextView {
-            val fg = Color.parseColor(fgHex)
-            val border = Color.parseColor(borderHex)
-            val bg = Color.parseColor(bgHex)
+        fun makeStampBtn(label: String, outcome: String, fg: Int, border: Int, bg: Int): TextView {
             return Ui.noBreak(TextView(this).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setTextColor(fg)
-                background = Ui.roundRect(bg, Ui.dpf(this@BlockActivity, 14f), border, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                background = Ui.roundRect(bg, Ui.dpf(this@BlockActivity, 14f), border, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 8), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 8), Ui.dp(this@BlockActivity, 12))
                 isClickable = true
                 isFocusable = true
@@ -623,7 +641,7 @@ class BlockActivity : Activity() {
                         else -> "DRIFTED"
                     }
                     stampOverlay.setTextColor(fg)
-                    stampOverlay.background = Ui.roundRect(Color.parseColor("#ECEAE4D2"), Ui.dpf(this@BlockActivity, 6f), border, Ui.dp(this@BlockActivity, 2).coerceAtLeast(2))
+                    stampOverlay.background = Ui.roundRect(stampOverlayBg, Ui.dpf(this@BlockActivity, 6f), border, Ui.dp(this@BlockActivity, 2).coerceAtLeast(2))
                     stampOverlay.animate()
                         .alpha(0.95f)
                         .scaleX(1f)
@@ -656,21 +674,24 @@ class BlockActivity : Activity() {
             })
         }
 
+        val doneFg = Ui.TICKET_GREEN
+        val cutoffFg = if (Ui.isLight) Color.parseColor("#E2BE78") else Color.parseColor("#6A5328")
+        val driftFg = Ui.TICKET_HOLD
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(
-                makeStampBtn("Done \u2713", HistoryStore.OUTCOME_DONE, "#2E5A1F", "#3D6B2A", "#183D6B2A"),
+                makeStampBtn("Done \u2713", HistoryStore.OUTCOME_DONE, doneFg, doneFg, Color.argb(30, Color.red(doneFg), Color.green(doneFg), Color.blue(doneFg))),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@BlockActivity, 6) }
             )
             addView(
-                makeStampBtn("Cutoff", HistoryStore.OUTCOME_CUTOFF, "#6A5328", "#8F7035", "#168F7035"),
+                makeStampBtn("Cutoff", HistoryStore.OUTCOME_CUTOFF, cutoffFg, cutoffFg, Color.argb(30, Color.red(cutoffFg), Color.green(cutoffFg), Color.blue(cutoffFg))),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = Ui.dp(this@BlockActivity, 3)
                     marginEnd = Ui.dp(this@BlockActivity, 3)
                 }
             )
             addView(
-                makeStampBtn("Drifted", HistoryStore.OUTCOME_DRIFTED, "#9A3B31", "#B5544A", "#18B5544A"),
+                makeStampBtn("Drifted", HistoryStore.OUTCOME_DRIFTED, driftFg, driftFg, Color.argb(30, Color.red(driftFg), Color.green(driftFg), Color.blue(driftFg))),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@BlockActivity, 6) }
             )
         }
@@ -687,7 +708,7 @@ class BlockActivity : Activity() {
         list.addView(cardHost)
 
         list.addView(TextView(this).apply {
-            text = "Honest tracking helps Gatekeeper judge future requests fairly — admitting a drift is never punished harshly."
+            text = "Honest tracking helps Gatekeeper judge future requests fairly \u2014 admitting a drift is never punished harshly."
             typeface = Ui.SANS
             textSize = 12f
             setTextColor(Ui.DIM)
@@ -715,7 +736,7 @@ class BlockActivity : Activity() {
                 textSize = 14.5f
                 setTextColor(Ui.TEXT)
                 setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.18f)
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11))
                 maxWidth = (resources.displayMetrics.widthPixels * 0.84f).toInt()
                 Ui.applySmartDirection(this, text)
@@ -753,7 +774,7 @@ class BlockActivity : Activity() {
                 textSize = 13f
                 setTextColor(Ui.RED)
                 setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.15f)
-                background = Ui.roundRect(Ui.ERROR_BG, Ui.dpf(this@BlockActivity, 18f), Ui.ERROR_LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                background = Ui.roundRect(Ui.ERROR_BG, Ui.dpf(this@BlockActivity, 18f), Ui.ERROR_LINE, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11))
                 maxWidth = (resources.displayMetrics.widthPixels * 0.84f).toInt()
                 Ui.applySmartDirection(this, text)
@@ -762,13 +783,21 @@ class BlockActivity : Activity() {
     }
 
     private fun buildSessionLockScreen() {
+        val dark = lockScreenIsDark()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = SessionBackdropDrawable()
+            background = if (dark) {
+                SessionBackdropDrawable()
+            } else {
+                AmbientBackgroundDrawable(Color.parseColor("#DBE5D0"), Color.parseColor("#E9EEE2"), 0.36f)
+            }
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28))
         }
+
+        val titleCol = if (dark) Ui.CREAM else Ui.TEXT
+        val subCol = if (dark) Color.parseColor("#C7D0BF") else Ui.MUTED
 
         root.addView(ImageView(this).apply {
             setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
@@ -789,7 +818,7 @@ class BlockActivity : Activity() {
             }
             typeface = Ui.SANS_MEDIUM
             textSize = 15f
-            setTextColor(Ui.TEXT)
+            setTextColor(titleCol)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 14))
         })
@@ -798,7 +827,7 @@ class BlockActivity : Activity() {
         sessionTimerTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 60f
-            setTextColor(Ui.TEXT)
+            setTextColor(titleCol)
             gravity = Gravity.CENTER
             val left = if (Prefs.isSessionActive(this@BlockActivity)) Prefs.sessionLeftMs(this@BlockActivity) else Prefs.pausedLeftMs(this@BlockActivity)
             text = if (flowLive) Ui.formatClock(Prefs.flowElapsedMs(this@BlockActivity)) else Ui.formatClock(left)
@@ -806,10 +835,14 @@ class BlockActivity : Activity() {
         root.addView(sessionTimerTv)
 
         root.addView(TextView(this).apply {
-            text = "$appLabel cannot be opened during a Focus session."
+            text = if (flowLive) {
+                "$appLabel cannot be opened during a Flow session."
+            } else {
+                "$appLabel cannot be opened during a Focus session."
+            }
             typeface = Ui.SANS
             textSize = 13.5f
-            setTextColor(Color.parseColor("#C7D0BF"))
+            setTextColor(subCol)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
         })
@@ -822,13 +855,21 @@ class BlockActivity : Activity() {
     }
 
     private fun buildBreakLockScreen() {
+        val dark = lockScreenIsDark()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = SessionBackdropDrawable()
+            background = if (dark) {
+                SessionBackdropDrawable()
+            } else {
+                AmbientBackgroundDrawable(Color.parseColor("#DBE5D0"), Color.parseColor("#E9EEE2"), 0.36f)
+            }
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28))
         }
+
+        val titleCol = if (dark) Ui.CREAM else Ui.TEXT
+        val subCol = if (dark) Color.parseColor("#C7D0BF") else Ui.MUTED
 
         root.addView(ImageView(this).apply {
             setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
@@ -844,7 +885,7 @@ class BlockActivity : Activity() {
             text = "$minutes minute break"
             typeface = Ui.SANS_MEDIUM
             textSize = 15f
-            setTextColor(Ui.TEXT)
+            setTextColor(titleCol)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 14))
         })
@@ -852,7 +893,7 @@ class BlockActivity : Activity() {
         breakTimerTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 60f
-            setTextColor(Ui.TEXT)
+            setTextColor(titleCol)
             gravity = Gravity.CENTER
             text = Ui.formatClock(Prefs.breakLeftMs(this@BlockActivity))
         }
@@ -862,7 +903,7 @@ class BlockActivity : Activity() {
             text = "$appLabel stays locked during the break."
             typeface = Ui.SANS
             textSize = 13.5f
-            setTextColor(Color.parseColor("#C7D0BF"))
+            setTextColor(subCol)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
         })
@@ -884,7 +925,7 @@ class BlockActivity : Activity() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = AmbientBackgroundDrawable(Color.parseColor("#1B261A"), Ui.BG, 0.25f)
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.25f)
         }
 
         outer.addView(buildTopBar())
@@ -921,7 +962,7 @@ class BlockActivity : Activity() {
                 addView(LinearLayout(this@BlockActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
                     setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10))
                     addView(ProgressBar(this@BlockActivity).apply { isIndeterminate = true }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18)).apply { marginEnd = Ui.dp(this@BlockActivity, 9) })
                     addView(TextView(this@BlockActivity).apply {
@@ -934,7 +975,6 @@ class BlockActivity : Activity() {
             })
         }
 
-        // وقفة التنفس 5 ثوانٍ قبل تفعيل خانة الكتابة — فقط في أول فتح بدون حوار سابق.
         val showBreath = !breathDone && !isSending && chatMessages.isEmpty() && lastError == null
         if (showBreath) {
             val breathCard = LinearLayout(this).apply {
@@ -951,8 +991,9 @@ class BlockActivity : Activity() {
                 textSize = 13f
                 setTextColor(Ui.SAGE)
             })
+            val trackBgCol = if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21")
             val track = FrameLayout(this).apply {
-                background = Ui.roundRect(Color.parseColor("#242A21"), Ui.dpf(this@BlockActivity, 3f))
+                background = Ui.roundRect(trackBgCol, Ui.dpf(this@BlockActivity, 3f))
             }
             val fill = View(this).apply {
                 background = Ui.roundRect(Ui.SAGE, Ui.dpf(this@BlockActivity, 3f))
@@ -973,7 +1014,6 @@ class BlockActivity : Activity() {
             breathDone = true
         }
 
-        // في السهر المتأخر (بعد 11:30 م)، يظهر حديث هادي عن قيمة الوقت أو العلم والعمل.
         if (isLateNightNow() && chatMessages.isEmpty() && lastError == null && !isSending) {
             getHadithFor(Hadith.HadithMoment.LATE_NIGHT)?.let { entry ->
                 list.addView(
@@ -1005,13 +1045,13 @@ class BlockActivity : Activity() {
                 setText(retryText)
                 setSelection(text.length)
             }
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 24f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 24f), Ui.LINE, hairlinePx())
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12))
         }
 
         val sendIcon = VectorIconView(this, IconKind.ARROW_UP, Ui.DIM, strokeDp = 2.2f)
         val sendBtn = FrameLayout(this).apply {
-            background = Ui.roundRect(Color.parseColor("#353B31"), Ui.dpf(this@BlockActivity, 24f))
+            background = Ui.roundRect(disabledSendBg(), Ui.dpf(this@BlockActivity, 24f))
             isClickable = true
             isFocusable = true
             addView(sendIcon, FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 19), Ui.dp(this@BlockActivity, 19), Gravity.CENTER))
@@ -1031,8 +1071,8 @@ class BlockActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val hasText = !isSending && breathDone && !s.isNullOrBlank()
-                sendBtn.background = Ui.roundRect(if (hasText) Ui.SAGE else Color.parseColor("#353B31"), Ui.dpf(this@BlockActivity, 24f))
-                sendIcon.setState(IconKind.ARROW_UP, if (hasText) Ui.INK else Ui.DIM, false, 2.2f)
+                sendBtn.background = Ui.roundRect(if (hasText) Ui.SAGE else disabledSendBg(), Ui.dpf(this@BlockActivity, 24f))
+                sendIcon.setState(IconKind.ARROW_UP, if (hasText) (if (Ui.isLight) Ui.CREAM else Ui.INK) else Ui.DIM, false, 2.2f)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -1064,7 +1104,7 @@ class BlockActivity : Activity() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = AmbientBackgroundDrawable(Color.parseColor("#1B261A"), Ui.BG, 0.25f)
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.25f)
         }
 
         outer.addView(buildTopBar())
@@ -1106,7 +1146,7 @@ class BlockActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(
-                    Ui.capsLabel(this@BlockActivity, if (emergency) "Emergency Pass" else "Pass", Color.parseColor("#6E6856"), 10.5f),
+                    Ui.capsLabel(this@BlockActivity, if (emergency) "Emergency Pass" else "Pass", Ui.TICKET_MUTED, 10.5f),
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 )
                 addView(TextView(this@BlockActivity).apply {
@@ -1126,9 +1166,10 @@ class BlockActivity : Activity() {
             }))
         }
 
+        val pullBg = if (Ui.isLight) Color.parseColor("#2A3025") else Color.parseColor("#E3DCC7")
         val pullCircle = FrameLayout(this).apply {
-            background = Ui.roundRect(Color.parseColor("#E3DCC7"), Ui.dpf(this@BlockActivity, 21f), Color.parseColor("#C2BAA4"), Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
-            addView(VectorIconView(this@BlockActivity, IconKind.ARROW_RIGHT, Color.parseColor("#5F5A4B"), strokeDp = 2.0f), FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 17), Ui.dp(this@BlockActivity, 17), Gravity.CENTER))
+            background = Ui.roundRect(pullBg, Ui.dpf(this@BlockActivity, 21f), Ui.TICKET_DIV, hairlinePx())
+            addView(VectorIconView(this@BlockActivity, IconKind.ARROW_RIGHT, Ui.TICKET_FG, strokeDp = 2.0f), FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 17), Ui.dp(this@BlockActivity, 17), Gravity.CENTER))
         }
 
         val stubPart = LinearLayout(this).apply {
@@ -1136,7 +1177,7 @@ class BlockActivity : Activity() {
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
-            addView(Ui.capsLabel(this@BlockActivity, "Pull", Color.parseColor("#5F5A4B"), 10.5f))
+            addView(Ui.capsLabel(this@BlockActivity, "Pull", Ui.TICKET_MUTED, 10.5f))
             addView(pullCircle, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 42), Ui.dp(this@BlockActivity, 42)).apply {
                 topMargin = Ui.dp(this@BlockActivity, 8)
             })
@@ -1178,7 +1219,7 @@ class BlockActivity : Activity() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = AmbientBackgroundDrawable(Color.parseColor("#1B261A"), Ui.BG, 0.25f)
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.25f)
         }
 
         outer.addView(buildTopBar())
@@ -1221,17 +1262,17 @@ class BlockActivity : Activity() {
                 text = appLabel
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12f
-                setTextColor(Color.parseColor("#6E6856"))
+                setTextColor(Ui.TICKET_MUTED)
                 setPadding(0, 0, Ui.dp(this@BlockActivity, 6), 0)
             })
-            addView(VectorIconView(this@BlockActivity, IconKind.LOCK, Color.parseColor("#B5544A"), strokeDp = 2.1f), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)))
+            addView(VectorIconView(this@BlockActivity, IconKind.LOCK, Ui.TICKET_HOLD, strokeDp = 2.1f), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)))
         })
 
         ticket.addView(Ui.noBreak(TextView(this).apply {
             text = "Not right now"
             typeface = Ui.SERIF
             textSize = 32f
-            setTextColor(Ui.INK)
+            setTextColor(Ui.TICKET_FG)
             setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
         }))
 
@@ -1244,13 +1285,13 @@ class BlockActivity : Activity() {
             text = holdDesc
             typeface = Ui.SANS
             textSize = 12.5f
-            setTextColor(Color.parseColor("#6E6856"))
+            setTextColor(Ui.TICKET_MUTED)
             setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 12))
         })
 
         ticket.addView(View(this).apply {
-            setBackgroundColor(Color.parseColor("#DDD6C2"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1)).apply {
+            setBackgroundColor(Ui.TICKET_DIV)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, hairlinePx()).apply {
                 bottomMargin = Ui.dp(this@BlockActivity, 12)
             }
         })
@@ -1259,7 +1300,7 @@ class BlockActivity : Activity() {
             text = Ui.formatClockShort(holdLeftMs)
             typeface = Ui.SERIF
             textSize = 28f
-            setTextColor(Ui.INK)
+            setTextColor(Ui.TICKET_FG)
         }
         holdTimerTv = timerTv
 
@@ -1268,8 +1309,8 @@ class BlockActivity : Activity() {
             typeface = Ui.SANS_MEDIUM
             textSize = 13.5f
             gravity = Gravity.CENTER
-            setTextColor(Ui.CREAM)
-            background = Ui.roundRect(Ui.INK, Ui.dpf(this@BlockActivity, 20f))
+            setTextColor(Ui.TICKET_BTN_FG)
+            background = Ui.roundRect(Ui.TICKET_BTN_BG, Ui.dpf(this@BlockActivity, 20f))
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10))
             isClickable = true
             setOnClickListener {
@@ -1287,7 +1328,6 @@ class BlockActivity : Activity() {
 
         list.addView(ticket)
 
-        // حديث اللحظة: متطابق مع الموقف (رفض متكرر / سهر / فضل الوقت والعلم والعمل).
         val moment = when {
             escalated -> Hadith.HadithMoment.ESCALATED_HOLD
             isLateNightNow() -> Hadith.HadithMoment.LATE_NIGHT
@@ -1308,10 +1348,9 @@ class BlockActivity : Activity() {
             )
         }
 
-        // مخرج طوارئ بـ UnblockChallenge: 3 دقايق فقط، بدون ختم محاكمة وبدون تصفير عدّاد الرفضات.
         list.addView(
             Ui.ghostButton(this, "Urgent need? Emergency unlock ($EMERGENCY_PASS_MIN min)", Ui.DIM) {
-                if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || Prefs.isBreakActive(this)) {
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
                     buildScreen()
                     return@ghostButton
                 }
@@ -1320,7 +1359,7 @@ class BlockActivity : Activity() {
                     appLabel,
                     onPassed = {
                         completeExpiredSessionIfNeeded()
-                        if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || Prefs.isBreakActive(this)) {
+                        if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
                             buildScreen()
                             return@request
                         }
@@ -1379,14 +1418,14 @@ class BlockActivity : Activity() {
             textSize = 13.5f
             isEnabled = false
             alpha = 0.45f
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 24f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 24f), Ui.LINE, hairlinePx())
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 12))
         }
         if (trackHold) {
             holdComposerHint = input
         }
         val send = FrameLayout(this).apply {
-            background = Ui.roundRect(Color.parseColor("#353B31"), Ui.dpf(this@BlockActivity, 24f))
+            background = Ui.roundRect(disabledSendBg(), Ui.dpf(this@BlockActivity, 24f))
             addView(
                 VectorIconView(this@BlockActivity, IconKind.ARROW_UP, Ui.DIM, strokeDp = 2.2f),
                 FrameLayout.LayoutParams(Ui.dp(this@BlockActivity, 19), Ui.dp(this@BlockActivity, 19), Gravity.CENTER)
@@ -1439,7 +1478,7 @@ class BlockActivity : Activity() {
                 isSending = false
 
                 completeExpiredSessionIfNeeded()
-                if (Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) || Prefs.isBreakActive(this)) {
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
                     buildScreen()
                     return@runOnUiThread
                 }
@@ -1533,7 +1572,6 @@ class BlockActivity : Activity() {
     }
 
     companion object {
-        /** المفتاح اللي الخدمة بتبعت بيه اسم التطبيق اللي اتحجب. */
         const val EXTRA_PACKAGE = "extra_pkg"
         private const val BREATH_DURATION_MS = 5_000L
         private const val EMERGENCY_PASS_MIN = 3

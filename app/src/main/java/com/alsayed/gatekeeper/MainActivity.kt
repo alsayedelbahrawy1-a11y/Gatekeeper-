@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private var accSeasonOpen = false
     private var accGeminiOpen = false
     private var accBackupOpen = false
+    private var accPatternsOpen = false
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
     private var statsLoadToken = 0
@@ -668,6 +669,22 @@ class MainActivity : Activity() {
         )
         tabBarWrapRef = tabBarWrap
 
+        val deepLinkLaunch = pendingReceiptOpenDate != null ||
+            pendingPermissionsScroll ||
+            intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true
+        if (!splashShownThisProcess) {
+            splashShownThisProcess = true
+            if (!deepLinkLaunch) {
+                val overlay = SplashOverlayView(this, Ui.isLight) { v ->
+                    root.removeView(v)
+                }
+                root.addView(
+                    overlay,
+                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                )
+            }
+        }
+
         setContentView(root)
         Ui.applyStatusBarInset(root)
     }
@@ -736,7 +753,12 @@ class MainActivity : Activity() {
             child.animate().cancel()
             child.alpha = 0f
             child.translationY = Ui.dpf(this, 8f)
-            child.animate().alpha(1f).translationY(0f).setDuration(200L).start()
+            child.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(220L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
         }
     }
 
@@ -1567,6 +1589,22 @@ class MainActivity : Activity() {
             )
         }, cardLp(14))
 
+        val patternsBodyHolder = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val patternsCard = accordionCard(
+            title = "Patterns \u00B7 30d",
+            subtitle = "Loading your focus & drift rhythm...",
+            trailingBadge = neutralPillBadge("Insights"),
+            initiallyOpen = accPatternsOpen,
+            onToggle = { accPatternsOpen = it }
+        ) { pBody ->
+            pBody.addView(patternsBodyHolder)
+        }
+        val patternsSubTv = ((patternsCard.getChildAt(0) as LinearLayout).getChildAt(0) as LinearLayout)
+            .getChildAt(1) as TextView
+        body.addView(patternsCard, cardLp(14))
+
         val topAppsCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(act, Ui.SURFACE, 22)
@@ -1695,9 +1733,79 @@ class MainActivity : Activity() {
         Thread {
             val lifetime = HistoryStore.lifetimeStats(appCtx)
             val summaries = HistoryStore.appSummaries(appCtx)
+            val cross = HistoryStore.crossAppContext(appCtx, "")
+            val ft = HistoryStore.followThrough30d(appCtx)
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
                 lifetimeSubTv.text = "${Ui.formatDuration(lifetime.totalFocusMinutes)} total \u00B7 Best streak ${lifetime.bestStreak}d"
+
+                val peakLabel = cross.peakFocusWindow.ifBlank { "Need 5+ sessions" }
+                val driftLabel = cross.weakDriftWindow.ifBlank { "Need 4+ check-ins" }
+                val ftTotal = ft.first + ft.second + ft.third
+                patternsSubTv.text = when {
+                    cross.peakFocusWindow.isNotBlank() && cross.weakDriftWindow.isNotBlank() ->
+                        "Peak ${cross.peakFocusWindow} \u00B7 Drift ${cross.weakDriftWindow}"
+                    cross.peakFocusWindow.isNotBlank() ->
+                        "Peak focus ${cross.peakFocusWindow}"
+                    ftTotal > 0 ->
+                        "${ft.first} Done \u00B7 ${ft.second} Cutoff \u00B7 ${ft.third} Drifted"
+                    else -> "Builds as you log sessions & passes"
+                }
+                patternsBodyHolder.removeAllViews()
+
+                fun patternTile(lbl: String, value: String, valueColor: Int): LinearLayout {
+                    return LinearLayout(act).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 14f), Ui.LINE, Ui.dpf(act, 0.75f).roundToInt().coerceAtLeast(1))
+                        setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 12), Ui.dp(act, 10))
+                        addView(Ui.capsLabel(act, lbl, Ui.DIM, 9.5f))
+                        addView(Ui.singleLineEllipsize(TextView(act).apply {
+                            text = value
+                            typeface = Ui.SERIF
+                            textSize = 16.5f
+                            setTextColor(valueColor)
+                            setPadding(0, Ui.dp(act, 3), 0, 0)
+                        }))
+                    }
+                }
+
+                patternsBodyHolder.addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 10))
+                    addView(
+                        patternTile("Peak Focus", peakLabel, if (cross.peakFocusWindow.isNotBlank()) Ui.SAGE else Ui.MUTED),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 5) }
+                    )
+                    addView(
+                        patternTile("High Drift", driftLabel, if (cross.weakDriftWindow.isNotBlank()) Ui.RED else Ui.MUTED),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 5) }
+                    )
+                })
+
+                patternsBodyHolder.addView(TextView(act).apply {
+                    text = if (ftTotal > 0) {
+                        "Follow-through (30d): ${ft.first} Done \u00B7 ${ft.second} Cutoff \u00B7 ${ft.third} Drifted"
+                    } else {
+                        "Follow-through (30d): Stamp completed passes to track adherence."
+                    }
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12f
+                    setTextColor(Ui.MUTED)
+                    setPadding(0, 0, 0, if (ftTotal > 0) Ui.dp(act, 7) else 0)
+                })
+
+                if (ftTotal > 0) {
+                    val bar = LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        background = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 4f))
+                        clipToOutline = true
+                    }
+                    if (ft.first > 0) bar.addView(View(act).apply { setBackgroundColor(Ui.GREEN) }, LinearLayout.LayoutParams(0, Ui.dp(act, 7), ft.first.toFloat()))
+                    if (ft.second > 0) bar.addView(View(act).apply { setBackgroundColor(Ui.AMBER) }, LinearLayout.LayoutParams(0, Ui.dp(act, 7), ft.second.toFloat()))
+                    if (ft.third > 0) bar.addView(View(act).apply { setBackgroundColor(Ui.RED) }, LinearLayout.LayoutParams(0, Ui.dp(act, 7), ft.third.toFloat()))
+                    patternsBodyHolder.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 7)))
+                }
+
                 topAppsRows.removeAllViews()
                 if (summaries.isEmpty()) {
                     viewAllTv.visibility = View.GONE
@@ -2708,7 +2816,7 @@ class MainActivity : Activity() {
                 expanded = !expanded
                 body.visibility = if (expanded) View.VISIBLE else View.GONE
                 bodyDivider.visibility = if (expanded) View.VISIBLE else View.GONE
-                chevron.animate().rotation(if (expanded) 90f else 0f).setDuration(180L).start()
+                chevron.animate().rotation(if (expanded) 90f else 0f).setDuration(200L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
                 onToggle(expanded)
             }
         }
@@ -3460,9 +3568,9 @@ class MainActivity : Activity() {
         )
 
         val versionName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.9"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "5.0"
         } catch (_: Exception) {
-            "4.9"
+            "5.0"
         }
         body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3514,5 +3622,7 @@ class MainActivity : Activity() {
 
         private const val QUOTE_TEXT_SIZE_SP = 13.5f
         private const val MIN_QUOTE_TEXT_SIZE_SP = 10f
+
+        private var splashShownThisProcess = false
     }
 }

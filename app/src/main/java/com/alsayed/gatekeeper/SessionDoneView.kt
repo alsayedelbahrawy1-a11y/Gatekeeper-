@@ -8,10 +8,10 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.roundToInt
 
 /**
- * شاشة "خلصت الجلسة": بنفس روح شاشة الفوكس والـ Break (بدون صندوق قديم)،
- * بتقترح الاستراحة بطولها ولو المستخدم كان كاتب تاسك بتسأله: In progress ولا Done ✓.
+ * شاشة "خلصت الجلسة": بنفس روح شاشة الفوكس والـ Break في الوضعين الفاتح والغامق.
  */
 class SessionDoneView(
     activity: Activity,
@@ -21,15 +21,22 @@ class SessionDoneView(
     onSkip: () -> Unit,
     sessionTask: String = "",
     initialTaskDone: Boolean = false,
-    onTaskDoneChange: ((Boolean) -> Unit)? = null
+    onTaskDoneChange: ((Boolean) -> Unit)? = null,
+    private val darkMode: Boolean = true
 ) : FrameLayout(activity) {
 
     private val isLandscape: Boolean =
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     private fun pillChip(activity: Activity, label: String, sageTint: Boolean = false): TextView {
-        val textColor = if (sageTint) Ui.SAGE else Color.parseColor("#D6DCCD")
-        val borderColor = if (sageTint) Color.parseColor("#44C6D5B0") else Color.parseColor("#26F2F1E8")
+        val textColor = if (sageTint) Ui.SAGE else if (darkMode) Color.parseColor("#D6DCCD") else Ui.TEXT
+        val bgColor = if (darkMode) Color.parseColor("#C416180F") else Color.parseColor("#F2F7F4EA")
+        val borderColor = if (darkMode) {
+            if (sageTint) Color.parseColor("#44C6D5B0") else Color.parseColor("#26F2F1E8")
+        } else {
+            if (sageTint) Ui.SAGE_BORDER else Ui.LINE_STRONG
+        }
+        val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
         return Ui.noBreak(TextView(activity).apply {
             text = label
             typeface = Ui.SANS_MEDIUM
@@ -37,12 +44,7 @@ class SessionDoneView(
             letterSpacing = 0.04f
             setTextColor(textColor)
             gravity = Gravity.CENTER
-            background = Ui.roundRect(
-                Color.parseColor("#C416180F"),
-                Ui.dpf(activity, 18f),
-                borderColor,
-                Ui.dp(activity, 1).coerceAtLeast(1)
-            )
+            background = Ui.roundRect(bgColor, Ui.dpf(activity, 18f), borderColor, strokePx)
             setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0)
         })
     }
@@ -52,10 +54,14 @@ class SessionDoneView(
         isFocusable = true
         layoutDirection = View.LAYOUT_DIRECTION_LTR
 
-        val backdrop = BreakCalmCanvasView(activity, showBreathRings = false)
+        val backdrop = BreakCalmCanvasView(activity, showBreathRings = false).apply {
+            setDarkMode(darkMode)
+        }
         addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         val safeMinutes = breakMinutes.coerceAtLeast(1)
+        val subColor = if (darkMode) Color.parseColor("#C2CABA") else Ui.MUTED
+        val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
 
         val titleView = Ui.singleLineEllipsize(TextView(activity).apply {
             text = "Session complete"
@@ -68,7 +74,7 @@ class SessionDoneView(
             text = "Focus logged \u00B7 Ready when you tap"
             typeface = Ui.SANS_MEDIUM
             textSize = if (isLandscape) 11.5f else 12f
-            setTextColor(Color.parseColor("#C2CABA"))
+            setTextColor(subColor)
             setPadding(0, Ui.dp(activity, 1), 0, 0)
         })
 
@@ -101,7 +107,7 @@ class SessionDoneView(
             text = "Nothing starts automatically. Take a breath or jump right in."
             typeface = Ui.SANS
             textSize = 13f
-            setTextColor(Color.parseColor("#C2CABA"))
+            setTextColor(subColor)
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             setLineSpacing(Ui.dpf(activity, 2f), 1.15f)
             setPadding(0, Ui.dp(activity, 8), 0, 0)
@@ -116,15 +122,12 @@ class SessionDoneView(
 
         if (sessionTask.isNotBlank()) {
             var taskDone = initialTaskDone
+            val panelBg = if (darkMode) Color.parseColor("#B816180F") else Color.parseColor("#EBFAF8F1")
+            val panelBorder = if (darkMode) Color.parseColor("#24F2F1E8") else Ui.LINE_STRONG
             val taskPanel = LinearLayout(activity).apply {
                 orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 gravity = if (isLandscape) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
-                background = Ui.roundRect(
-                    Color.parseColor("#B816180F"),
-                    Ui.dpf(activity, 20f),
-                    Color.parseColor("#24F2F1E8"),
-                    Ui.dp(activity, 1).coerceAtLeast(1)
-                )
+                background = Ui.roundRect(panelBg, Ui.dpf(activity, 20f), panelBorder, strokePx)
                 setPadding(
                     Ui.dp(activity, if (isLandscape) 14 else 16),
                     Ui.dp(activity, if (isLandscape) 10 else 13),
@@ -162,12 +165,17 @@ class SessionDoneView(
 
             fun refreshTaskToggle() {
                 inProgBtn.background = if (!taskDone) {
-                    Ui.roundRect(Color.parseColor("#1FF2F1E8"), Ui.dpf(activity, 99f))
+                    Ui.roundRect(if (darkMode) Color.parseColor("#1FF2F1E8") else Ui.SURFACE_3, Ui.dpf(activity, 99f))
                 } else null
                 inProgBtn.setTextColor(if (!taskDone) Ui.TEXT else Ui.MUTED)
 
                 doneBtn.background = if (taskDone) {
-                    Ui.roundRect(Color.parseColor("#1D2C1B"), Ui.dpf(activity, 99f), Ui.GREEN, Ui.dp(activity, 1).coerceAtLeast(1))
+                    Ui.roundRect(
+                        if (darkMode) Color.parseColor("#1D2C1B") else Ui.SAGE_SOFT,
+                        Ui.dpf(activity, 99f),
+                        Ui.GREEN,
+                        strokePx
+                    )
                 } else null
                 doneBtn.setTextColor(if (taskDone) Ui.GREEN else Ui.MUTED)
             }
@@ -194,10 +202,10 @@ class SessionDoneView(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 background = Ui.roundRect(
-                    Color.parseColor("#A60B0D0A"),
+                    if (darkMode) Color.parseColor("#A60B0D0A") else Ui.SURFACE_2,
                     Ui.dpf(activity, 99f),
-                    Color.parseColor("#1FF2F1E8"),
-                    Ui.dp(activity, 1).coerceAtLeast(1)
+                    if (darkMode) Color.parseColor("#1FF2F1E8") else Ui.LINE,
+                    strokePx
                 )
                 setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
                 addView(inProgBtn)

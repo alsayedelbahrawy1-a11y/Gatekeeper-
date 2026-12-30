@@ -93,7 +93,7 @@ object SessionCountdownNotifier {
                 Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
             }
             builder
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle("Flow session")
                 .setContentText(if (paused) "Paused \u00B7 ${Ui.formatClock(elapsedMs)} elapsed" else "${Ui.formatClock(elapsedMs)} elapsed")
                 .setOngoing(true)
@@ -145,7 +145,7 @@ object SessionCountdownNotifier {
             }
 
             builder
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle(title(totalMinutes))
                 .setContentText(if (paused) pausedText(leftMs) else leftText(leftMs))
                 .setOngoing(true)

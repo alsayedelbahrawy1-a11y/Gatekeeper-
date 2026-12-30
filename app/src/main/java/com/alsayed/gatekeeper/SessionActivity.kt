@@ -79,6 +79,18 @@ class SessionActivity : Activity() {
     /** جلسات Focus/Flow فاتحة افتراضياً في اللايت مود، إلا لو المستخدم ثبّتها غامقة. */
     private fun sessionIsDark(): Boolean = !Ui.isLight || Prefs.isKeepFocusDarkEnabled(this)
 
+    private fun sessionMetaColor(): Int = if (sessionIsDark()) Color.parseColor("#C2CABA") else Ui.MUTED
+    private fun sessionSubColor(): Int = if (sessionIsDark()) Color.parseColor("#D1D8CA") else Ui.MUTED
+    private fun sessionChipBg(): Int = if (sessionIsDark()) Color.parseColor("#C416180F") else Color.parseColor("#F2F7F4EA")
+    private fun sessionChipBorder(): Int = if (sessionIsDark()) Color.parseColor("#26F2F1E8") else Ui.LINE_STRONG
+    private fun sessionChipText(): Int = if (sessionIsDark()) Color.parseColor("#D6DCCD") else Ui.TEXT
+    private fun sessionCtrlBg(): Int = if (sessionIsDark()) Color.parseColor("#DA161D17") else Color.parseColor("#F2F7F4EA")
+    private fun sessionCtrlBorder(): Int = if (sessionIsDark()) Color.parseColor("#33F2F1E8") else Ui.LINE_STRONG
+    private fun sessionCloseBg(): Int = if (sessionIsDark()) Color.parseColor("#3816180F") else Color.parseColor("#F2F7F4EA")
+    private fun sessionTrackBg(): Int = if (sessionIsDark()) Color.parseColor("#44F2F1E8") else Color.parseColor("#2616180F")
+    private fun sessionTrackFill(): Int = if (sessionIsDark()) Ui.CREAM else Ui.SAGE
+    private fun sessionBorderPx(): Int = Math.round(Ui.dpf(this, 0.75f)).coerceAtLeast(1)
+
     private val flowTick = object : Runnable {
         override fun run() {
             if (!Prefs.isFlowSession(this@SessionActivity)) return
@@ -406,11 +418,12 @@ class SessionActivity : Activity() {
 
     private fun buildInlineMetadataRow(totalMin: Int, textSizeSp: Float): LinearLayout {
         val blocked = Prefs.getBlockedPackages(this).toList()
+        val metaCol = sessionMetaColor()
         val prefixTv = Ui.singleLineEllipsize(TextView(this).apply {
             text = formatSessionPrefix(totalMin, blocked.size)
             typeface = Ui.SANS_MEDIUM
             textSize = textSizeSp
-            setTextColor(Color.parseColor("#C2CABA"))
+            setTextColor(metaCol)
         })
         sessionLengthSubtitleRef = prefixTv
 
@@ -422,7 +435,7 @@ class SessionActivity : Activity() {
                 text = " \u00B7 "
                 typeface = Ui.SANS_MEDIUM
                 textSize = textSizeSp
-                setTextColor(Color.parseColor("#C2CABA"))
+                setTextColor(metaCol)
             }))
         }
 
@@ -446,7 +459,7 @@ class SessionActivity : Activity() {
             }
             typeface = Ui.SANS_MEDIUM
             textSize = textSizeSp
-            setTextColor(Color.parseColor("#C2CABA"))
+            setTextColor(metaCol)
             setPadding(if (blocked.isEmpty()) 0 else Ui.dp(this@SessionActivity, 5), 0, 0, 0)
         }))
         return row
@@ -516,8 +529,8 @@ class SessionActivity : Activity() {
                     IconKind.CLOSE,
                     sizeDp = 40,
                     iconDp = 18,
-                    bgColor = Color.parseColor("#3816180F"),
-                    borderColor = Color.parseColor("#26F2F1E8"),
+                    bgColor = sessionCloseBg(),
+                    borderColor = sessionChipBorder(),
                     tintColor = Ui.TEXT
                 ) { finish() }
             )
@@ -553,7 +566,7 @@ class SessionActivity : Activity() {
         subtitleTv = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 13f
-            setTextColor(Color.parseColor("#D1D8CA"))
+            setTextColor(sessionSubColor())
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
             Ui.noBreak(this)
@@ -589,10 +602,10 @@ class SessionActivity : Activity() {
         pauseIconRef = pauseIcon
         return FrameLayout(this).apply {
             background = Ui.roundRect(
-                Color.parseColor("#DA161D17"),
+                sessionCtrlBg(),
                 Ui.dpf(this@SessionActivity, 26f),
-                Color.parseColor("#33F2F1E8"),
-                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+                sessionCtrlBorder(),
+                sessionBorderPx()
             )
             isClickable = true
             isFocusable = true
@@ -646,10 +659,10 @@ class SessionActivity : Activity() {
         })
         return FrameLayout(this).apply {
             background = Ui.roundRect(
-                Color.parseColor("#DA161D17"),
+                sessionCtrlBg(),
                 Ui.dpf(this@SessionActivity, 26f),
-                Color.parseColor("#44C6D5B0"),
-                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+                if (sessionIsDark()) Color.parseColor("#44C6D5B0") else Ui.SAGE_BORDER,
+                sessionBorderPx()
             )
             isClickable = true
             isFocusable = true
@@ -691,10 +704,10 @@ class SessionActivity : Activity() {
         })
         val btn = FrameLayout(this).apply {
             background = Ui.roundRect(
-                Color.parseColor("#DA161D17"),
+                sessionCtrlBg(),
                 Ui.dpf(this@SessionActivity, 26f),
-                Color.parseColor("#33F2F1E8"),
-                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+                sessionCtrlBorder(),
+                sessionBorderPx()
             )
             clipToOutline = true
             isClickable = true
@@ -1121,8 +1134,8 @@ class SessionActivity : Activity() {
             IconKind.EYE,
             sizeDp = sizeDp,
             iconDp = iconDp,
-            bgColor = Color.parseColor("#3316180F"),
-            borderColor = Color.parseColor("#26F2F1E8"),
+            bgColor = sessionCloseBg(),
+            borderColor = sessionChipBorder(),
             tintColor = Ui.TEXT
         ) { applyFocusMode(true) }
 
@@ -1161,13 +1174,13 @@ class SessionActivity : Activity() {
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
             letterSpacing = 0.04f
-            setTextColor(Color.parseColor("#D6DCCD"))
+            setTextColor(sessionChipText())
             gravity = Gravity.CENTER
             background = Ui.roundRect(
-                Color.parseColor("#C416180F"),
+                sessionChipBg(),
                 Ui.dpf(this@SessionActivity, 18f),
-                Color.parseColor("#26F2F1E8"),
-                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+                sessionChipBorder(),
+                sessionBorderPx()
             )
             setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
             isClickable = true
@@ -1189,10 +1202,10 @@ class SessionActivity : Activity() {
 
     private fun buildTrack(): FrameLayout {
         val track = FrameLayout(this).apply {
-            background = Ui.roundRect(Color.parseColor("#44F2F1E8"), Ui.dpf(this@SessionActivity, 2f))
+            background = Ui.roundRect(sessionTrackBg(), Ui.dpf(this@SessionActivity, 2f))
         }
         barFill = View(this).apply {
-            background = Ui.roundRect(Ui.CREAM, Ui.dpf(this@SessionActivity, 2f))
+            background = Ui.roundRect(sessionTrackFill(), Ui.dpf(this@SessionActivity, 2f))
         }
         track.addView(barFill, FrameLayout.LayoutParams(0, Ui.dp(this, 3)))
         return track
@@ -1338,8 +1351,8 @@ class SessionActivity : Activity() {
                         IconKind.CLOSE,
                         sizeDp = 36,
                         iconDp = 16,
-                        bgColor = Color.parseColor("#3816180F"),
-                        borderColor = Color.parseColor("#26F2F1E8"),
+                        bgColor = sessionCloseBg(),
+                        borderColor = sessionChipBorder(),
                         tintColor = Ui.TEXT
                     ) { finish() }
                 )
@@ -1358,7 +1371,7 @@ class SessionActivity : Activity() {
         subtitleTv = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 12.5f
-            setTextColor(Color.parseColor("#D1D8CA"))
+            setTextColor(sessionSubColor())
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
             Ui.noBreak(this)
@@ -1402,13 +1415,13 @@ class SessionActivity : Activity() {
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
             letterSpacing = 0.04f
-            setTextColor(Color.parseColor("#D6DCCD"))
+            setTextColor(sessionChipText())
             gravity = Gravity.CENTER
             background = Ui.roundRect(
-                Color.parseColor("#C416180F"),
+                sessionChipBg(),
                 Ui.dpf(this@SessionActivity, 18f),
-                Color.parseColor("#26F2F1E8"),
-                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+                sessionChipBorder(),
+                sessionBorderPx()
             )
             setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
             isClickable = true
@@ -1484,8 +1497,13 @@ class SessionActivity : Activity() {
         var handled = false
         val sessionTask = Prefs.pendingBreakTask(this)
         val initialDone = Prefs.isPendingBreakTaskDone(this)
+        val dark = sessionIsDark()
         val host = FrameLayout(this)
-        host.background = SessionBackdropDrawable()
+        if (dark) {
+            host.background = SessionBackdropDrawable()
+        } else {
+            host.setBackgroundColor(Color.parseColor("#E9EEE2"))
+        }
         val view = SessionDoneView(
             this,
             plan.minutes,
@@ -1510,7 +1528,8 @@ class SessionActivity : Activity() {
             initialTaskDone = initialDone,
             onTaskDoneChange = { done ->
                 Prefs.setPendingBreakTaskDone(this, done)
-            }
+            },
+            darkMode = dark
         )
         host.addView(
             view,
@@ -1545,8 +1564,13 @@ class SessionActivity : Activity() {
         exitFocusMode()
         sceneView?.stopAnimating()
         sceneView = null
+        val dark = sessionIsDark()
         val host = FrameLayout(this)
-        host.background = SessionBackdropDrawable()
+        if (dark) {
+            host.background = SessionBackdropDrawable()
+        } else {
+            host.setBackgroundColor(Color.parseColor("#E9EEE2"))
+        }
         val nextMins = Prefs.lastSessionMinutes(this)
         val view = BreakView(
             this,
@@ -1562,7 +1586,8 @@ class SessionActivity : Activity() {
                 breakOverlay = null
                 breakFinishedUiShown = false
                 startSessionMinutes(Prefs.lastSessionMinutes(this), Prefs.continueTask(this))
-            }
+            },
+            darkMode = dark
         )
         host.addView(
             view,

@@ -34,6 +34,8 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.Interpolator
+import android.view.animation.PathInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -90,10 +92,36 @@ object Ui {
     var SAGE_SOFT: Int = Color.parseColor("#1F281C")
     var SAGE_BORDER: Int = Color.parseColor("#33442F")
 
-    val SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
-    val SERIF_ITALIC: Typeface = Typeface.create("serif", Typeface.ITALIC)
-    val SANS: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    val SANS_MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    var SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
+    var SERIF_ITALIC: Typeface = Typeface.create("serif", Typeface.ITALIC)
+    var SANS: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    var SANS_MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var fontsLoaded = false
+
+    val SMOOTH_INTERPOLATOR: Interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+    fun initFonts(ctx: Context) {
+        if (fontsLoaded) return
+        fontsLoaded = true
+        val res = ctx.applicationContext.resources
+        val pkg = ctx.packageName
+        fun loadByName(name: String): Typeface? {
+            val id = res.getIdentifier(name, "font", pkg)
+            if (id == 0) return null
+            return try {
+                res.getFont(id)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        loadByName("lora_regular")?.let {
+            SERIF = it
+            SERIF_ITALIC = Typeface.create(it, Typeface.ITALIC)
+        }
+        loadByName("lora_italic")?.let { SERIF_ITALIC = it }
+        loadByName("dm_sans_regular")?.let { SANS = it }
+        loadByName("dm_sans_medium")?.let { SANS_MEDIUM = it }
+    }
 
     fun dp(ctx: Context, value: Int): Int = (value * ctx.resources.displayMetrics.density).roundToInt()
 
@@ -111,6 +139,7 @@ object Ui {
 
     /** بيضبط كل ألوان Ui حسب الثيم المختار. لازم تتنادى قبل أي شاشة ترسم. */
     fun applyTheme(ctx: Context) {
+        initFonts(ctx)
         isLight = resolveIsLight(ctx)
         if (isLight) {
             BG = Color.parseColor("#EFEBE0")
@@ -392,7 +421,7 @@ object Ui {
     }
 
     fun cardBg(ctx: Context, color: Int = SURFACE, radiusDp: Int = 22, border: Int = LINE): GradientDrawable {
-        return roundRect(color, dpf(ctx, radiusDp.toFloat()), border, dp(ctx, 1).coerceAtLeast(1))
+        return roundRect(color, dpf(ctx, radiusDp.toFloat()), border, dpf(ctx, 0.75f).roundToInt().coerceAtLeast(1))
     }
 
     fun iconChip(
@@ -1266,7 +1295,9 @@ class TicketBackgroundDrawable(
     ctx: Context,
     private val fillColor: Int = Ui.CREAM,
     private val showPerforation: Boolean = true,
-    private val splitFraction: Float = 0.72f
+    private val splitFraction: Float = 0.72f,
+    borderColor: Int = Ui.TICKET_DIV,
+    dashColor: Int = if (Ui.isLight) Color.parseColor("#4D5347") else Color.parseColor("#C2BAA4")
 ) : Drawable() {
 
     private val radius = Ui.dpf(ctx, 20f)
@@ -1274,13 +1305,13 @@ class TicketBackgroundDrawable(
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = Ui.dpf(ctx, 1f)
-        color = Color.parseColor("#D9D2BE")
+        strokeWidth = Ui.dpf(ctx, 0.85f)
+        color = borderColor
     }
     private val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = Ui.dpf(ctx, 1.3f)
-        color = Color.parseColor("#C2BAA4")
+        color = dashColor
         pathEffect = DashPathEffect(floatArrayOf(Ui.dpf(ctx, 4f), Ui.dpf(ctx, 4f)), 0f)
     }
     private val path = Path()

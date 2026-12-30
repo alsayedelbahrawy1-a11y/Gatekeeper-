@@ -323,7 +323,7 @@ class GatekeeperService : AccessibilityService() {
         }
 
         performGlobalAction(GLOBAL_ACTION_HOME)
-        Toast.makeText(this, "⏰ وقتك خلص في $label!", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Time\u2019s up in $label", Toast.LENGTH_LONG).show()
 
         handler.postDelayed({
             if (isScreenInteractive() && isAppVisible(pkg)) {
@@ -390,7 +390,7 @@ class GatekeeperService : AccessibilityService() {
 
         Toast.makeText(
             this,
-            "خطأ في فتح شاشة الحجب: ${launchError?.message ?: "غير معروف"}",
+            "Could not open block screen: ${launchError?.message ?: "Unknown error"}",
             Toast.LENGTH_LONG
         ).show()
     }

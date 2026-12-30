@@ -88,6 +88,8 @@ object BackupManager {
 
             val liveNow = Prefs.isSessionActive(context) ||
                 Prefs.isSessionPaused(context) ||
+                Prefs.isFlowActive(context) ||
+                Prefs.isFlowPaused(context) ||
                 Prefs.isBreakActive(context) ||
                 Prefs.hasAnyActiveUnlock(context)
 

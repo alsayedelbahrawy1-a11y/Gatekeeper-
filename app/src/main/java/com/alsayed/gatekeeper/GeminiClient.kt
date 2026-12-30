@@ -44,7 +44,11 @@ object GeminiClient {
         val totalPassMinutesToday: Int,
         val focusMinutesToday: Int,
         val dailyGoalMinutes: Int,
-        val memory: AppMemoryStats? = null
+        val memory: AppMemoryStats? = null,
+        val crossApp: CrossAppContext? = null,
+        val unfinishedTask: String = "",
+        val seasonNote: String = "",
+        val isLateNight: Boolean = false
     )
 
     /** سطر واحد في المحادثة: رسالة من المستخدم، أو رد من الحارس. */
@@ -239,6 +243,51 @@ object GeminiClient {
                     }
                 }
             }
+
+            // ---- الإشارات الذكية الخمسة ----
+            val goalReached = contextInfo.dailyGoalMinutes > 0 &&
+                contextInfo.focusMinutesToday >= contextInfo.dailyGoalMinutes
+            if (goalReached) {
+                append("- Daily goal status: GOAL REACHED (")
+                    .append(contextInfo.focusMinutesToday).append(" / ")
+                    .append(contextInfo.dailyGoalMinutes).append(" min). ")
+                    .append("Total pass time used today: ").append(contextInfo.totalPassMinutesToday)
+                    .append(" / 60 min soft leisure cap.\n")
+            }
+            if (contextInfo.unfinishedTask.isNotBlank()) {
+                append("- Unfinished focus task: \"").append(cleanSnippet(contextInfo.unfinishedTask, 80)).append("\"\n")
+            }
+            if (contextInfo.seasonNote.isNotBlank()) {
+                append("- User's current season note: \"").append(cleanSnippet(contextInfo.seasonNote, 200)).append("\"\n")
+            }
+            if (contextInfo.isLateNight) {
+                append("- It is late night right now: guard sleep over entertainment.\n")
+            }
+            val cx = contextInfo.crossApp
+            if (cx != null) {
+                if (cx.otherAppDenials15m.isNotEmpty()) {
+                    val hopped = cx.otherAppDenials15m.joinToString(", ") { "${it.first} (${it.second}m ago)" }
+                    append("- Cross-app hopping (last 15m): denied on ").append(hopped).append('\n')
+                }
+                if (cx.minutesSinceLastFocusEnd >= 0) {
+                    append("- Momentum: last focus session (").append(cx.lastFocusDurationMinutes)
+                        .append("m) ended ").append(cx.minutesSinceLastFocusEnd).append("m ago.\n")
+                } else {
+                    append("- Momentum: no focus session completed today yet.\n")
+                }
+                if (cx.peakFocusWindow.isNotBlank()) {
+                    append("- Personal peak focus window (30d): ").append(cx.peakFocusWindow).append('\n')
+                }
+                if (cx.weakDriftWindow.isNotBlank()) {
+                    append("- Personal high-drift window (30d): ").append(cx.weakDriftWindow).append('\n')
+                }
+                if (cx.todayDoneAllApps + cx.todayCutoffAllApps + cx.todayDriftedAllApps > 0) {
+                    append("- Earlier today across all apps: ")
+                        .append(cx.todayDoneAllApps).append(" DONE, ")
+                        .append(cx.todayCutoffAllApps).append(" CUTOFF, ")
+                        .append(cx.todayDriftedAllApps).append(" DRIFTED\n")
+                }
+            }
         }
 
         append("\nRules:\n")
@@ -251,6 +300,10 @@ object GeminiClient {
         append("- Respect honesty: if the user truthfully stamped DRIFTED earlier, do NOT scold or punish them harshly for admitting it; acknowledge calmly and hold the boundary.\n")
         append("- Treat CUTOFF as neutral (time ran out while on task), unless stamped 3+ times in a row — then ask for a clearer stop condition.\n")
         append("- Do NOT treat persistence after refusal alone as proof of necessity; weigh it against past outcomes, specificity, and whether emergency unlocks were used.\n")
+        append("- Call out cross-app hopping immediately when the user was just denied on another app minutes ago.\n")
+        append("- Notice momentum: a short pass right after finishing a 25-50m focus block is more reasonable than opening distracting apps with 0 focus today.\n")
+        append("- Respect the user's current season note and guard their peak focus window more strictly.\n")
+        append("- EARNED REWARD: If GOAL REACHED and it is NOT late night (23:30-05:00) and total pass time today is under the 60m soft leisure cap, allow guilt-free relaxation passes of 15 to 30 minutes even for entertainment. If it IS late night or the 60m cap is reached, gently keep the boundary firm for sleep and balance.\n")
         if (allowClarify && !isMultiTurn) {
             append("- You may decide ASK only if the message is short or ambiguous and could plausibly be legitimate ")
             append("(for example \"need to check something\"), to ask ONE brief clarifying question. ")
@@ -263,11 +316,11 @@ object GeminiClient {
         append("\nAnswer with exactly these three lines and nothing else:\n")
         if (allowClarify && !isMultiTurn) {
             append("DECISION: YES or NO or ASK\n")
-            append("MINUTES: a number from 5 to 15, or 0 if the decision is NO or ASK\n")
+            append("MINUTES: a number from 5 to 15 (or 15 to 30 if GOAL REACHED reward applies), or 0 if the decision is NO or ASK\n")
             append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision (or the single clarifying question if ASK)")
         } else {
             append("DECISION: YES or NO\n")
-            append("MINUTES: a number from 5 to 15, or 0 if the decision is NO\n")
+            append("MINUTES: a number from 5 to 15 (or 15 to 30 if GOAL REACHED reward applies), or 0 if the decision is NO\n")
             append("REPLY: one or two short sentences in Egyptian Arabic explaining the decision")
         }
     }

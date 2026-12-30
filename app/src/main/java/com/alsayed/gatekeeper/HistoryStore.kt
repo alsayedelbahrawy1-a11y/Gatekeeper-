@@ -68,6 +68,18 @@ data class AppTodayStats(
     val passMinutes: Int
 )
 
+/** سياق عابر للتطبيقات يغذّي إشارات Gemini الذكية. */
+data class CrossAppContext(
+    val otherAppDenials15m: List<Pair<String, Int>>, // appLabel -> minutesAgo
+    val minutesSinceLastFocusEnd: Int, // -1 لو مفيش جلسة النهاردة
+    val lastFocusDurationMinutes: Int,
+    val peakFocusWindow: String, // مثال: "08:00-12:00" أو "" لو بيانات قليلة
+    val weakDriftWindow: String, // مثال: "23:00-03:00" أو "" لو بيانات قليلة
+    val todayDoneAllApps: Int,
+    val todayCutoffAllApps: Int,
+    val todayDriftedAllApps: Int
+)
+
 data class TaskSummary(
     val date: String,
     val task: String,
@@ -592,6 +604,111 @@ object HistoryStore {
                 }
             }
             return AppTodayStats(blocks, denials, passes, passMin)
+        }
+    }
+
+    /** خريطة إحصائيات اليوم لكل التطبيقات — لتاب Apps. */
+    fun appTodayStatsMap(context: Context): Map<String, AppTodayStats> {
+        val today = todayKey()
+        synchronized(lock) {
+            val entries = parseCheckInsLocked(context, filterDate = today)
+            val map = HashMap<String, IntArray>() // [blocks, denials, passes, passMin]
+            for (e in entries) {
+                val arr = map.getOrPut(e.pkg) { IntArray(4) }
+                when (e.decision) {
+                    "BLOCK" -> arr[0]++
+                    "NO" -> arr[1]++
+                    "YES" -> {
+                        arr[2]++
+                        arr[3] += e.minutes
+                    }
+                }
+            }
+            return map.mapValues { (_, a) -> AppTodayStats(a[0], a[1], a[2], a[3]) }
+        }
+    }
+
+    /** إشارات السياق الذكي العابر للتطبيقات (التنطيط، الزخم، ساعات الذروة والضعف). */
+    fun crossAppContext(context: Context, currentPkg: String): CrossAppContext {
+        val now = System.currentTimeMillis()
+        val today = todayKey()
+        val cut15m = now - 15L * 60_000L
+        val cut30d = now - 30L * DAY_MS
+
+        synchronized(lock) {
+            val allCheckIns = parseCheckInsLocked(context)
+            val otherDenials = allCheckIns
+                .filter { it.pkg != currentPkg && it.decision == "NO" && it.timestamp >= cut15m }
+                .sortedByDescending { it.timestamp }
+                .distinctBy { it.pkg }
+                .take(4)
+                .map { it.appLabel to (((now - it.timestamp) / 60_000L).toInt().coerceAtLeast(0)) }
+
+            var tDone = 0
+            var tCutoff = 0
+            var tDrift = 0
+            val driftByHour = IntArray(24)
+            var totalDrift30d = 0
+            val cal = Calendar.getInstance()
+            for (c in allCheckIns) {
+                if (c.date == today && c.decision == "YES" && !c.emergency) {
+                    when (c.outcome) {
+                        OUTCOME_DONE -> tDone++
+                        OUTCOME_CUTOFF -> tCutoff++
+                        OUTCOME_DRIFTED -> tDrift++
+                    }
+                }
+                if (c.timestamp >= cut30d && c.outcome == OUTCOME_DRIFTED) {
+                    cal.timeInMillis = c.timestamp
+                    driftByHour[cal.get(Calendar.HOUR_OF_DAY)]++
+                    totalDrift30d++
+                }
+            }
+
+            val sessions = parseSessionsLocked(context)
+            val todayLast = sessions.filter { it.date == today }.maxByOrNull { it.timestamp }
+            val minSinceFocus = if (todayLast != null) {
+                ((now - todayLast.timestamp) / 60_000L).toInt().coerceAtLeast(0)
+            } else -1
+            val lastDur = todayLast?.minutes ?: 0
+
+            val focusByHour = IntArray(24)
+            var sessionCount30d = 0
+            for (s in sessions) {
+                if (s.timestamp >= cut30d) {
+                    cal.timeInMillis = s.timestamp
+                    focusByHour[cal.get(Calendar.HOUR_OF_DAY)] += s.minutes
+                    sessionCount30d++
+                }
+            }
+
+            fun best4hWindow(buckets: IntArray): String {
+                var bestStart = 0
+                var bestSum = -1
+                for (h in 0 until 24) {
+                    val sum = buckets[h] + buckets[(h + 1) % 24] + buckets[(h + 2) % 24] + buckets[(h + 3) % 24]
+                    if (sum > bestSum) {
+                        bestSum = sum
+                        bestStart = h
+                    }
+                }
+                val endH = (bestStart + 4) % 24
+                return String.format(Locale.US, "%02d:00-%02d:00", bestStart, endH)
+            }
+
+            val peakWin = if (sessionCount30d >= 5) best4hWindow(focusByHour) else ""
+            val weakWin = if (totalDrift30d >= 4) best4hWindow(driftByHour) else ""
+
+            return CrossAppContext(
+                otherAppDenials15m = otherDenials,
+                minutesSinceLastFocusEnd = minSinceFocus,
+                lastFocusDurationMinutes = lastDur,
+                peakFocusWindow = peakWin,
+                weakDriftWindow = weakWin,
+                todayDoneAllApps = tDone,
+                todayCutoffAllApps = tCutoff,
+                todayDriftedAllApps = tDrift
+            )
         }
     }
 

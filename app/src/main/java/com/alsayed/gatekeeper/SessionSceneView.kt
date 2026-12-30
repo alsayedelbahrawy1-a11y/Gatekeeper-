@@ -62,6 +62,8 @@ object SessionScenePrefs {
 class SessionSceneView(context: Context) : View(context) {
 
     private val colBg = Color.parseColor("#0B0D0A")
+    private val colBgLight = Color.parseColor("#E9EEE2")
+    private var darkMode = true
     private val colCream = Color.parseColor("#F3EFE2")
 
     private var style: SessionSceneStyle = SessionScenePrefs.get(context)
@@ -240,6 +242,13 @@ class SessionSceneView(context: Context) : View(context) {
         }
     }
 
+    /** الوضع الفاتح: خلفية ورقية دافية بدل الحبر الغامق. */
+    fun setDarkMode(dark: Boolean) {
+        if (darkMode == dark) return
+        darkMode = dark
+        invalidate()
+    }
+
     fun setStyle(newStyle: SessionSceneStyle) {
         if (style != newStyle) {
             style = newStyle
@@ -321,7 +330,7 @@ class SessionSceneView(context: Context) : View(context) {
     }
 
     private fun drawBaseBg(canvas: Canvas, w: Float, h: Float, glowXFrac: Float, glowYFrac: Float, glowAlpha: Float) {
-        bgPaint.color = colBg
+        bgPaint.color = if (darkMode) colBg else colBgLight
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
         if (w != cachedW || h != cachedH ||

@@ -131,6 +131,17 @@ object Prefs {
     /** أقصى طول استراحة طويلة يطابق جلسة 600 دقيقة (120 * 3). */
     private const val MAX_LONG_BREAK_MINUTES = 360
 
+    // المظهر ومذكرة الموسم والاحتفال اليومي.
+    private const val KEY_THEME_MODE = "theme_mode" // "dark" | "light" | "system"
+    private const val KEY_KEEP_FOCUS_DARK = "keep_focus_dark" // false افتراضيًا
+    private const val KEY_SEASON_NOTE = "season_note"
+    private const val KEY_GOAL_CELEBRATED_DAY = "goal_celebrated_day"
+
+    // جلسة Flow الحر (عدّاد تصاعدي) — مفاتيح مؤقتة مش بتتصدّر في النسخ الاحتياطي.
+    private const val KEY_SESSION_FLOW = "session_is_flow"
+    private const val KEY_SESSION_START_AT = "session_start_at"
+    private const val KEY_SESSION_PAUSED_ELAPSED = "session_paused_elapsed"
+
     private fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -145,6 +156,127 @@ object Prefs {
         DAY_PREFIX + date + "_" + field
 
     // ---------- الإعداد الأول ----------
+
+    // ---------- المظهر ومذكرة الموسم والاحتفال ----------
+    fun themeMode(c: Context): String = sp(c).getString(KEY_THEME_MODE, "dark") ?: "dark"
+
+    fun setThemeMode(c: Context, mode: String) {
+        val safe = if (mode in setOf("dark", "light", "system")) mode else "dark"
+        sp(c).edit().putString(KEY_THEME_MODE, safe).apply()
+    }
+
+    fun isKeepFocusDarkEnabled(c: Context): Boolean = sp(c).getBoolean(KEY_KEEP_FOCUS_DARK, false)
+
+    fun setKeepFocusDarkEnabled(c: Context, enabled: Boolean) {
+        sp(c).edit().putBoolean(KEY_KEEP_FOCUS_DARK, enabled).apply()
+    }
+
+    fun seasonNote(c: Context): String = sp(c).getString(KEY_SEASON_NOTE, "") ?: ""
+
+    fun setSeasonNote(c: Context, note: String) {
+        sp(c).edit().putString(KEY_SEASON_NOTE, note.trim().take(280)).apply()
+    }
+
+    fun hasCelebratedGoalToday(c: Context): Boolean =
+        sp(c).getString(KEY_GOAL_CELEBRATED_DAY, "") == dayKey()
+
+    fun markGoalCelebratedToday(c: Context) {
+        sp(c).edit().putString(KEY_GOAL_CELEBRATED_DAY, dayKey()).apply()
+    }
+
+    // ---------- وضع Flow الحر (عدّاد تصاعدي) ----------
+    fun isFlowSession(c: Context): Boolean = sp(c).getBoolean(KEY_SESSION_FLOW, false)
+
+    fun isFlowActive(c: Context): Boolean =
+        isFlowSession(c) && sp(c).getLong(KEY_SESSION_START_AT, 0L) > 0L
+
+    fun isFlowPaused(c: Context): Boolean =
+        isFlowSession(c) && sp(c).getLong(KEY_SESSION_START_AT, 0L) <= 0L &&
+            sp(c).getLong(KEY_SESSION_PAUSED_ELAPSED, -1L) >= 0L
+
+    fun isAnySessionActive(c: Context): Boolean = isSessionActive(c) || isFlowActive(c)
+
+    fun isAnySessionPaused(c: Context): Boolean = isSessionPaused(c) || isFlowPaused(c)
+
+    fun isAnySessionLive(c: Context): Boolean = isAnySessionActive(c) || isAnySessionPaused(c)
+
+    fun flowElapsedMs(c: Context): Long {
+        val s = sp(c)
+        if (!s.getBoolean(KEY_SESSION_FLOW, false)) return 0L
+        val start = s.getLong(KEY_SESSION_START_AT, 0L)
+        return if (start > 0L) (System.currentTimeMillis() - start).coerceAtLeast(0L)
+        else s.getLong(KEY_SESSION_PAUSED_ELAPSED, 0L).coerceAtLeast(0L)
+    }
+
+    fun startFlowSession(c: Context, task: String = ""): Long {
+        val now = System.currentTimeMillis()
+        val cleanTask = task.trim()
+        val editor = sp(c).edit()
+        for (pkg in getBlockedPackages(c)) {
+            editor.remove(KEY_EXPIRY_PREFIX + pkg)
+            editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
+            editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
+        }
+        editor.remove(KEY_SESSION_END).remove(KEY_SESSION_MINUTES).remove(KEY_SESSION_PAUSED_LEFT)
+            .remove(KEY_ALERTED_SESSION_END).remove(KEY_ALERTED_BREAK_END)
+            .remove(KEY_BREAK_END).remove(KEY_BREAK_MINUTES).remove(KEY_BREAK_LONG)
+            .remove(KEY_PENDING_BREAK_MINUTES).remove(KEY_PENDING_BREAK_LONG)
+            .remove(KEY_PENDING_BREAK_SESSION).remove(KEY_PENDING_BREAK_DONE)
+            .remove(KEY_PENDING_BREAK_AT).remove(KEY_PENDING_BREAK_TASK)
+            .remove(KEY_PENDING_BREAK_SESSION_ID).remove(KEY_PENDING_BREAK_TASK_DONE)
+            .putBoolean(KEY_SESSION_FLOW, true)
+            .putLong(KEY_SESSION_START_AT, now)
+            .putLong(KEY_SESSION_PAUSED_ELAPSED, 0L)
+            .putString(KEY_SESSION_ID, "f_$now")
+            .putString(KEY_SESSION_TASK, cleanTask)
+            .apply()
+        touchStreak(c)
+        return now
+    }
+
+    fun pauseFlowSession(c: Context) {
+        if (!isFlowActive(c)) return
+        val elapsed = flowElapsedMs(c)
+        sp(c).edit().putLong(KEY_SESSION_PAUSED_ELAPSED, elapsed).remove(KEY_SESSION_START_AT).apply()
+    }
+
+    fun resumeFlowSession(c: Context) {
+        if (!isFlowPaused(c)) return
+        val elapsed = sp(c).getLong(KEY_SESSION_PAUSED_ELAPSED, 0L).coerceAtLeast(0L)
+        sp(c).edit().putLong(KEY_SESSION_START_AT, System.currentTimeMillis() - elapsed)
+            .remove(KEY_SESSION_PAUSED_ELAPSED).apply()
+    }
+
+    @Synchronized
+    fun finishFlowSessionPendingBreak(c: Context): BreakPlan? {
+        if (!isFlowSession(c)) return null
+        val elapsedMin = (flowElapsedMs(c) / 60_000L).toInt()
+        val task = sessionTask(c)
+        val sid = sessionId(c).ifBlank { "f_${System.currentTimeMillis()}" }
+        val now = System.currentTimeMillis()
+        sp(c).edit()
+            .remove(KEY_SESSION_FLOW).remove(KEY_SESSION_START_AT).remove(KEY_SESSION_PAUSED_ELAPSED)
+            .remove(KEY_SESSION_ID).remove(KEY_SESSION_TASK)
+            .apply()
+        if (elapsedMin < 1) return null
+        addFocusMinutes(c, elapsedMin)
+        HistoryStore.recordSession(c, sid, now, elapsedMin, elapsedMin, partial = false, task = task, taskDone = false)
+        if (task.isNotBlank()) setContinueTask(c, task)
+        val done = noteCompletedSession(c)
+        val isLong = done % SESSIONS_PER_LONG_BREAK == 0
+        val breakLen = if (isLong) longBreakMinutesFor(elapsedMin) else breakMinutesFor(elapsedMin)
+        sp(c).edit()
+            .putInt(KEY_PENDING_BREAK_MINUTES, breakLen)
+            .putBoolean(KEY_PENDING_BREAK_LONG, isLong)
+            .putInt(KEY_PENDING_BREAK_SESSION, elapsedMin)
+            .putInt(KEY_PENDING_BREAK_DONE, done)
+            .putLong(KEY_PENDING_BREAK_AT, now)
+            .putString(KEY_PENDING_BREAK_TASK, task)
+            .putString(KEY_PENDING_BREAK_SESSION_ID, sid)
+            .putBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
+            .apply()
+        return BreakPlan(breakLen, isLong, elapsedMin, done)
+    }
 
     fun isOnboarded(c: Context): Boolean = sp(c).getBoolean(KEY_ONBOARDED, false)
 
@@ -342,6 +474,9 @@ object Prefs {
             editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
         }
         editor.remove(KEY_SESSION_PAUSED_LEFT)
+        editor.remove(KEY_SESSION_FLOW)
+        editor.remove(KEY_SESSION_START_AT)
+        editor.remove(KEY_SESSION_PAUSED_ELAPSED)
         editor.remove(KEY_ALERTED_SESSION_END)
         editor.remove(KEY_ALERTED_BREAK_END)
         editor.remove(KEY_BREAK_END)
@@ -436,6 +571,9 @@ object Prefs {
             .remove(KEY_SESSION_END)
             .remove(KEY_SESSION_MINUTES)
             .remove(KEY_SESSION_PAUSED_LEFT)
+            .remove(KEY_SESSION_FLOW)
+            .remove(KEY_SESSION_START_AT)
+            .remove(KEY_SESSION_PAUSED_ELAPSED)
             .remove(KEY_SESSION_ID)
             .remove(KEY_SESSION_TASK)
             .apply()
@@ -1139,6 +1277,9 @@ object Prefs {
             put(KEY_BASE_HOLD_MIN, baseHoldMinutes(c))
             put(KEY_LAST_SESSION_MINUTES, lastSessionMinutes(c))
             put(KEY_CONTINUE_TASK, continueTask(c))
+            put(KEY_THEME_MODE, themeMode(c))
+            put(KEY_KEEP_FOCUS_DARK, isKeepFocusDarkEnabled(c))
+            put(KEY_SEASON_NOTE, seasonNote(c))
             put(KEY_BEST_STREAK, bestStreakCount(c))
             put(KEY_TEMPLATES, s.getString(KEY_TEMPLATES, "[]") ?: "[]")
             put(KEY_STAT_DAY, s.getString(KEY_STAT_DAY, "") ?: "")
@@ -1198,6 +1339,12 @@ object Prefs {
         if (obj.has(KEY_BASE_HOLD_MIN)) editor.putInt(KEY_BASE_HOLD_MIN, obj.optInt(KEY_BASE_HOLD_MIN, 5).coerceIn(1, 15))
         if (obj.has(KEY_LAST_SESSION_MINUTES)) editor.putInt(KEY_LAST_SESSION_MINUTES, obj.optInt(KEY_LAST_SESSION_MINUTES, 25).coerceIn(1, MAX_SESSION_MINUTES))
         if (obj.has(KEY_CONTINUE_TASK)) editor.putString(KEY_CONTINUE_TASK, obj.optString(KEY_CONTINUE_TASK, ""))
+        if (obj.has(KEY_THEME_MODE)) {
+            val mode = obj.optString(KEY_THEME_MODE, "dark")
+            editor.putString(KEY_THEME_MODE, if (mode in setOf("dark", "light", "system")) mode else "dark")
+        }
+        if (obj.has(KEY_KEEP_FOCUS_DARK)) editor.putBoolean(KEY_KEEP_FOCUS_DARK, obj.optBoolean(KEY_KEEP_FOCUS_DARK, false))
+        if (obj.has(KEY_SEASON_NOTE)) editor.putString(KEY_SEASON_NOTE, obj.optString(KEY_SEASON_NOTE, "").take(280))
         if (obj.has(KEY_BEST_STREAK)) editor.putInt(KEY_BEST_STREAK, obj.optInt(KEY_BEST_STREAK, 0).coerceAtLeast(0))
         if (obj.has(KEY_TEMPLATES)) {
             val rawTpl = obj.optString(KEY_TEMPLATES, "[]")

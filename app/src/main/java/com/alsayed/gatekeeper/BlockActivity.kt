@@ -401,7 +401,7 @@ class BlockActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, Ui.dp(this@BlockActivity, 1).coerceAtLeast(1))
                 setPadding(Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6))
-                addView(HourglassMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)).apply {
+                addView(MeridianMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)).apply {
                     marginEnd = Ui.dp(this@BlockActivity, 7)
                 })
                 addView(Ui.noBreak(TextView(this@BlockActivity).apply {
@@ -564,7 +564,7 @@ class BlockActivity : Activity() {
             text = "\u201C$shownReason\u201D"
             typeface = Ui.SANS_MEDIUM
             textSize = 14f
-            setTextColor(Ui.INK)
+            setTextColor(Ui.TICKET_FG)
             setLineSpacing(Ui.dpf(this@BlockActivity, 2f), 1.18f)
             background = Ui.roundRect(Color.parseColor("#1216180F"), Ui.dpf(this@BlockActivity, 12f))
             setPadding(Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 10))
@@ -579,7 +579,7 @@ class BlockActivity : Activity() {
             text = "Did you stick to it?"
             typeface = Ui.SERIF
             textSize = 21f
-            setTextColor(Ui.INK)
+            setTextColor(Ui.TICKET_FG)
             setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 12))
         })
 
@@ -732,9 +732,9 @@ class BlockActivity : Activity() {
                 this.text = text
                 typeface = Ui.SANS_MEDIUM
                 textSize = 14.5f
-                setTextColor(Ui.INK)
+                setTextColor(Ui.USER_BUBBLE_FG)
                 setLineSpacing(Ui.dpf(this@BlockActivity, 2f), 1.15f)
-                background = Ui.roundRect(Ui.SAGE, Ui.dpf(this@BlockActivity, 18f))
+                background = Ui.roundRect(Ui.USER_BUBBLE_BG, Ui.dpf(this@BlockActivity, 18f))
                 setPadding(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11))
                 maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
                 Ui.applySmartDirection(this, text)
@@ -779,8 +779,14 @@ class BlockActivity : Activity() {
 
         root.addView(Ui.capsLabel(this, "Session Lock", Ui.SAGE))
 
+        val flowLive = Prefs.isFlowActive(this@BlockActivity) || Prefs.isFlowPaused(this@BlockActivity)
         sessionSubtitleTv = Ui.noBreak(TextView(this).apply {
-            text = if (Prefs.isSessionActive(this@BlockActivity)) "Focus session active" else "Session paused"
+            text = when {
+                flowLive && Prefs.isFlowActive(this@BlockActivity) -> "Flow session active"
+                flowLive -> "Flow session paused"
+                Prefs.isSessionActive(this@BlockActivity) -> "Focus session active"
+                else -> "Session paused"
+            }
             typeface = Ui.SANS_MEDIUM
             textSize = 15f
             setTextColor(Ui.TEXT)
@@ -795,7 +801,7 @@ class BlockActivity : Activity() {
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
             val left = if (Prefs.isSessionActive(this@BlockActivity)) Prefs.sessionLeftMs(this@BlockActivity) else Prefs.pausedLeftMs(this@BlockActivity)
-            text = Ui.formatClock(left)
+            text = if (flowLive) Ui.formatClock(Prefs.flowElapsedMs(this@BlockActivity)) else Ui.formatClock(left)
         }
         root.addView(sessionTimerTv)
 
@@ -1085,7 +1091,7 @@ class BlockActivity : Activity() {
 
         val ticket = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = TicketBackgroundDrawable(this@BlockActivity, Ui.CREAM, showPerforation = true, splitFraction = 0.72f)
+            background = TicketBackgroundDrawable(this@BlockActivity, Ui.TICKET_BG, showPerforation = true, splitFraction = 0.72f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@BlockActivity, 126)).apply {
                 topMargin = Ui.dp(this@BlockActivity, 14)
                 bottomMargin = Ui.dp(this@BlockActivity, 8)
@@ -1107,7 +1113,7 @@ class BlockActivity : Activity() {
                     text = appLabel
                     typeface = Ui.SANS_MEDIUM
                     textSize = 12f
-                    setTextColor(Color.parseColor("#6E6856"))
+                    setTextColor(Ui.TICKET_MUTED)
                     Ui.singleLineEllipsize(this)
                 })
             })
@@ -1115,7 +1121,7 @@ class BlockActivity : Activity() {
                 text = "$minutes min"
                 typeface = Ui.SERIF
                 textSize = 38f
-                setTextColor(Ui.INK)
+                setTextColor(Ui.TICKET_FG)
                 setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
             }))
         }
@@ -1198,7 +1204,7 @@ class BlockActivity : Activity() {
 
         val ticket = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = TicketBackgroundDrawable(this@BlockActivity, Ui.CREAM, showPerforation = false)
+            background = TicketBackgroundDrawable(this@BlockActivity, Ui.TICKET_BG, showPerforation = false)
             setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 18))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = Ui.dp(this@BlockActivity, 10)
@@ -1210,7 +1216,7 @@ class BlockActivity : Activity() {
         ticket.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(Ui.capsLabel(this@BlockActivity, "Hold", Color.parseColor("#B5544A"), 10.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.capsLabel(this@BlockActivity, "Hold", Ui.TICKET_HOLD, 10.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@BlockActivity).apply {
                 text = appLabel
                 typeface = Ui.SANS_MEDIUM
@@ -1421,7 +1427,11 @@ class BlockActivity : Activity() {
                 totalPassMinutesToday = Prefs.passMinutesToday(appCtx),
                 focusMinutesToday = Prefs.focusMinutesToday(appCtx),
                 dailyGoalMinutes = Prefs.dailyGoalMinutes(appCtx).let { if (it <= 0) 120 else it },
-                memory = memory
+                memory = memory,
+                crossApp = HistoryStore.crossAppContext(appCtx, pkg),
+                unfinishedTask = Prefs.continueTask(appCtx),
+                seasonNote = Prefs.seasonNote(appCtx),
+                isLateNight = isLateNightNow()
             )
             val res = GeminiClient.ask(apiKey, label, sentTurns, ctxInfo, allowClarify)
             runOnUiThread {

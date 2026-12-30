@@ -81,6 +81,58 @@ object SessionCountdownNotifier {
         )
     }
 
+    /** إشعار جلسة Flow: عدّاد تصاعدي، Pause/Resume و Finish. */
+    fun updateFlow(context: Context, elapsedMs: Long, paused: Boolean) {
+        val manager = notifyManager(context) ?: return
+        ensureChannel(context)
+        try {
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
+            }
+            builder
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("Flow session")
+                .setContentText(if (paused) "Paused \u00B7 ${Ui.formatClock(elapsedMs)} elapsed" else "${Ui.formatClock(elapsedMs)} elapsed")
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_STOPWATCH)
+                .setContentIntent(openSessionPending(context, NOTIFICATION_ID))
+
+            if (paused) {
+                builder.addAction(
+                    Notification.Action.Builder(
+                        0,
+                        "Resume",
+                        broadcastPending(context, REQ_RESUME, SessionActionReceiver.ACTION_RESUME)
+                    ).build()
+                )
+                builder.addAction(
+                    Notification.Action.Builder(
+                        0,
+                        "Finish",
+                        openSessionPending(context, REQ_OPEN_FOR_END)
+                    ).build()
+                )
+            } else {
+                builder.addAction(
+                    Notification.Action.Builder(
+                        0,
+                        "Pause",
+                        broadcastPending(context, REQ_PAUSE, SessionActionReceiver.ACTION_PAUSE)
+                    ).build()
+                )
+            }
+            manager.notify(NOTIFICATION_ID, builder.build())
+        } catch (_: Throwable) {
+        }
+    }
+
     fun update(context: Context, totalMinutes: Int, leftMs: Long, paused: Boolean) {
         val manager = notifyManager(context) ?: return
         ensureChannel(context)

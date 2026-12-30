@@ -39,6 +39,7 @@ internal class BreakCalmCanvasView(
     private var isWindowVisible = true
     private var bottomInsetPx = 0f
 
+    private var darkMode = true
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#131C16")
     }
@@ -139,6 +140,15 @@ internal class BreakCalmCanvasView(
             cachedMaskH = -1f
             invalidate()
         }
+    }
+
+    /** الوضع الفاتح: خلفية #E9EEE2 بدل الحبر الغامق. */
+    fun setDarkMode(dark: Boolean) {
+        if (darkMode == dark) return
+        darkMode = dark
+        bgPaint.color = if (dark) Color.parseColor("#131C16") else Color.parseColor("#E9EEE2")
+        cachedBgW = -1f
+        invalidate()
     }
 
     fun setFinished(done: Boolean) {

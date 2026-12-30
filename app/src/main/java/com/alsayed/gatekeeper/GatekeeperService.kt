@@ -40,6 +40,9 @@ class GatekeeperService : AccessibilityService() {
             key.startsWith("expiry_") ||
             key == "session_end_at" ||
             key == "session_paused_left" ||
+            key == "session_is_flow" ||
+            key == "session_start_at" ||
+            key == "session_paused_elapsed" ||
             key == "session_minutes" ||
             key == "session_sound" ||
             key == "sound_volume" ||
@@ -86,6 +89,9 @@ class GatekeeperService : AccessibilityService() {
                 if (hasActiveUnlock) {
                     tickerRunning = true
                     handler.postDelayed(this, 1000L)
+                } else if (Prefs.isFlowActive(this@GatekeeperService)) {
+                    tickerRunning = true
+                    handler.postDelayed(this, 60_000L)
                 } else if (Prefs.isSessionActive(this@GatekeeperService)) {
                     val left = Prefs.getSessionEnd(this@GatekeeperService) - System.currentTimeMillis()
                     val delay = if (left in 1L..59_999L) left else 60_000L
@@ -141,8 +147,35 @@ class GatekeeperService : AccessibilityService() {
     private val syncRunnable = Runnable { syncSessionState() }
 
     private fun syncSessionState() {
-        val running = Prefs.isSessionActive(this) && !Prefs.isBreakActive(this)
-        val paused = Prefs.isSessionPaused(this)
+        val flowRunning = Prefs.isFlowActive(this) && !Prefs.isBreakActive(this)
+        val flowPaused = Prefs.isFlowPaused(this)
+        val running = (Prefs.isSessionActive(this) || flowRunning) && !Prefs.isBreakActive(this)
+        val paused = Prefs.isSessionPaused(this) || flowPaused
+
+        // جلسة Flow: إشعار تصاعدي هادي (Pause أثناء التشغيل، Resume/Finish عند الإيقاف).
+        if (flowRunning || flowPaused) {
+            val elapsed = Prefs.flowElapsedMs(this)
+            val flowText = if (flowPaused) "flow:${elapsed / 1000L}:p" else "flow:${elapsed / 1000L}"
+            DndSync.sync(this, shouldBeActive = flowRunning)
+            val wantKeyFlow = if (flowRunning) Prefs.sessionSound(this) else SessionSound.OFF
+            val wantCustomFlow = if (wantKeyFlow == SessionSound.CUSTOM) Prefs.soundCustomUri(this) else ""
+            if (wantKeyFlow != ambientKey || wantCustomFlow != ambientCustomUri) {
+                if (wantKeyFlow == SessionSound.OFF) {
+                    SessionSound.stop(immediate = false)
+                } else {
+                    SessionSound.start(this, wantKeyFlow)
+                }
+                ambientKey = wantKeyFlow
+                ambientCustomUri = wantCustomFlow
+            }
+            if (!countdownShown || countdownPaused != flowPaused || flowText != countdownText) {
+                SessionCountdownNotifier.updateFlow(this, elapsed, paused = flowPaused)
+                countdownShown = true
+                countdownPaused = flowPaused
+                countdownText = flowText
+            }
+            return
+        }
 
         // عدم الإزعاج التلقائي: يشتغل فقط والجلسة نشطة ومش متوقفة ومش في استراحة.
         DndSync.sync(this, shouldBeActive = running)

@@ -32,6 +32,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -45,25 +46,49 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 object Ui {
-    val BG = Color.parseColor("#0B0D0A")
-    val SURFACE = Color.parseColor("#141713")
-    val SURFACE_2 = Color.parseColor("#1B1F19")
-    val SURFACE_3 = Color.parseColor("#22271F")
-    val LINE = Color.parseColor("#14F2F1E8")
-    val LINE_STRONG = Color.parseColor("#24F2F1E8")
-    val TEXT = Color.parseColor("#F2F1E8")
-    val MUTED = Color.parseColor("#A8AEA2")
-    val DIM = Color.parseColor("#82897D")
-    val CREAM = Color.parseColor("#F3EFE2")
-    val CREAM_2 = Color.parseColor("#E7E1CF")
-    val INK = Color.parseColor("#16180F")
-    val SAGE = Color.parseColor("#C6D5B0")
-    val GREEN = Color.parseColor("#8FB56A")
-    val ALLOW = Color.parseColor("#D99B66")
-    val AMBER = Color.parseColor("#DDB06A")
-    val RED = Color.parseColor("#D9756B")
-    val ERROR_BG = Color.parseColor("#251715")
-    val ERROR_LINE = Color.parseColor("#4D2B27")
+    /** الوضع الحالي بعد [applyTheme]: true لما الثيم فاتح. */
+    var isLight: Boolean = false
+
+    var BG: Int = Color.parseColor("#0B0D0A")
+    var SURFACE: Int = Color.parseColor("#141713")
+    var SURFACE_2: Int = Color.parseColor("#1B1F19")
+    var SURFACE_3: Int = Color.parseColor("#22271F")
+    var LINE: Int = Color.parseColor("#14F2F1E8")
+    var LINE_STRONG: Int = Color.parseColor("#24F2F1E8")
+    var TEXT: Int = Color.parseColor("#F2F1E8")
+    var MUTED: Int = Color.parseColor("#A8AEA2")
+    var DIM: Int = Color.parseColor("#82897D")
+    val CREAM: Int = Color.parseColor("#F3EFE2")
+    val CREAM_2: Int = Color.parseColor("#E7E1CF")
+    val INK: Int = Color.parseColor("#16180F")
+    var SAGE: Int = Color.parseColor("#C6D5B0")
+    var GREEN: Int = Color.parseColor("#8FB56A")
+    var ALLOW: Int = Color.parseColor("#D99B66")
+    var AMBER: Int = Color.parseColor("#DDB06A")
+    var RED: Int = Color.parseColor("#D9756B")
+    var ERROR_BG: Int = Color.parseColor("#251715")
+    var ERROR_LINE: Int = Color.parseColor("#4D2B27")
+
+    // رموز الثيم الفاتح/الغامق المشتركة (تتغيّر كلها من applyTheme).
+    var CTA_BG: Int = Color.parseColor("#F3EFE2")
+    var CTA_FG: Int = Color.parseColor("#16180F")
+    var TICKET_BG: Int = Color.parseColor("#F3EFE2")
+    var TICKET_FG: Int = Color.parseColor("#16180F")
+    var TICKET_MUTED: Int = Color.parseColor("#6E6856")
+    var TICKET_DIV: Int = Color.parseColor("#DDD6C2")
+    var TICKET_HOLD: Int = Color.parseColor("#B5544A")
+    var TICKET_GREEN: Int = Color.parseColor("#3D6B2A")
+    var TICKET_BTN_BG: Int = Color.parseColor("#16180F")
+    var TICKET_BTN_FG: Int = Color.parseColor("#F3EFE2")
+    var USER_BUBBLE_BG: Int = Color.parseColor("#C6D5B0")
+    var USER_BUBBLE_FG: Int = Color.parseColor("#16180F")
+    var TAB_BG: Int = Color.parseColor("#EB121511")
+    var TAB_ACTIVE: Int = Color.parseColor("#232A20")
+    var RING_TRACK: Int = Color.parseColor("#1C221A")
+    var WARN_BG: Int = Color.parseColor("#1E1A12")
+    var WARN_BORDER: Int = Color.parseColor("#473A21")
+    var SAGE_SOFT: Int = Color.parseColor("#1F281C")
+    var SAGE_BORDER: Int = Color.parseColor("#33442F")
 
     val SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
     val SERIF_ITALIC: Typeface = Typeface.create("serif", Typeface.ITALIC)
@@ -74,11 +99,133 @@ object Ui {
 
     fun dpf(ctx: Context, value: Float): Float = value * ctx.resources.displayMetrics.density
 
+    /** يحسم Light / Dark / System من الإعدادات (وضع النظام لو مختار System). */
+    fun resolveIsLight(ctx: Context): Boolean = when (Prefs.themeMode(ctx)) {
+        "light" -> true
+        "dark" -> false
+        else -> {
+            val mode = ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            mode != android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+
+    /** بيضبط كل ألوان Ui حسب الثيم المختار. لازم تتنادى قبل أي شاشة ترسم. */
+    fun applyTheme(ctx: Context) {
+        isLight = resolveIsLight(ctx)
+        if (isLight) {
+            BG = Color.parseColor("#EFEBE0")
+            SURFACE = Color.parseColor("#FAF8F1")
+            SURFACE_2 = Color.parseColor("#E8E3D4")
+            SURFACE_3 = Color.parseColor("#DBD5C3")
+            LINE = Color.parseColor("#1416180F")
+            LINE_STRONG = Color.parseColor("#2416180F")
+            TEXT = Color.parseColor("#16180F")
+            MUTED = Color.parseColor("#52584B")
+            DIM = Color.parseColor("#767C6E")
+            SAGE = Color.parseColor("#446437")
+            GREEN = Color.parseColor("#4C7534")
+            ALLOW = Color.parseColor("#B0652E")
+            AMBER = Color.parseColor("#94661B")
+            RED = Color.parseColor("#B5544A")
+            ERROR_BG = Color.parseColor("#F4E4E1")
+            ERROR_LINE = Color.parseColor("#DFBDB6")
+            CTA_BG = Color.parseColor("#16180F")
+            CTA_FG = Color.parseColor("#F3EFE2")
+            TICKET_BG = Color.parseColor("#191D16")
+            TICKET_FG = Color.parseColor("#F3EFE2")
+            TICKET_MUTED = Color.parseColor("#A9AFA2")
+            TICKET_DIV = Color.argb(48, 242, 241, 232)
+            TICKET_HOLD = Color.parseColor("#E58A80")
+            TICKET_GREEN = Color.parseColor("#A7CE88")
+            TICKET_BTN_BG = Color.parseColor("#F3EFE2")
+            TICKET_BTN_FG = Color.parseColor("#16180F")
+            USER_BUBBLE_BG = Color.parseColor("#1D231A")
+            USER_BUBBLE_FG = Color.parseColor("#F3EFE2")
+            TAB_BG = Color.parseColor("#F5FAF8F1")
+            TAB_ACTIVE = Color.parseColor("#E1E8D7")
+            RING_TRACK = Color.parseColor("#E0DAC9")
+            WARN_BG = Color.parseColor("#FAF0DC")
+            WARN_BORDER = Color.parseColor("#E2C58E")
+            SAGE_SOFT = Color.parseColor("#DFE7D4")
+            SAGE_BORDER = Color.parseColor("#BCC9AB")
+        } else {
+            BG = Color.parseColor("#0B0D0A")
+            SURFACE = Color.parseColor("#141713")
+            SURFACE_2 = Color.parseColor("#1B1F19")
+            SURFACE_3 = Color.parseColor("#22271F")
+            LINE = Color.parseColor("#14F2F1E8")
+            LINE_STRONG = Color.parseColor("#24F2F1E8")
+            TEXT = Color.parseColor("#F2F1E8")
+            MUTED = Color.parseColor("#A8AEA2")
+            DIM = Color.parseColor("#82897D")
+            SAGE = Color.parseColor("#C6D5B0")
+            GREEN = Color.parseColor("#8FB56A")
+            ALLOW = Color.parseColor("#D99B66")
+            AMBER = Color.parseColor("#DDB06A")
+            RED = Color.parseColor("#D9756B")
+            ERROR_BG = Color.parseColor("#251715")
+            ERROR_LINE = Color.parseColor("#4D2B27")
+            CTA_BG = Color.parseColor("#F3EFE2")
+            CTA_FG = Color.parseColor("#16180F")
+            TICKET_BG = Color.parseColor("#F3EFE2")
+            TICKET_FG = Color.parseColor("#16180F")
+            TICKET_MUTED = Color.parseColor("#6E6856")
+            TICKET_DIV = Color.parseColor("#DDD6C2")
+            TICKET_HOLD = Color.parseColor("#B5544A")
+            TICKET_GREEN = Color.parseColor("#3D6B2A")
+            TICKET_BTN_BG = Color.parseColor("#16180F")
+            TICKET_BTN_FG = Color.parseColor("#F3EFE2")
+            USER_BUBBLE_BG = Color.parseColor("#C6D5B0")
+            USER_BUBBLE_FG = Color.parseColor("#16180F")
+            TAB_BG = Color.parseColor("#EB121511")
+            TAB_ACTIVE = Color.parseColor("#232A20")
+            RING_TRACK = Color.parseColor("#1C221A")
+            WARN_BG = Color.parseColor("#1E1A12")
+            WARN_BORDER = Color.parseColor("#473A21")
+            SAGE_SOFT = Color.parseColor("#1F281C")
+            SAGE_BORDER = Color.parseColor("#33442F")
+        }
+    }
+
+    /** إضاءة علوية خفيفة بتتدرج مع الساعة (Circadian Glow) مع ثبات لون الخلفية. */
+    fun circadianGlowColor(light: Boolean = isLight): Int {
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return if (light) when (h) {
+            in 4..6 -> Color.parseColor("#D8E4E8")
+            in 7..11 -> Color.parseColor("#DBE5D0")
+            in 12..16 -> Color.parseColor("#DFDFD0")
+            in 17..19 -> Color.parseColor("#E9DCCB")
+            else -> Color.parseColor("#D8DDD6")
+        } else when (h) {
+            in 4..6 -> Color.parseColor("#1A242B")
+            in 7..11 -> Color.parseColor("#1E2D1D")
+            in 12..16 -> Color.parseColor("#1B261A")
+            in 17..19 -> Color.parseColor("#262017")
+            else -> Color.parseColor("#121813")
+        }
+    }
+
+    /** عدّاد أرقام متدحرج ناعم. */
+    fun animateIntText(tv: TextView, target: Int, durationMs: Long = 460L, formatter: (Int) -> String = { it.toString() }) {
+        if (target <= 0) {
+            tv.text = formatter(0)
+            return
+        }
+        ValueAnimator.ofInt(0, target).apply {
+            duration = durationMs
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { tv.text = formatter(it.animatedValue as Int) }
+            start()
+        }
+    }
+
     @Suppress("DEPRECATION")
     fun applyDarkWindow(activity: Activity, navColor: Int = BG) {
+        applyTheme(activity)
         val w = activity.window
+        val nav = if (navColor == BG) BG else navColor
         w.statusBarColor = Color.TRANSPARENT
-        w.navigationBarColor = navColor
+        w.navigationBarColor = nav
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             w.setDecorFitsSystemWindows(false)
         } else {
@@ -87,6 +234,18 @@ object Ui {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             w.isNavigationBarContrastEnforced = false
+        }
+        // أيقونات شريط النظام: داكنة على الخلفية الفاتحة، فاتحة على الغامقة.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            w.insetsController?.setSystemBarsAppearance(if (isLight) mask else 0, mask)
+        } else {
+            var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            if (isLight) {
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+            w.decorView.systemUiVisibility = flags
         }
         w.setBackgroundDrawable(ColorDrawable(BG))
     }
@@ -259,11 +418,14 @@ object Ui {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = roundRect(if (enabled) CREAM else Color.parseColor("#474E41"), dpf(ctx, 28f))
+            background = roundRect(
+                if (enabled) CTA_BG else if (isLight) Color.parseColor("#C9C4B4") else Color.parseColor("#474E41"),
+                dpf(ctx, 28f)
+            )
             isClickable = enabled
             isFocusable = enabled
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 54))
-            val fg = if (enabled) INK else Color.parseColor("#3B4036")
+            val fg = if (enabled) CTA_FG else if (isLight) Color.parseColor("#8A8577") else Color.parseColor("#3B4036")
             if (leadingIcon != null) {
                 addView(
                     VectorIconView(ctx, leadingIcon, fg, filled = false, strokeDp = 2.0f),
@@ -289,13 +451,15 @@ object Ui {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = roundRect(SAGE, dpf(ctx, 28f))
+            val sageBg = if (isLight) SAGE_SOFT else SAGE
+            val sageFg = if (isLight) TEXT else INK
+            background = roundRect(sageBg, dpf(ctx, 28f))
             isClickable = true
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 54))
             if (leadingIcon != null) {
                 addView(
-                    VectorIconView(ctx, leadingIcon, INK, filled = false, strokeDp = 2.0f),
+                    VectorIconView(ctx, leadingIcon, sageFg, filled = false, strokeDp = 2.0f),
                     LinearLayout.LayoutParams(dp(ctx, 17), dp(ctx, 17)).apply { marginEnd = dp(ctx, 8) }
                 )
             }
@@ -303,7 +467,7 @@ object Ui {
                 text = label
                 typeface = SANS_MEDIUM
                 textSize = 15f
-                setTextColor(INK)
+                setTextColor(sageFg)
             }))
             setOnClickListener {
                 IconAnim.tapBounce(this)
@@ -373,11 +537,15 @@ object Ui {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            val okBg = if (isLight) SAGE_SOFT else Color.parseColor("#1A2719")
+            val okBorder = if (isLight) SAGE_BORDER else Color.parseColor("#2C3F28")
+            val warnBg = if (isLight) WARN_BG else AMBER
+            val warnBorder = if (isLight) WARN_BORDER else null
             background = roundRect(
-                if (ok) Color.parseColor("#1A2719") else AMBER,
+                if (ok) okBg else warnBg,
                 dpf(ctx, 99f),
-                if (ok) Color.parseColor("#2C3F28") else null,
-                if (ok) dp(ctx, 1).coerceAtLeast(1) else 0
+                if (ok) okBorder else warnBorder,
+                if (ok || isLight) dp(ctx, 1).coerceAtLeast(1) else 0
             )
             setPadding(dp(ctx, 11), dp(ctx, 5), dp(ctx, 11), dp(ctx, 5))
             if (ok) {
@@ -390,7 +558,7 @@ object Ui {
                 text = label
                 typeface = SANS_MEDIUM
                 textSize = 11f
-                setTextColor(if (ok) GREEN else INK)
+                setTextColor(if (ok) GREEN else if (isLight) AMBER else INK)
             }))
         }
     }
@@ -469,7 +637,7 @@ object Ui {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(HourglassMarkView(ctx), LinearLayout.LayoutParams(dp(ctx, markSizeDp), dp(ctx, markSizeDp)))
+            addView(MeridianMarkView(ctx), LinearLayout.LayoutParams(dp(ctx, markSizeDp), dp(ctx, markSizeDp)))
             addView(singleLineEllipsize(TextView(ctx).apply {
                 text = name
                 typeface = SANS_MEDIUM
@@ -528,7 +696,7 @@ object Ui {
             textSize = 12.5f
             setTextColor(MUTED)
             gravity = Gravity.CENTER
-            background = cardBg(ctx, Color.parseColor("#0AFFFFFF"), 16, LINE)
+            background = cardBg(ctx, if (isLight) SURFACE_2 else Color.parseColor("#0AFFFFFF"), 16, LINE)
             setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12))
             visibility = if (todayFocusMinutes != null) View.VISIBLE else View.GONE
         }
@@ -581,7 +749,7 @@ object Ui {
         val slider = SeekBar(ctx).apply {
             max = 93 // (480 - 15) / 5
             progress = ((goalMinutes.coerceIn(15, 480) - 15) / 5)
-            progressDrawable = roundRect(Color.parseColor("#232A20"), dpf(ctx, 4f))
+            progressDrawable = roundRect(if (isLight) RING_TRACK else Color.parseColor("#232A20"), dpf(ctx, 4f))
             thumb = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setSize(dp(ctx, 22), dp(ctx, 22))
@@ -1216,7 +1384,8 @@ class RingMeterView(context: Context) : View(context) {
             lastShaderSize = size
             val grad = LinearGradient(
                 cx - r, cy + r, cx + r, cy - r,
-                intArrayOf(Ui.CREAM, Ui.SAGE, Color.parseColor("#7EA85B")),
+                if (Ui.isLight) intArrayOf(Color.parseColor("#7EA85B"), Color.parseColor("#5C8A3C"), Ui.SAGE)
+                else intArrayOf(Ui.CREAM, Ui.SAGE, Color.parseColor("#7EA85B")),
                 floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -1225,6 +1394,8 @@ class RingMeterView(context: Context) : View(context) {
             glowPaintInner.shader = grad
         }
 
+        trackPaint.color = Ui.RING_TRACK
+        rimPaint.color = if (Ui.isLight) Color.parseColor("#0D16180F") else Color.parseColor("#0DF2F1E8")
         trackPaint.strokeWidth = arcWidth
         canvas.drawOval(oval, trackPaint)
 
@@ -1251,7 +1422,7 @@ class RingMeterView(context: Context) : View(context) {
 
 class StepProgressView(context: Context, progress: Float, private val barHeightDp: Int = 3) : View(context) {
     private val clamped = progress.coerceIn(0f, 1f)
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#242A21") }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.RING_TRACK }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SAGE }
     private val rect = RectF()
 
@@ -1264,6 +1435,8 @@ class StepProgressView(context: Context, progress: Float, private val barHeightD
         val w = width.toFloat()
         val h = height.toFloat()
         val r = h * 0.5f
+        trackPaint.color = Ui.RING_TRACK
+        fillPaint.color = Ui.SAGE
         rect.set(0f, 0f, w, h)
         canvas.drawRoundRect(rect, r, r, trackPaint)
         if (clamped > 0f) {
@@ -1331,9 +1504,11 @@ class PillToggleView(
         val pad = Ui.dpf(context, 3f)
         val thumbR = r - pad
 
-        trackPaint.color = blendColor(Ui.SURFACE_2, Ui.SAGE, frac)
-        borderPaint.color = blendColor(Ui.LINE_STRONG, Ui.SAGE, frac)
-        thumbPaint.color = blendColor(Ui.MUTED, Ui.INK, frac)
+        val activeColor = if (Ui.isLight) Color.parseColor("#557444") else Ui.SAGE
+        val thumbOn = if (Ui.isLight) Ui.CREAM else Ui.INK
+        trackPaint.color = blendColor(Ui.SURFACE_2, activeColor, frac)
+        borderPaint.color = blendColor(Ui.LINE_STRONG, activeColor, frac)
+        thumbPaint.color = blendColor(Ui.MUTED, thumbOn, frac)
 
         rect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
         canvas.drawRoundRect(rect, r, r, trackPaint)
@@ -1541,19 +1716,20 @@ class MiniWeekBarsView(
             val bar = View(context).apply {
                 background = when {
                     d.focusMinutes <= 0 -> Ui.roundRect(
-                        Color.parseColor("#2C3329"),
+                        if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#2C3329"),
                         Ui.dpf(context, 6f),
                         if (isToday) Ui.CREAM else null,
                         if (isToday) Ui.dp(context, 1).coerceAtLeast(1) else 0
                     )
                     isBest -> Ui.gradientRect(
-                        intArrayOf(Color.parseColor("#E7EED9"), Color.parseColor("#9DC079")),
+                        if (Ui.isLight) intArrayOf(Color.parseColor("#9DC079"), Color.parseColor("#5C8A3C"))
+                        else intArrayOf(Color.parseColor("#E7EED9"), Color.parseColor("#9DC079")),
                         Ui.dpf(context, 6f)
                     ).apply {
                         if (isToday) setStroke(Ui.dp(context, 1).coerceAtLeast(1), Ui.CREAM)
                     }
                     else -> Ui.roundRect(
-                        Color.argb(122, 198, 213, 176),
+                        if (Ui.isLight) Color.argb(122, 100, 135, 80) else Color.argb(122, 198, 213, 176),
                         Ui.dpf(context, 6f),
                         if (isToday) Ui.CREAM else null,
                         if (isToday) Ui.dp(context, 1).coerceAtLeast(1) else 0
@@ -1650,14 +1826,14 @@ class GroupedWeekChartView(
                 background = if (d.focusMinutes > 0) {
                     Ui.gradientRect(intArrayOf(Color.parseColor("#E2EBD4"), Ui.GREEN), Ui.dpf(context, 4f))
                 } else {
-                    Ui.roundRect(Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
+                    Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
                 }
             }
             val allowBar = View(context).apply {
                 background = if (d.passMinutes > 0) {
                     Ui.gradientRect(intArrayOf(Color.parseColor("#ECC08F"), Color.parseColor("#C9824E")), Ui.dpf(context, 4f))
                 } else {
-                    Ui.roundRect(Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
+                    Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
                 }
             }
 
@@ -1700,6 +1876,7 @@ class DashedGoalLineView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        paint.color = if (Ui.isLight) Color.argb(115, 68, 100, 55) else Color.argb(115, 198, 213, 176)
         val y = height * 0.5f
         canvas.drawLine(0f, y, width.toFloat(), y, paint)
     }

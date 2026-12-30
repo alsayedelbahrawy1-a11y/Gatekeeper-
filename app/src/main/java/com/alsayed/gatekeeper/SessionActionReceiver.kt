@@ -13,14 +13,20 @@ class SessionActionReceiver : BroadcastReceiver() {
         val app = context?.applicationContext ?: return
         when (intent?.action) {
             ACTION_PAUSE -> {
-                if (Prefs.isSessionActive(app)) {
+                if (Prefs.isFlowActive(app)) {
+                    Prefs.pauseFlowSession(app)
+                    DndSync.sync(app, shouldBeActive = false)
+                } else if (Prefs.isSessionActive(app)) {
                     Prefs.pauseSession(app)
                     SessionAlarm.cancel(app)
                     DndSync.sync(app, shouldBeActive = false)
                 }
             }
             ACTION_RESUME -> {
-                if (Prefs.isSessionPaused(app)) {
+                if (Prefs.isFlowPaused(app)) {
+                    Prefs.resumeFlowSession(app)
+                    DndSync.sync(app, shouldBeActive = true)
+                } else if (Prefs.isSessionPaused(app)) {
                     Prefs.resumeSession(app)
                     val end = Prefs.getSessionEnd(app)
                     if (end > System.currentTimeMillis()) {

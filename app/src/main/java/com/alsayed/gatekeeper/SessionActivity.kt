@@ -24,6 +24,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -69,8 +70,23 @@ class SessionActivity : Activity() {
     private var focusMode = false
     private var contentRoot: View? = null
     private var donePromptVisible = false
+    private var flowSceneRef: FlowSceneView? = null
+    private var flowStyleChipRef: TextView? = null
+    private var holdEndAction: (() -> Unit)? = null
 
     private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
+
+    /** جلسات Focus/Flow فاتحة افتراضياً في اللايت مود، إلا لو المستخدم ثبّتها غامقة. */
+    private fun sessionIsDark(): Boolean = !Ui.isLight || Prefs.isKeepFocusDarkEnabled(this)
+
+    private val flowTick = object : Runnable {
+        override fun run() {
+            if (!Prefs.isFlowSession(this@SessionActivity)) return
+            if (!Prefs.isFlowActive(this@SessionActivity) && !Prefs.isFlowPaused(this@SessionActivity)) return
+            updateFlowDisplay()
+            handler.postDelayed(this, 1000L)
+        }
+    }
 
     private val holdEndTick = object : Runnable {
         override fun run() {
@@ -87,7 +103,9 @@ class SessionActivity : Activity() {
             if (elapsed >= HOLD_TO_END_MS) {
                 holdEndActive = false
                 btn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                performEndEarly()
+                val action = holdEndAction
+                holdEndAction = null
+                if (action != null) action() else performEndEarly()
                 return
             }
             val secsLeft = (((HOLD_TO_END_MS - elapsed) + 999L) / 1000L).toInt().coerceAtLeast(1)
@@ -168,10 +186,11 @@ class SessionActivity : Activity() {
             taskDraft = savedInstanceState.getString(STATE_TASK_DRAFT, taskDraft) ?: ""
             focusMode = savedInstanceState.getBoolean(STATE_FOCUS, focusMode)
         }
-        Ui.applyDarkWindow(this, Color.parseColor("#131C16"))
+        Ui.applyTheme(this)
         if (savedInstanceState == null && handleStartIntent(intent)) {
             return
         }
+        applySessionWindow()
         refreshScreen()
     }
 
@@ -193,6 +212,27 @@ class SessionActivity : Activity() {
     }
 
     private fun handleStartIntent(intent: Intent?): Boolean {
+        if (intent != null && intent.getBooleanExtra(EXTRA_START_FLOW, false)) {
+            intent.removeExtra(EXTRA_START_FLOW)
+            val flowTask = intent.getStringExtra(EXTRA_START_TASK) ?: Prefs.continueTask(this)
+            intent.removeExtra(EXTRA_START_TASK)
+            if (Prefs.pendingBreakPlan(this) != null ||
+                Prefs.getSessionEnd(this) in 1L..System.currentTimeMillis() ||
+                Prefs.isBreakActive(this) ||
+                Prefs.isSessionActive(this) ||
+                Prefs.isSessionPaused(this) ||
+                Prefs.isFlowActive(this) ||
+                Prefs.isFlowPaused(this)
+            ) {
+                applySessionWindow()
+                refreshScreen()
+                return true
+            }
+            Prefs.startFlowSession(this, flowTask)
+            applySessionWindow()
+            renderFlowActive()
+            return true
+        }
         if (intent == null || !intent.hasExtra(EXTRA_START_MINUTES)) return false
         val minutes = intent.getIntExtra(EXTRA_START_MINUTES, 0)
         val extraTask = intent.getStringExtra(EXTRA_START_TASK)
@@ -215,9 +255,12 @@ class SessionActivity : Activity() {
     private fun refreshScreen() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        handler.removeCallbacks(flowTick)
         cancelHoldToEnd()
+        applySessionWindow()
         val endedAt = Prefs.getSessionEnd(this)
         when {
+            Prefs.isFlowActive(this) || Prefs.isFlowPaused(this) -> renderFlowActive()
             Prefs.pendingBreakPlan(this) != null -> showSessionDonePrompt()
             endedAt in 1L..System.currentTimeMillis() -> completeSessionAndBreak(alert = true)
             Prefs.isBreakActive(this) -> showBreakScreen()
@@ -232,6 +275,16 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(breakTick)
         val endedAt = Prefs.getSessionEnd(this)
         when {
+            Prefs.isFlowActive(this) || Prefs.isFlowPaused(this) -> {
+                if (countdownTv == null || flowSceneRef == null) {
+                    renderFlowActive()
+                } else {
+                    flowSceneRef?.startAnimating()
+                    flowSceneRef?.setPaused(Prefs.isFlowPaused(this))
+                    updateFlowDisplay()
+                    handler.post(flowTick)
+                }
+            }
             Prefs.pendingBreakPlan(this) != null -> {
                 if (!donePromptVisible) showSessionDonePrompt()
             }
@@ -296,6 +349,8 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         handler.removeCallbacks(recapRunnable)
+        handler.removeCallbacks(flowTick)
+        flowSceneRef?.stopAnimating()
         sceneView?.stopAnimating()
         super.onPause()
     }
@@ -408,6 +463,7 @@ class SessionActivity : Activity() {
         chromeViews.clear()
         cancelHoldToEnd()
         val scene = SessionSceneView(this)
+        scene.setDarkMode(sessionIsDark())
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
         scene.setSessionDurationMs(totalMin * 60_000L)
         val root = if (isLandscape()) buildActiveLandscape(scene) else buildActivePortrait(scene)
@@ -619,7 +675,7 @@ class SessionActivity : Activity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun buildHoldToEndButton(): FrameLayout {
+    private fun buildHoldToEndButton(labelText: String = "Hold to end"): FrameLayout {
         val fill = View(this).apply {
             background = Ui.roundRect(
                 Color.parseColor("#55D9756B"),
@@ -627,7 +683,7 @@ class SessionActivity : Activity() {
             )
         }
         val label = Ui.noBreak(TextView(this).apply {
-            text = "Hold to end"
+            text = labelText
             typeface = Ui.SANS_MEDIUM
             textSize = 14.5f
             gravity = Gravity.CENTER
@@ -693,7 +749,350 @@ class SessionActivity : Activity() {
         }
     }
 
+    /** خلفية الشاشة وشريط النظام حسب ثيم الجلسة. */
+    @Suppress("DEPRECATION")
+    private fun applySessionWindow() {
+        val dark = sessionIsDark()
+        val bg = if (dark) Color.parseColor("#0B0D0A") else Color.parseColor("#E9EEE2")
+        val w = window
+        w.statusBarColor = Color.TRANSPARENT
+        w.navigationBarColor = bg
+        w.setBackgroundDrawable(ColorDrawable(bg))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.setDecorFitsSystemWindows(false)
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            w.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+        } else {
+            var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            if (!dark) {
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+            w.decorView.systemUiVisibility = flags
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            w.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    private fun flowChromeBg(): Int =
+        if (sessionIsDark()) Color.parseColor("#DA161D17") else Color.parseColor("#F2F7F4EA")
+
+    private fun flowChromeBorder(): Int =
+        if (sessionIsDark()) Color.parseColor("#33F2F1E8") else Ui.LINE_STRONG
+
+    private fun flowSubColor(): Int =
+        if (sessionIsDark()) Color.parseColor("#D1D8CA") else Ui.MUTED
+
+    private fun buildFlowStyleChip(scene: FlowSceneView): TextView {
+        val chip = Ui.noBreak(TextView(this).apply {
+            text = scene.getStyle().label
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            letterSpacing = 0.04f
+            setTextColor(if (sessionIsDark()) Color.parseColor("#D6DCCD") else Ui.TEXT)
+            background = Ui.roundRect(flowChromeBg(), Ui.dpf(this@SessionActivity, 99f), flowChromeBorder(), Ui.dp(this@SessionActivity, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 7))
+            isClickable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                scene.setStyle(scene.getStyle().next())
+                text = scene.getStyle().label
+            }
+        })
+        flowStyleChipRef = chip
+        return chip
+    }
+
+    private fun buildFlowPauseButton(): FrameLayout {
+        val icon = VectorIconView(
+            this,
+            if (Prefs.isFlowPaused(this)) IconKind.PLAY else IconKind.PAUSE,
+            Ui.TEXT,
+            filled = true
+        )
+        pauseIconRef = icon
+        return FrameLayout(this).apply {
+            background = Ui.roundRect(flowChromeBg(), Ui.dpf(this@SessionActivity, 26f), flowChromeBorder(), Ui.dp(this@SessionActivity, 1).coerceAtLeast(1))
+            isClickable = true
+            isFocusable = true
+            addView(icon, FrameLayout.LayoutParams(Ui.dp(this@SessionActivity, 18), Ui.dp(this@SessionActivity, 18), Gravity.CENTER))
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                if (Prefs.isFlowPaused(this@SessionActivity)) {
+                    Prefs.resumeFlowSession(this@SessionActivity)
+                    DndSync.sync(this@SessionActivity, shouldBeActive = true)
+                    icon.setState(IconKind.PAUSE, Ui.TEXT, true)
+                    flowSceneRef?.setPaused(false)
+                    handler.removeCallbacks(flowTick)
+                    handler.post(flowTick)
+                } else if (Prefs.isFlowActive(this@SessionActivity)) {
+                    Prefs.pauseFlowSession(this@SessionActivity)
+                    DndSync.sync(this@SessionActivity, shouldBeActive = false)
+                    icon.setState(IconKind.PLAY, Ui.TEXT, true)
+                    flowSceneRef?.setPaused(true)
+                    handler.removeCallbacks(flowTick)
+                }
+                updateFlowDisplay()
+            }
+        }
+    }
+
+    private fun buildFlowHoldButton(): FrameLayout {
+        holdEndAction = { finishFlowSession() }
+        return buildHoldToEndButton("Hold to finish")
+    }
+
+    private fun buildFlowControls(): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(buildFlowPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 10)
+            })
+            addView(buildFlowHoldButton(), LinearLayout.LayoutParams(0, Ui.dp(this@SessionActivity, 52), 1f))
+        }
+    }
+
+    private fun buildFlowPortrait(scene: FlowSceneView): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 30))
+        }
+
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
+                    text = "FLOW \u00B7 FREE SESSION"
+                    typeface = Ui.SERIF
+                    textSize = 22f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
+                    text = "counting up \u00B7 apps locked"
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(flowSubColor())
+                    setPadding(0, Ui.dp(this@SessionActivity, 2), 0, 0)
+                }))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 10)
+            })
+            addView(
+                MeridianMarkView(this@SessionActivity, MeridianState.FLOW, 0.5f),
+                LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 30), Ui.dp(this@SessionActivity, 30)).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                }
+            )
+            addView(
+                Ui.circleIconButton(
+                    this@SessionActivity,
+                    IconKind.CLOSE,
+                    sizeDp = 40,
+                    iconDp = 18,
+                    bgColor = flowChromeBg(),
+                    borderColor = flowChromeBorder(),
+                    tintColor = Ui.TEXT
+                ) { finish() }
+            )
+        }
+        header.addView(row1)
+        header.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(this@SessionActivity, 10), 0, 0)
+            addView(buildFlowStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
+            addView(buildSoundChip())
+        })
+        root.addView(header)
+        chromeViews.add(header)
+
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.30f))
+
+        countdownTv = TextView(this).apply {
+            typeface = Ui.SERIF
+            textSize = 66f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.CENTER
+            Ui.noBreak(this)
+        }
+        subtitleTv = TextView(this).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 13f
+            setTextColor(flowSubColor())
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
+            Ui.noBreak(this)
+        }
+        root.addView(countdownTv)
+        root.addView(subtitleTv)
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val controls = buildFlowControls()
+        root.addView(controls)
+        chromeViews.add(controls)
+        return root
+    }
+
+    private fun buildFlowLandscape(scene: FlowSceneView): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 16))
+        }
+
+        val header = TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
+                    text = "FLOW \u00B7 FREE SESSION"
+                    typeface = Ui.SERIF
+                    textSize = 22f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
+                    text = "counting up \u00B7 apps locked"
+                    typeface = Ui.SANS
+                    textSize = 11f
+                    setTextColor(flowSubColor())
+                }))
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(buildFlowStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                })
+                addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 10)
+                })
+                addView(
+                    MeridianMarkView(this@SessionActivity, MeridianState.FLOW, 0.5f),
+                    LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 30), Ui.dp(this@SessionActivity, 30)).apply {
+                        marginEnd = Ui.dp(this@SessionActivity, 10)
+                    }
+                )
+                addView(
+                    Ui.circleIconButton(
+                        this@SessionActivity,
+                        IconKind.CLOSE,
+                        sizeDp = 36,
+                        iconDp = 16,
+                        bgColor = flowChromeBg(),
+                        borderColor = flowChromeBorder(),
+                        tintColor = Ui.TEXT
+                    ) { finish() }
+                )
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        chromeViews.add(header)
+
+        countdownTv = TextView(this).apply {
+            typeface = Ui.SERIF
+            textSize = 78f
+            setTextColor(Ui.TEXT)
+            gravity = Gravity.START
+            Ui.noBreak(this)
+        }
+        subtitleTv = TextView(this).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12.5f
+            setTextColor(flowSubColor())
+            gravity = Gravity.START
+            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
+            Ui.noBreak(this)
+        }
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(subtitleTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val bottomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(View(this@SessionActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(buildFlowPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)))
+            addView(buildFlowHoldButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 164), Ui.dp(this@SessionActivity, 52)).apply {
+                marginStart = Ui.dp(this@SessionActivity, 10)
+            })
+        }
+        root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        chromeViews.add(bottomRow)
+        return root
+    }
+
+    private fun presentFlowScene(content: View, scene: FlowSceneView) {
+        flowSceneRef = scene
+        sceneView = null
+        contentRoot = content
+        val host = FrameLayout(this)
+        host.addView(
+            scene,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        host.addView(
+            content,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        setContentView(host)
+        Ui.applyStatusBarInset(content)
+    }
+
+    private fun updateFlowDisplay() {
+        countdownTv?.text = Ui.formatClock(Prefs.flowElapsedMs(this))
+        subtitleTv?.text = if (Prefs.isFlowPaused(this)) "Paused \u00B7 counting up" else "counting up \u00B7 apps locked"
+    }
+
+    private fun renderFlowActive() {
+        barTotalWidthPx = Ui.dp(this, 168)
+        customInputView = null
+        taskInputView = null
+        keepScreenOn(true)
+        breakOverlay = null
+        breakFinishedUiShown = false
+        donePromptVisible = false
+        chromeViews.clear()
+        cancelHoldToEnd()
+        barFill = null
+        val scene = FlowSceneView(this)
+        scene.setDarkMode(sessionIsDark())
+        scene.setPaused(Prefs.isFlowPaused(this))
+        val root = if (isLandscape()) buildFlowLandscape(scene) else buildFlowPortrait(scene)
+        presentFlowScene(root, scene)
+        if (focusMode) applyFocusMode(true)
+        updateFlowDisplay()
+        if (Prefs.isFlowActive(this)) {
+            handler.removeCallbacks(flowTick)
+            handler.post(flowTick)
+        }
+    }
+
+    /** إنهاء جلسة Flow: يسجّل الدقايق ويوري شاشة الإتمام (أو يرجع لتاب Focus لو أقل من دقيقة). */
+    private fun finishFlowSession() {
+        handler.removeCallbacks(flowTick)
+        val plan = Prefs.finishFlowSessionPendingBreak(this)
+        flowSceneRef?.stopAnimating()
+        flowSceneRef = null
+        sceneView = null
+        if (plan == null) {
+            Toast.makeText(this, "Nothing to log yet", Toast.LENGTH_SHORT).show()
+            returnToFocusTab()
+        } else {
+            showSessionDonePrompt()
+        }
+    }
+
     private fun presentScene(content: View, scene: SessionSceneView, padForIme: Boolean = false) {
+        flowSceneRef?.stopAnimating()
+        flowSceneRef = null
         sceneView = scene
         contentRoot = content
         val host = FrameLayout(this)
@@ -1225,6 +1624,7 @@ class SessionActivity : Activity() {
     companion object {
         const val EXTRA_START_MINUTES = "extra_start_minutes"
         const val EXTRA_START_TASK = "extra_start_task"
+        const val EXTRA_START_FLOW = "extra_start_flow"
         private const val HOLD_TO_END_MS = 5_000L
         private const val REQ_NOTIFICATIONS = 4201
         private const val STATE_MINUTES = "session_chosen_minutes"

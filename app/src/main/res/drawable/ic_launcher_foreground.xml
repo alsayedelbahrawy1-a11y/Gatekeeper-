@@ -1,71 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="0.68"
-        android:scaleY="0.68"
-        android:translateX="20"
-        android:translateY="20">
-
-        <path
-            android:pathData="M24,18L76,18"
-            android:strokeColor="@color/ic_sage"
-            android:strokeLineCap="round"
-            android:strokeWidth="5.2" />
-
-        <path
-            android:pathData="M24,82L76,82"
-            android:strokeColor="@color/ic_sage"
-            android:strokeLineCap="round"
-            android:strokeWidth="5.2" />
-
-        <path
-            android:pathData="M30,20C30,40 43,44 50,50C57,44 70,40 70,20"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="4.8">
-            <aapt:attr name="android:strokeColor">
-                <gradient
-                    android:endX="75"
-                    android:endY="86"
-                    android:startX="25"
-                    android:startY="14"
-                    android:type="linear">
-                    <item android:color="@color/ic_cream" android:offset="0" />
-                    <item android:color="@color/ic_green" android:offset="1" />
-                </gradient>
-            </aapt:attr>
-        </path>
-
-        <path
-            android:pathData="M30,80C30,60 43,56 50,50C57,56 70,60 70,80"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="4.8">
-            <aapt:attr name="android:strokeColor">
-                <gradient
-                    android:endX="75"
-                    android:endY="86"
-                    android:startX="25"
-                    android:startY="14"
-                    android:type="linear">
-                    <item android:color="@color/ic_cream" android:offset="0" />
-                    <item android:color="@color/ic_green" android:offset="1" />
-                </gradient>
-            </aapt:attr>
-        </path>
-
-        <path
-            android:fillColor="@color/ic_cream"
-            android:pathData="M50,45A5,5 0,1 1,49.99,45Z" />
-
-        <path
-            android:fillColor="@color/ic_sage"
-            android:pathData="M40,78C43,70 57,70 60,78Z" />
-
-    </group>
+    <!-- قوسا الميريديان (مقفولين جوه المساحة الآمنة للأيقونات التكيفية) -->
+    <path
+        android:pathData="M61.20,36.18 A19.22,19.22 0 0,1 61.20,71.82"
+        android:strokeColor="#FFC6D5B0"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M46.80,71.82 A19.22,19.22 0 0,1 46.80,36.18"
+        android:strokeColor="#FFC6D5B0"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round" />
+    <!-- إبرة اللحظة العمودية المدبّبة -->
+    <path
+        android:fillColor="#FFC6D5B0"
+        android:pathData="M54,29.2 Q55.92,52.8 54,78.8 Q52.08,52.8 54,29.2 Z" />
+    <!-- فراغ فصل نضيف حوالين اللؤلؤة -->
+    <path
+        android:fillColor="#FF0E120D"
+        android:pathData="M54,37.43 A6.57,6.57 0 1,0 54,50.57 A6.57,6.57 0 1,0 54,37.43 Z" />
+    <!-- لؤلؤة الحضور -->
+    <path
+        android:fillColor="#FFF3EFE2"
+        android:pathData="M54,39.47 A4.53,4.53 0 1,0 54,48.53 A4.53,4.53 0 1,0 54,39.47 Z" />
 </vector>

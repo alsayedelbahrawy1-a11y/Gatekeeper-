@@ -510,7 +510,7 @@ class OnboardingActivity : Activity() {
         val markWrap = FrameLayout(this).apply {
             setPadding(0, Ui.dp(this@OnboardingActivity, 10), 0, Ui.dp(this@OnboardingActivity, 14))
             addView(
-                HourglassMarkView(this@OnboardingActivity),
+                MeridianMarkView(this@OnboardingActivity),
                 FrameLayout.LayoutParams(Ui.dp(this@OnboardingActivity, 70), Ui.dp(this@OnboardingActivity, 70), Gravity.CENTER)
             )
         }

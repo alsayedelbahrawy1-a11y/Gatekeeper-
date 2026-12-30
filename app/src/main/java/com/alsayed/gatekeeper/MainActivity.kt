@@ -130,6 +130,9 @@ class MainActivity : Activity() {
             appFilterProtectedOnly = savedInstanceState.getBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
             focusDurationMin = savedInstanceState.getInt(STATE_FOCUS_MIN, focusDurationMin).coerceIn(1, 600)
             exportIncludeApiKey = savedInstanceState.getBoolean(STATE_EXPORT_KEY, false)
+            focusModeFlow = savedInstanceState.getBoolean(STATE_FOCUS_FLOW, focusModeFlow)
+            appsFilter = savedInstanceState.getInt(STATE_APPS_FILTER, appsFilter).coerceIn(0, 2)
+            appFilterProtectedOnly = appsFilter == 1
         } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
             currentTab = SETTINGS_TAB
             pendingPermissionsScroll = true
@@ -153,6 +156,8 @@ class MainActivity : Activity() {
         outState.putBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
         outState.putInt(STATE_FOCUS_MIN, focusDurationMin)
         outState.putBoolean(STATE_EXPORT_KEY, exportIncludeApiKey)
+        outState.putBoolean(STATE_FOCUS_FLOW, focusModeFlow)
+        outState.putInt(STATE_APPS_FILTER, appsFilter)
     }
 
     @Deprecated("Deprecated in Java")
@@ -3051,6 +3056,8 @@ class MainActivity : Activity() {
         private const val STATE_SEARCH = "main_search"
         private const val STATE_PROTECTED_ONLY = "main_protected_only"
         private const val STATE_FOCUS_MIN = "main_focus_min"
+        private const val STATE_FOCUS_FLOW = "state_focus_flow"
+        private const val STATE_APPS_FILTER = "state_apps_filter"
         private const val STATE_EXPORT_KEY = "main_export_include_key"
 
         /** حجم خط الاقتباس تحت شاشة النهاردة، وأقل حجم بنسمح بيه لو النص طويل. */

@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='37' versionName='4.8'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='38' versionName='4.8.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -145,9 +145,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.8.0
-          name: Awareness 4.8.0
+          tag_name: v4.8.1
+          name: Awareness 4.8.1
           body: |
+            نسخة 4.8.1: إصلاح الإقلاع على أندرويد 12+ (كان التطبيق يقفل فوراً عند الفتح).
+            - **إصلاح:** نداء شريط النظام بقى بيقرأ `decorView` الأول قبل `windowInsetsController`، عشان `Window.getInsetsController()` كان بيرمي NullPointerException قبل ما الـDecorView يتعمل (في شاشة البداية وفي شاشة الجلسة).
             نسخة 4.8: شعار Meridian v4، اللايت مود الدافي، Flow Mode، ذكاء Gemini الموسّع، وتحسين الإيصال.
             - **شعار Meridian v4:** بديل الساعة الرملية في التطبيق كله والأيقونة التكيفية والـ Monochrome، مع إصلاح أنيميشن Flow بحيث يلف كل نصف لوحده.
             - **الوضع الفاتح (Light / Dark / System):** ورق كريمي دافي وتذاكر وإيصالات عالية التباين (غامق في اللايت وكريمي في الدارك)، وجلسات Focus/Flow فاتحة افتراضياً مع خيار اختياري لتغميقها.

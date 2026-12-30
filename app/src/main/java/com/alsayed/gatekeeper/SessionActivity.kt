@@ -762,7 +762,12 @@ class SessionActivity : Activity() {
             w.setDecorFitsSystemWindows(false)
             val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            w.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+            val desired = if (dark) 0 else mask
+            val decor = w.decorView
+            decor.windowInsetsController?.setSystemBarsAppearance(desired, mask)
+            decor.post {
+                decor.windowInsetsController?.setSystemBarsAppearance(desired, mask)
+            }
         } else {
             var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             if (!dark) {

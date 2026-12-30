@@ -236,10 +236,17 @@ object Ui {
             w.isNavigationBarContrastEnforced = false
         }
         // أيقونات شريط النظام: داكنة على الخلفية الفاتحة، فاتحة على الغامقة.
+        // مهم: Window.getInsetsController() بيرمي NPE لو الـDecorView لسه مااتعملش،
+        // فبنسأل الـdecorView نفسه (اللي بينشئ الـdecor) وبنجرّب تاني بعد ما يتمسك بالشاشة.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            w.insetsController?.setSystemBarsAppearance(if (isLight) mask else 0, mask)
+            val desired = if (isLight) mask else 0
+            val decor = w.decorView
+            decor.windowInsetsController?.setSystemBarsAppearance(desired, mask)
+            decor.post {
+                decor.windowInsetsController?.setSystemBarsAppearance(desired, mask)
+            }
         } else {
             var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             if (isLight) {

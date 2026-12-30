@@ -11,7 +11,8 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 /**
- * شاشة "خلصت الجلسة": بنفس روح شاشة الفوكس والـ Break في الوضعين الفاتح والغامق.
+ * Session Complete prompt ("Time for a break") with Start break, +5m focus, and Skip break.
+ * Adapts cleanly to Dark, Light paper-light, and Light + Keep Focus sessions dark.
  */
 class SessionDoneView(
     activity: Activity,
@@ -22,19 +23,30 @@ class SessionDoneView(
     sessionTask: String = "",
     initialTaskDone: Boolean = false,
     onTaskDoneChange: ((Boolean) -> Unit)? = null,
-    private val darkMode: Boolean = true
+    private var darkMode: Boolean = true,
+    onExtendFocus: (() -> Unit)? = null
 ) : FrameLayout(activity) {
+
+    private val backdrop: BreakCalmCanvasView
+    private val markView: MeridianMarkView
 
     private val isLandscape: Boolean =
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    private fun fgText(): Int = if (darkMode) Color.parseColor("#F2F1E8") else Color.parseColor("#16180F")
+    private fun fgMuted(): Int = if (darkMode) Color.parseColor("#C2CABA") else Color.parseColor("#52584B")
+    private fun fgSage(): Int = if (darkMode) Color.parseColor("#C6D5B0") else Color.parseColor("#446437")
+    private fun fgGreen(): Int = if (darkMode) Color.parseColor("#8FB56A") else Color.parseColor("#4C7534")
+    private fun ctaBg(): Int = if (darkMode) Ui.CREAM else Ui.INK
+    private fun ctaFg(): Int = if (darkMode) Ui.INK else Ui.CREAM
+
     private fun pillChip(activity: Activity, label: String, sageTint: Boolean = false): TextView {
-        val textColor = if (sageTint) Ui.SAGE else if (darkMode) Color.parseColor("#D6DCCD") else Ui.TEXT
+        val textColor = if (sageTint) fgSage() else if (darkMode) Color.parseColor("#D6DCCD") else fgText()
         val bgColor = if (darkMode) Color.parseColor("#C416180F") else Color.parseColor("#F2F7F4EA")
         val borderColor = if (darkMode) {
             if (sageTint) Color.parseColor("#44C6D5B0") else Color.parseColor("#26F2F1E8")
         } else {
-            if (sageTint) Ui.SAGE_BORDER else Ui.LINE_STRONG
+            if (sageTint) Color.parseColor("#BCC9AB") else Color.parseColor("#2416180F")
         }
         val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
         return Ui.noBreak(TextView(activity).apply {
@@ -49,32 +61,93 @@ class SessionDoneView(
         })
     }
 
+    private fun buildPrimaryButton(activity: Activity, label: String, icon: IconKind?, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(ctaBg(), Ui.dpf(activity, 28f))
+            isClickable = true
+            isFocusable = true
+            if (icon != null) {
+                addView(
+                    VectorIconView(activity, icon, ctaFg(), filled = false, strokeDp = 2.0f),
+                    LinearLayout.LayoutParams(Ui.dp(activity, 17), Ui.dp(activity, 17)).apply {
+                        marginEnd = Ui.dp(activity, 8)
+                    }
+                )
+            }
+            addView(Ui.singleLineEllipsize(TextView(activity).apply {
+                text = label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 15f
+                setTextColor(ctaFg())
+            }))
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onClick()
+            }
+        }
+    }
+
+    private fun buildSecondaryButton(activity: Activity, label: String, sageTint: Boolean, onClick: () -> Unit): LinearLayout {
+        val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
+        val bgColor = if (darkMode) {
+            if (sageTint) Color.parseColor("#DA1A241A") else Color.parseColor("#A816180F")
+        } else {
+            if (sageTint) Color.parseColor("#DFE7D4") else Color.parseColor("#EBFAF8F1")
+        }
+        val borderColor = if (darkMode) {
+            if (sageTint) Color.parseColor("#4FC6D5B0") else Color.parseColor("#28F2F1E8")
+        } else {
+            if (sageTint) Color.parseColor("#BCC9AB") else Color.parseColor("#2416180F")
+        }
+        val textColor = if (sageTint) fgSage() else fgMuted()
+
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(bgColor, Ui.dpf(activity, 24f), borderColor, strokePx)
+            isClickable = true
+            isFocusable = true
+            setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12))
+            addView(Ui.singleLineEllipsize(TextView(activity).apply {
+                text = label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13.5f
+                setTextColor(textColor)
+            }))
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onClick()
+            }
+        }
+    }
+
     init {
         isClickable = true
         isFocusable = true
         layoutDirection = View.LAYOUT_DIRECTION_LTR
 
-        val backdrop = BreakCalmCanvasView(activity, showBreathRings = false).apply {
+        backdrop = BreakCalmCanvasView(activity, showBreathRings = false).apply {
             setDarkMode(darkMode)
         }
         addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         val safeMinutes = breakMinutes.coerceAtLeast(1)
-        val subColor = if (darkMode) Color.parseColor("#C2CABA") else Ui.MUTED
         val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
 
         val titleView = Ui.singleLineEllipsize(TextView(activity).apply {
             text = "Session complete"
             typeface = Ui.SERIF
             textSize = if (isLandscape) 24f else 29f
-            setTextColor(Ui.TEXT)
+            setTextColor(fgText())
         })
 
         val metadataView = Ui.singleLineEllipsize(TextView(activity).apply {
             text = "Focus logged \u00B7 Ready when you tap"
             typeface = Ui.SANS_MEDIUM
             textSize = if (isLandscape) 11.5f else 12f
-            setTextColor(subColor)
+            setTextColor(fgMuted())
             setPadding(0, Ui.dp(activity, 1), 0, 0)
         })
 
@@ -94,20 +167,23 @@ class SessionDoneView(
             addView(appsChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)))
         }
 
+        val markColorMode = if (darkMode) MeridianColorMode.DARK else MeridianColorMode.LIGHT
+        markView = MeridianMarkView(activity, MeridianState.COMPLETE, 1f, colorMode = markColorMode)
+
         val heroTitle = TextView(activity).apply {
             text = "Time for a break"
             typeface = Ui.SERIF
             textSize = if (isLandscape) 32f else 36f
-            setTextColor(Ui.TEXT)
+            setTextColor(fgText())
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             Ui.noBreak(this)
         }
 
         val heroSub = TextView(activity).apply {
-            text = "Nothing starts automatically. Take a breath or jump right in."
+            text = "Nothing starts automatically. Take a breath or keep going."
             typeface = Ui.SANS
             textSize = 13f
-            setTextColor(subColor)
+            setTextColor(fgMuted())
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             setLineSpacing(Ui.dpf(activity, 2f), 1.15f)
             setPadding(0, Ui.dp(activity, 8), 0, 0)
@@ -116,6 +192,13 @@ class SessionDoneView(
         val heroBlock = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+            addView(
+                markView,
+                LinearLayout.LayoutParams(Ui.dp(activity, 54), Ui.dp(activity, 54)).apply {
+                    gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+                    bottomMargin = Ui.dp(activity, if (isLandscape) 8 else 14)
+                }
+            )
             addView(heroTitle)
             addView(heroSub)
         }
@@ -123,7 +206,7 @@ class SessionDoneView(
         if (sessionTask.isNotBlank()) {
             var taskDone = initialTaskDone
             val panelBg = if (darkMode) Color.parseColor("#B816180F") else Color.parseColor("#EBFAF8F1")
-            val panelBorder = if (darkMode) Color.parseColor("#24F2F1E8") else Ui.LINE_STRONG
+            val panelBorder = if (darkMode) Color.parseColor("#24F2F1E8") else Color.parseColor("#2416180F")
             val taskPanel = LinearLayout(activity).apply {
                 orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 gravity = if (isLandscape) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
@@ -140,7 +223,7 @@ class SessionDoneView(
                 text = sessionTask
                 typeface = Ui.SANS_MEDIUM
                 textSize = 13.5f
-                setTextColor(Ui.TEXT)
+                setTextColor(fgText())
                 gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             })
 
@@ -165,19 +248,19 @@ class SessionDoneView(
 
             fun refreshTaskToggle() {
                 inProgBtn.background = if (!taskDone) {
-                    Ui.roundRect(if (darkMode) Color.parseColor("#1FF2F1E8") else Ui.SURFACE_3, Ui.dpf(activity, 99f))
+                    Ui.roundRect(if (darkMode) Color.parseColor("#1FF2F1E8") else Color.parseColor("#DBD5C3"), Ui.dpf(activity, 99f))
                 } else null
-                inProgBtn.setTextColor(if (!taskDone) Ui.TEXT else Ui.MUTED)
+                inProgBtn.setTextColor(if (!taskDone) fgText() else fgMuted())
 
                 doneBtn.background = if (taskDone) {
                     Ui.roundRect(
-                        if (darkMode) Color.parseColor("#1D2C1B") else Ui.SAGE_SOFT,
+                        if (darkMode) Color.parseColor("#1D2C1B") else Color.parseColor("#DFE7D4"),
                         Ui.dpf(activity, 99f),
-                        Ui.GREEN,
+                        fgGreen(),
                         strokePx
                     )
                 } else null
-                doneBtn.setTextColor(if (taskDone) Ui.GREEN else Ui.MUTED)
+                doneBtn.setTextColor(if (taskDone) fgGreen() else fgMuted())
             }
 
             inProgBtn.setOnClickListener {
@@ -202,9 +285,9 @@ class SessionDoneView(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 background = Ui.roundRect(
-                    if (darkMode) Color.parseColor("#A60B0D0A") else Ui.SURFACE_2,
+                    if (darkMode) Color.parseColor("#A60B0D0A") else Color.parseColor("#E8E3D4"),
                     Ui.dpf(activity, 99f),
-                    if (darkMode) Color.parseColor("#1FF2F1E8") else Ui.LINE,
+                    if (darkMode) Color.parseColor("#1FF2F1E8") else Color.parseColor("#1416180F"),
                     strokePx
                 )
                 setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
@@ -240,14 +323,11 @@ class SessionDoneView(
             }
         }
 
-        val startBtn = Ui.creamButton(activity, "Start break", IconKind.PLAY) { onStartBreak() }
-        val skipBtn = Ui.ghostButton(activity, "Skip break", Ui.MUTED) { onSkip() }.apply {
-            if (isLandscape) {
-                setPadding(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), 0)
-            } else {
-                setPadding(Ui.dp(activity, 16), Ui.dp(activity, 8), Ui.dp(activity, 16), Ui.dp(activity, 4))
-            }
-        }
+        val startBtn = buildPrimaryButton(activity, "Start break", IconKind.PLAY) { onStartBreak() }
+        val extendBtn = if (onExtendFocus != null) {
+            buildSecondaryButton(activity, "+5m focus", sageTint = true) { onExtendFocus() }
+        } else null
+        val skipBtn = buildSecondaryButton(activity, "Skip break", sageTint = false) { onSkip() }
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -274,7 +354,7 @@ class SessionDoneView(
                 addView(chipsRow)
             }
             root.addView(header)
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.55f))
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.45f))
             root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
 
@@ -282,6 +362,11 @@ class SessionDoneView(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(startBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 50), 1f))
+                if (extendBtn != null) {
+                    addView(extendBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 50)).apply {
+                        marginStart = Ui.dp(activity, 10)
+                    })
+                }
                 addView(skipBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 50)).apply {
                     marginStart = Ui.dp(activity, 10)
                 })
@@ -296,22 +381,42 @@ class SessionDoneView(
                     topMargin = Ui.dp(activity, 10)
                 }
             )
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.34f))
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.30f))
             root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
             root.addView(
                 startBtn,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 54))
             )
+            val secondaryRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                if (extendBtn != null) {
+                    addView(extendBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply {
+                        marginEnd = Ui.dp(activity, 5)
+                    })
+                    addView(skipBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply {
+                        marginStart = Ui.dp(activity, 5)
+                    })
+                } else {
+                    addView(skipBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)))
+                }
+            }
             root.addView(
-                skipBtn,
+                secondaryRow,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = Ui.dp(activity, 4)
+                    topMargin = Ui.dp(activity, 10)
                 }
             )
         }
 
         addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         Ui.applyStatusBarInset(root)
+    }
+
+    fun setDarkMode(dark: Boolean) {
+        if (darkMode == dark) return
+        darkMode = dark
+        backdrop.setDarkMode(dark)
+        markView.setColorMode(if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT)
     }
 }

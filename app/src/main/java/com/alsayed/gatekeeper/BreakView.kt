@@ -22,12 +22,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
-/**
- * خلفية الاستراحة الهادية (تدعم الوضع الفاتح #E9EEE2 والغامق #131C16).
- * في الـ Portrait: هالة + 3 دوائر تنفس خفيفة + موجات هادية.
- * في الـ Landscape: هالة ناعمة في اليمين المفتوح بدون دوائر، وموجات مرفوعة بالكامل فوق الزرار السفلي.
- */
 internal class BreakCalmCanvasView(
     context: Context,
     private val showBreathRings: Boolean = true
@@ -45,15 +41,9 @@ internal class BreakCalmCanvasView(
         color = Color.parseColor("#131C16")
     }
     private val bgGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -464,12 +454,13 @@ class BreakView(
     onSkip: () -> Unit,
     private val nextSessionMinutes: Int = 25,
     private val onStartNext: (() -> Unit)? = null,
-    private val darkMode: Boolean = true
+    private var darkMode: Boolean = true
 ) : FrameLayout(activity) {
 
     private val safeMinutes: Int = breakMinutes.coerceAtLeast(1)
     private val totalMs: Long = safeMinutes * 60_000L
     private val backdropView: BreakCalmCanvasView
+    private val markView: MeridianMarkView
     private val countdownView: TextView
     private val eyebrowView: TextView
     private val metadataView: TextView
@@ -489,6 +480,13 @@ class BreakView(
     private val isLandscape: Boolean =
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    private fun fgText(): Int = if (darkMode) Color.parseColor("#F2F1E8") else Color.parseColor("#16180F")
+    private fun fgMuted(): Int = if (darkMode) Color.parseColor("#C2CABA") else Color.parseColor("#52584B")
+    private fun fgBody(): Int = if (darkMode) Color.parseColor("#D1D8CA") else Color.parseColor("#52584B")
+    private fun fgSage(): Int = if (darkMode) Color.parseColor("#C6D5B0") else Color.parseColor("#446437")
+    private fun ctaBg(): Int = if (darkMode) Ui.CREAM else Ui.INK
+    private fun ctaFg(): Int = if (darkMode) Ui.INK else Ui.CREAM
+
     private fun clockTextSize(clock: String): Float = if (clock.length > 5) {
         if (isLandscape) 60f else 50f
     } else {
@@ -501,11 +499,11 @@ class BreakView(
     private fun chipBorderColor(sageTint: Boolean): Int = if (darkMode) {
         if (sageTint) Color.parseColor("#44C6D5B0") else Color.parseColor("#26F2F1E8")
     } else {
-        if (sageTint) Ui.SAGE_BORDER else Ui.LINE_STRONG
+        if (sageTint) Color.parseColor("#BCC9AB") else Color.parseColor("#2416180F")
     }
 
     private fun pillChip(activity: Activity, label: String, sageTint: Boolean = false): TextView {
-        val textColor = if (sageTint) Ui.SAGE else if (darkMode) Color.parseColor("#D6DCCD") else Ui.TEXT
+        val textColor = if (sageTint) fgSage() else if (darkMode) Color.parseColor("#D6DCCD") else fgText()
         val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
         return Ui.noBreak(TextView(activity).apply {
             text = label
@@ -517,6 +515,36 @@ class BreakView(
             background = Ui.roundRect(chipBgColor(), Ui.dpf(activity, 18f), chipBorderColor(sageTint), strokePx)
             setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0)
         })
+    }
+
+    private fun buildPrimaryButton(activity: Activity, label: String, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(ctaBg(), Ui.dpf(activity, 28f))
+            isClickable = true
+            isFocusable = true
+            addView(Ui.singleLineEllipsize(TextView(activity).apply {
+                text = label
+                typeface = Ui.SANS_MEDIUM
+                textSize = 15f
+                setTextColor(ctaFg())
+            }))
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onClick()
+            }
+        }
+    }
+
+    private fun nextHumanPrompt(): String {
+        val prompts = BREAK_PROMPTS
+        var idx = Random.nextInt(prompts.size)
+        if (prompts.size > 1 && idx == lastPromptIndex) {
+            idx = (idx + 1) % prompts.size
+        }
+        lastPromptIndex = idx
+        return prompts[idx]
     }
 
     init {
@@ -533,17 +561,14 @@ class BreakView(
             text = "Break"
             typeface = Ui.SERIF
             textSize = if (isLandscape) 24f else 29f
-            setTextColor(Ui.TEXT)
+            setTextColor(fgText())
         })
-
-        val subColor = if (darkMode) Color.parseColor("#C2CABA") else Ui.MUTED
-        val bodyColor = if (darkMode) Color.parseColor("#D1D8CA") else Ui.MUTED
 
         metadataView = Ui.singleLineEllipsize(TextView(activity).apply {
             text = "$safeMinutes minute break \u00B7 Apps locked"
             typeface = Ui.SANS_MEDIUM
             textSize = if (isLandscape) 11.5f else 12f
-            setTextColor(subColor)
+            setTextColor(fgMuted())
             setPadding(0, Ui.dp(activity, 1), 0, 0)
         })
 
@@ -567,10 +592,13 @@ class BreakView(
             addView(nextChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)))
         }
 
+        val markColorMode = if (darkMode) MeridianColorMode.DARK else MeridianColorMode.LIGHT
+        markView = MeridianMarkView(activity, MeridianState.BREAK, 0.72f, colorMode = markColorMode)
+
         eyebrowView = Ui.capsLabel(
             activity,
             if (isLongBreak) "Step away & reset" else "Breathe & rest",
-            Ui.SAGE,
+            fgSage(),
             11f
         ).apply {
             alpha = 0.9f
@@ -586,26 +614,22 @@ class BreakView(
             text = initialClock
             typeface = Ui.SERIF
             textSize = lastClockSize
-            setTextColor(Ui.TEXT)
+            setTextColor(fgText())
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             includeFontPadding = false
             fontFeatureSettings = "tnum"
         })
 
         restMessage = TextView(activity).apply {
-            text = if (isLongBreak) {
-                "Step away for a bit. Stretch, breathe, and reset."
-            } else {
-                "Rest your eyes before the next focus block."
-            }
+            text = nextHumanPrompt()
             typeface = Ui.SANS_MEDIUM
-            textSize = if (isLandscape) 12.5f else 13f
-            setTextColor(bodyColor)
+            textSize = if (isLandscape) 12.5f else 13.5f
+            setTextColor(fgBody())
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
-            setLineSpacing(Ui.dpf(activity, 2f), 1.15f)
+            setLineSpacing(Ui.dpf(activity, 2f), 1.18f)
             setPadding(
                 0,
-                Ui.dp(activity, if (isLandscape) 4 else 8),
+                Ui.dp(activity, if (isLandscape) 6 else 10),
                 0,
                 Ui.dp(activity, if (isLandscape) 10 else 14)
             )
@@ -616,26 +640,33 @@ class BreakView(
             background = Ui.roundRect(trackBgCol, Ui.dpf(activity, 2f))
         }
         trackFill = View(activity).apply {
-            background = Ui.roundRect(Ui.SAGE, Ui.dpf(activity, 2f))
+            background = Ui.roundRect(fgSage(), Ui.dpf(activity, 2f))
         }
         track.addView(trackFill, FrameLayout.LayoutParams(trackTotalWidthPx, Ui.dp(activity, 3)))
 
         val heroCluster = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+            addView(
+                markView,
+                LinearLayout.LayoutParams(Ui.dp(activity, 54), Ui.dp(activity, 54)).apply {
+                    gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+                    bottomMargin = Ui.dp(activity, if (isLandscape) 6 else 10)
+                }
+            )
             addView(eyebrowView)
             addView(countdownView)
             addView(
                 restMessage,
                 LinearLayout.LayoutParams(
-                    if (isLandscape) Ui.dp(activity, 360) else Ui.dp(activity, 280),
+                    if (isLandscape) Ui.dp(activity, 360) else Ui.dp(activity, 296),
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             )
             addView(track, LinearLayout.LayoutParams(trackTotalWidthPx, Ui.dp(activity, 3)))
         }
 
-        actionButton = Ui.creamButton(activity, "Skip break", null) {
+        actionButton = buildPrimaryButton(activity, "Skip break") {
             if (finishedUiShown && onStartNext != null) {
                 onStartNext.invoke()
             } else {
@@ -644,7 +675,7 @@ class BreakView(
         }
         actionLabel = actionButton.getChildAt(0) as TextView
 
-        secondaryButton = Ui.ghostButton(activity, "Back to setup", Ui.MUTED) {
+        secondaryButton = Ui.ghostButton(activity, "Back to setup", fgMuted()) {
             onSkip()
         }.apply {
             visibility = View.GONE
@@ -680,7 +711,7 @@ class BreakView(
                 addView(chipsRow)
             }
             root.addView(header)
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.55f))
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.45f))
             root.addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
 
@@ -702,7 +733,7 @@ class BreakView(
                     topMargin = Ui.dp(activity, 10)
                 }
             )
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.34f))
+            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.30f))
             root.addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
             root.addView(
@@ -727,6 +758,13 @@ class BreakView(
             val topInRoot = btn[1] - rootLoc[1]
             backdropView.setBottomInset((root.height - topInRoot).toFloat().coerceAtLeast(0f))
         }
+    }
+
+    fun setDarkMode(dark: Boolean) {
+        if (darkMode == dark) return
+        darkMode = dark
+        backdropView.setDarkMode(dark)
+        markView.setColorMode(if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT)
     }
 
     fun setLeft(leftMs: Long) {
@@ -756,9 +794,10 @@ class BreakView(
         finished = true
         finishedUiShown = true
         backdropView.setFinished(true)
+        markView.setState(MeridianState.COMPLETE)
         metadataView.text = "Ready for the next focus block"
         kindChip.text = "Break complete"
-        kindChip.setTextColor(Ui.SAGE)
+        kindChip.setTextColor(fgSage())
         kindChip.background = Ui.roundRect(
             chipBgColor(),
             Ui.dpf(context, 18f),
@@ -768,7 +807,7 @@ class BreakView(
         eyebrowView.text = "BREAK COMPLETE"
         countdownView.text = "00:00"
         restMessage.text = "Nice rest. Jump back into focus whenever you\u2019re ready."
-        trackFill.background = Ui.roundRect(if (darkMode) Ui.CREAM else Ui.SAGE, Ui.dpf(context, 2f))
+        trackFill.background = Ui.roundRect(if (darkMode) Ui.CREAM else fgSage(), Ui.dpf(context, 2f))
         val lp = trackFill.layoutParams
         lp.width = trackTotalWidthPx
         trackFill.layoutParams = lp
@@ -779,5 +818,16 @@ class BreakView(
         } else {
             actionLabel.text = "Back to setup"
         }
+    }
+
+    companion object {
+        private var lastPromptIndex = -1
+        private val BREAK_PROMPTS = arrayOf(
+            "Your shoulders are carrying a lot \u2014 drop them and roll your neck slowly.",
+            "Stiff back? Stand up for 30 seconds and stretch toward the ceiling.",
+            "Screen fatigue is real. Look out a window at something far away.",
+            "You did solid work just now. Grab some water and shake out your hands.",
+            "Hard part is done \u2014 let your mind breathe without any guilt."
+        )
     }
 }

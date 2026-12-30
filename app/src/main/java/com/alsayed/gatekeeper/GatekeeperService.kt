@@ -6,16 +6,29 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.roundToInt
 
 class GatekeeperService : AccessibilityService() {
 
@@ -33,6 +46,41 @@ class GatekeeperService : AccessibilityService() {
     private var countdownShown = false
     private var countdownPaused = false
     private var countdownText: String = ""
+
+    private var warningOverlay: View? = null
+    private var warningPillTv: TextView? = null
+    private var warningVignetteRef: EdgeVignetteView? = null
+    private var warningPkg: String = ""
+    private var lastWarningSec: Int = -1
+
+    private class EdgeVignetteView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var lastW = -1
+        private var lastH = -1
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width
+            val h = height
+            if (w <= 0 || h <= 0) return
+            if (w != lastW || h != lastH) {
+                lastW = w
+                lastH = h
+                val radius = maxOf(w, h) * 0.68f
+                paint.shader = RadialGradient(
+                    w * 0.5f, h * 0.5f, radius,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb(30, 11, 13, 10),
+                        Color.argb(128, 11, 13, 10)
+                    ),
+                    floatArrayOf(0.46f, 0.78f, 1.0f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        }
+    }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (inTicker) return@OnSharedPreferenceChangeListener
@@ -65,7 +113,11 @@ class GatekeeperService : AccessibilityService() {
             try {
                 val now = System.currentTimeMillis()
                 val blocked = Prefs.getBlockedPackages(this@GatekeeperService)
+                val screenOn = isScreenInteractive()
                 var hasActiveUnlock = false
+                var minLeftMs = Long.MAX_VALUE
+                var warningCandidatePkg: String? = null
+                var warningCandidateLeftMs = Long.MAX_VALUE
 
                 for (pkg in blocked) {
                     val exp = Prefs.getExpiry(this@GatekeeperService, pkg)
@@ -73,12 +125,26 @@ class GatekeeperService : AccessibilityService() {
 
                     if (now < exp) {
                         hasActiveUnlock = true
+                        val left = exp - now
+                        if (left < minLeftMs) minLeftMs = left
+                        if (left <= EXIT_WARNING_WINDOW_MS && screenOn && isAppVisible(pkg) && left < warningCandidateLeftMs) {
+                            warningCandidatePkg = pkg
+                            warningCandidateLeftMs = left
+                        }
                     } else {
+                        if (warningPkg == pkg) dismissExitWarning()
                         Prefs.clearExpiry(this@GatekeeperService, pkg)
-                        if (isScreenInteractive() && isAppVisible(pkg)) {
+                        if (screenOn && isAppVisible(pkg)) {
                             forceExitToHome(pkg)
                         }
                     }
+                }
+
+                if (warningCandidatePkg != null) {
+                    val secsLeft = ((warningCandidateLeftMs + 999L) / 1000L).toInt().coerceIn(1, 10)
+                    showOrUpdateExitWarning(warningCandidatePkg, secsLeft)
+                } else {
+                    dismissExitWarning()
                 }
 
                 SessionEndDispatch.alertIfDue(this@GatekeeperService)
@@ -88,7 +154,8 @@ class GatekeeperService : AccessibilityService() {
 
                 if (hasActiveUnlock) {
                     tickerRunning = true
-                    handler.postDelayed(this, 1000L)
+                    val nextPoll = if (minLeftMs <= EXIT_WARNING_WINDOW_MS + 1000L) 500L else 1000L
+                    handler.postDelayed(this, nextPoll)
                 } else if (Prefs.isFlowActive(this@GatekeeperService)) {
                     tickerRunning = true
                     handler.postDelayed(this, 60_000L)
@@ -313,7 +380,154 @@ class GatekeeperService : AccessibilityService() {
         }
     }
 
+    private fun statusBarHeightPx(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else Ui.dp(this, 28)
+    }
+
+    private fun showOrUpdateExitWarning(pkg: String, secondsLeft: Int) {
+        val secs = secondsLeft.coerceIn(1, 10)
+        if (warningOverlay != null && warningPkg == pkg) {
+            if (secs != lastWarningSec) {
+                lastWarningSec = secs
+                warningPillTv?.text = "Locking in ${secs}s..."
+                val targetAlpha = (0.40f + (10 - secs) * 0.06f).coerceIn(0.40f, 0.96f)
+                warningVignetteRef?.animate()
+                    ?.alpha(targetAlpha)
+                    ?.setDuration(260L)
+                    ?.setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                    ?.start()
+            }
+            return
+        }
+
+        dismissExitWarning()
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        try {
+            Ui.initFonts(this)
+            val root = FrameLayout(this).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            val vignette = EdgeVignetteView(this).apply {
+                alpha = 0f
+            }
+            root.addView(
+                vignette,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+
+            val borderPx = Ui.dpf(this, 0.75f).roundToInt().coerceAtLeast(1)
+            val pillTv = TextView(this).apply {
+                text = "Locking in ${secs}s..."
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13f
+                setTextColor(Color.parseColor("#F3EFE2"))
+                fontFeatureSettings = "tnum"
+                Ui.noBreak(this)
+            }
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.roundRect(
+                    Color.parseColor("#EB191D16"),
+                    Ui.dpf(this@GatekeeperService, 99f),
+                    Color.parseColor("#66E0877D"),
+                    borderPx
+                )
+                setPadding(
+                    Ui.dp(this@GatekeeperService, 15),
+                    Ui.dp(this@GatekeeperService, 8),
+                    Ui.dp(this@GatekeeperService, 15),
+                    Ui.dp(this@GatekeeperService, 8)
+                )
+                addView(
+                    View(this@GatekeeperService).apply {
+                        background = Ui.roundRect(Color.parseColor("#E0877D"), Ui.dpf(this@GatekeeperService, 4f))
+                    },
+                    LinearLayout.LayoutParams(Ui.dp(this@GatekeeperService, 7), Ui.dp(this@GatekeeperService, 7)).apply {
+                        marginEnd = Ui.dp(this@GatekeeperService, 8)
+                    }
+                )
+                addView(pillTv)
+                alpha = 0f
+                translationY = -Ui.dpf(this@GatekeeperService, 12f)
+            }
+            root.addView(
+                pill,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                ).apply {
+                    topMargin = statusBarHeightPx() + Ui.dp(this@GatekeeperService, 10)
+                }
+            )
+
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+
+            wm.addView(root, lp)
+            warningOverlay = root
+            warningPillTv = pillTv
+            warningVignetteRef = vignette
+            warningPkg = pkg
+            lastWarningSec = secs
+
+            vignette.animate()
+                .alpha((0.40f + (10 - secs) * 0.06f).coerceIn(0.40f, 0.96f))
+                .setDuration(240L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+            pill.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+        } catch (_: Throwable) {
+            warningOverlay = null
+            warningPillTv = null
+            warningVignetteRef = null
+            warningPkg = ""
+            lastWarningSec = -1
+        }
+    }
+
+    private fun dismissExitWarning() {
+        val view = warningOverlay
+        warningOverlay = null
+        warningPillTv = null
+        warningVignetteRef = null
+        warningPkg = ""
+        lastWarningSec = -1
+        if (view != null) {
+            try {
+                val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                wm?.removeView(view)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun forceExitToHome(pkg: String) {
+        dismissExitWarning()
         if (!isScreenInteractive()) return
         val label = try {
             val info = packageManager.getApplicationInfo(pkg, 0)
@@ -398,6 +612,7 @@ class GatekeeperService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        dismissExitWarning()
         handler.removeCallbacksAndMessages(null)
         inTicker = false
         tickerRunning = false
@@ -419,6 +634,8 @@ class GatekeeperService : AccessibilityService() {
     }
 
     companion object {
+        private const val EXIT_WARNING_WINDOW_MS = 10_500L
+
         @Volatile
         var instance: GatekeeperService? = null
     }

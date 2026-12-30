@@ -8,10 +8,12 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import kotlin.math.abs
 
 /**
- * صوت خلفية وقت الجلسة: MediaPlayer بيلف على الملف المختار (أو ملف محلي مخصص)
- * مع تلاشي ناعم 1.5 ثانية، مستوى صوت محفوظ، واحترام كامل لـ AudioFocus.
+ * Gapless dual-MediaPlayer ping-pong ambient audio engine.
+ * Prepares the idle player at (duration - 1800ms) and performs a linear 1600ms
+ * crossfade starting at (duration - 1600ms) with AudioFocus ducking (35%).
  */
 object SessionSound {
 
@@ -21,23 +23,43 @@ object SessionSound {
     const val CUSTOM = "custom"
 
     private const val FADE_DURATION_MS = 1500L
-    private const val FADE_STEPS = 15
-    private const val FADE_STEP_MS = FADE_DURATION_MS / FADE_STEPS
-    private const val DUCK_VOLUME_FLOOR = 0.16f
+    private const val FADE_STEPS = 20
+    private const val CROSSFADE_PREPARE_LEAD_MS = 1800
+    private const val CROSSFADE_START_LEAD_MS = 1600
+    private const val CROSSFADE_DURATION_MS = 1600L
+    private const val CROSSFADE_STEPS = 20
+    private const val MIN_CROSSFADE_CLIP_MS = 4000
+    private const val MONITOR_INTERVAL_MS = 100L
+    private const val DUCK_FACTOR = 0.35f
 
     private val handler = Handler(Looper.getMainLooper())
-    private var fadeRunnable: Runnable? = null
-    private var fadeToken = 0
 
-    private var player: MediaPlayer? = null
+    private var appContext: Context? = null
+    private var playerA: MediaPlayer? = null
+    private var playerB: MediaPlayer? = null
+    private var activeSlot: Int = 0
+    private var preparedSlot: Int = -1
+    private var preparingSlot: Int = -1
+    private var activeDurationMs: Int = 0
+
+    private var engineToken = 0
+    private var fadeToken = 0
+    private var crossfadeToken = 0
+    private var fadeRunnable: Runnable? = null
+    private var crossfadeRunnable: Runnable? = null
+    private var monitorRunnable: Runnable? = null
+    private var isCrossfading = false
+    private var isPausedByUser = false
+    private var pausedByFocusLoss = false
+    private var isDucked = false
+
     private var currentKey: String = OFF
     private var currentCustomUri: String = ""
     private var targetVolume: Float = 0.6f
     private var appliedVolume: Float = 0f
-    private var isDucked = false
+
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
-    private var pausedByFocusLoss = false
 
     private val audioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -46,12 +68,27 @@ object SessionSound {
             .build()
     }
 
+    private fun slotPlayer(slot: Int): MediaPlayer? = if (slot == 0) playerA else playerB
+
+    private fun setSlotPlayer(slot: Int, mp: MediaPlayer?) {
+        if (slot == 0) playerA = mp else playerB = mp
+    }
+
+    private fun activePlayer(): MediaPlayer? = slotPlayer(activeSlot)
+
+    private fun idleSlot(): Int = 1 - activeSlot
+
+    private fun desiredVolume(): Float =
+        (if (isDucked) targetVolume * DUCK_FACTOR else targetVolume).coerceIn(0f, 1f)
+
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        val mp = player ?: return@OnAudioFocusChangeListener
+        val mp = activePlayer() ?: return@OnAudioFocusChangeListener
         try {
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     cancelFade()
+                    cancelCrossfade(keepActiveOnly = true)
+                    stopMonitor()
                     pausedByFocusLoss = false
                     isDucked = false
                     if (mp.isPlaying) mp.pause()
@@ -59,27 +96,43 @@ object SessionSound {
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                     cancelFade()
+                    stopMonitor()
                     if (mp.isPlaying) {
                         pausedByFocusLoss = true
                         mp.pause()
                     }
+                    if (isCrossfading) {
+                        slotPlayer(idleSlot())?.let { inc ->
+                            if (inc.isPlaying) inc.pause()
+                        }
+                    }
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                     isDucked = true
-                    val duckVol = minOf(DUCK_VOLUME_FLOOR, targetVolume * 0.35f)
-                    fadeTo(duckVol, durationMs = 350L)
+                    if (!isCrossfading) {
+                        fadeTo(desiredVolume(), durationMs = 350L)
+                    }
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
                     isDucked = false
-                    if (pausedByFocusLoss) {
+                    if (pausedByFocusLoss && !isPausedByUser) {
                         pausedByFocusLoss = false
                         if (!mp.isPlaying) {
                             appliedVolume = 0f
                             mp.setVolume(0f, 0f)
                             mp.start()
                         }
+                        if (isCrossfading) {
+                            slotPlayer(idleSlot())?.let { inc ->
+                                if (!inc.isPlaying) inc.start()
+                            }
+                        } else {
+                            startMonitor()
+                        }
                     }
-                    fadeTo(targetVolume, durationMs = 700L)
+                    if (!isCrossfading) {
+                        fadeTo(desiredVolume(), durationMs = 700L)
+                    }
                 }
             }
         } catch (_: Throwable) {
@@ -115,21 +168,240 @@ object SessionSound {
         else -> null
     }
 
+    private fun configureDataSource(ctx: Context, mp: MediaPlayer, key: String, customUriStr: String): Boolean {
+        mp.setAudioAttributes(audioAttributes)
+        if (key == CUSTOM) {
+            if (customUriStr.isBlank()) return false
+            mp.setDataSource(ctx, Uri.parse(customUriStr))
+            return true
+        }
+        val raw = rawId(key) ?: return false
+        val descriptor = ctx.resources.openRawResourceFd(raw) ?: return false
+        descriptor.use { fd ->
+            mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+        }
+        return true
+    }
+
     private fun cancelFade() {
         fadeToken++
         fadeRunnable?.let { handler.removeCallbacks(it) }
         fadeRunnable = null
     }
 
+    private fun cancelCrossfade(keepActiveOnly: Boolean) {
+        crossfadeToken++
+        crossfadeRunnable?.let { handler.removeCallbacks(it) }
+        crossfadeRunnable = null
+        isCrossfading = false
+        if (keepActiveOnly) {
+            val idle = idleSlot()
+            releaseSlot(idle)
+        }
+    }
+
+    private fun stopMonitor() {
+        monitorRunnable?.let { handler.removeCallbacks(it) }
+        monitorRunnable = null
+    }
+
+    private fun startMonitor() {
+        stopMonitor()
+        if (activeDurationMs < MIN_CROSSFADE_CLIP_MS || isPausedByUser || pausedByFocusLoss) return
+        val token = engineToken
+        val task = object : Runnable {
+            override fun run() {
+                if (token != engineToken || isPausedByUser || pausedByFocusLoss || isCrossfading) {
+                    monitorRunnable = null
+                    return
+                }
+                val active = activePlayer()
+                val ctx = appContext
+                if (active == null || ctx == null) {
+                    monitorRunnable = null
+                    return
+                }
+                try {
+                    if (!active.isPlaying) {
+                        monitorRunnable = null
+                        return
+                    }
+                    val dur = active.duration
+                    if (dur > 0) activeDurationMs = dur
+                    if (activeDurationMs < MIN_CROSSFADE_CLIP_MS) {
+                        active.isLooping = true
+                        monitorRunnable = null
+                        return
+                    }
+                    val pos = active.currentPosition
+                    val remaining = activeDurationMs - pos
+                    val idle = idleSlot()
+
+                    if (remaining <= CROSSFADE_PREPARE_LEAD_MS && preparedSlot != idle && preparingSlot != idle) {
+                        prepareIdlePlayerAsync(ctx, currentKey, currentCustomUri, idle, token)
+                    }
+                    if (remaining <= CROSSFADE_START_LEAD_MS && preparedSlot == idle) {
+                        monitorRunnable = null
+                        beginCrossfade(idle, token)
+                        return
+                    }
+                } catch (_: Throwable) {
+                }
+                handler.postDelayed(this, MONITOR_INTERVAL_MS)
+            }
+        }
+        monitorRunnable = task
+        handler.postDelayed(task, MONITOR_INTERVAL_MS)
+    }
+
+    private fun prepareIdlePlayerAsync(
+        ctx: Context,
+        key: String,
+        customUriStr: String,
+        slot: Int,
+        expectedEngineToken: Int
+    ) {
+        releaseSlot(slot)
+        preparingSlot = slot
+        var mp: MediaPlayer? = null
+        try {
+            mp = MediaPlayer()
+            if (!configureDataSource(ctx, mp, key, customUriStr)) {
+                mp.release()
+                preparingSlot = -1
+                return
+            }
+            mp.isLooping = false
+            mp.setVolume(0f, 0f)
+            setSlotPlayer(slot, mp)
+            mp.setOnPreparedListener { readyMp ->
+                if (expectedEngineToken != engineToken || slotPlayer(slot) !== readyMp || isPausedByUser) {
+                    if (slotPlayer(slot) === readyMp) {
+                        releaseSlot(slot)
+                    } else {
+                        try {
+                            readyMp.release()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    return@setOnPreparedListener
+                }
+                preparingSlot = -1
+                preparedSlot = slot
+                try {
+                    val active = activePlayer()
+                    if (active != null && active.isPlaying && !isCrossfading) {
+                        val remaining = activeDurationMs - active.currentPosition
+                        if (remaining <= CROSSFADE_START_LEAD_MS) {
+                            stopMonitor()
+                            beginCrossfade(slot, expectedEngineToken)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            mp.setOnErrorListener { errMp, _, _ ->
+                if (slotPlayer(slot) === errMp) {
+                    releaseSlot(slot)
+                } else {
+                    try {
+                        errMp.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+                true
+            }
+            mp.prepareAsync()
+        } catch (_: Throwable) {
+            try {
+                mp?.release()
+            } catch (_: Throwable) {
+            }
+            setSlotPlayer(slot, null)
+            if (preparingSlot == slot) preparingSlot = -1
+        }
+    }
+
+    private fun beginCrossfade(incomingSlot: Int, expectedEngineToken: Int) {
+        if (isCrossfading || expectedEngineToken != engineToken) return
+        val outgoingSlot = activeSlot
+        val outgoing = slotPlayer(outgoingSlot)
+        val incoming = slotPlayer(incomingSlot) ?: return
+
+        isCrossfading = true
+        val cfToken = ++crossfadeToken
+        val outgoingStartVol = appliedVolume.coerceIn(0f, 1f)
+
+        try {
+            incoming.setVolume(0f, 0f)
+            incoming.start()
+        } catch (_: Throwable) {
+            isCrossfading = false
+            releaseSlot(incomingSlot)
+            startMonitor()
+            return
+        }
+
+        var step = 0
+        val stepDelay = (CROSSFADE_DURATION_MS / CROSSFADE_STEPS).coerceAtLeast(16L)
+        val task = object : Runnable {
+            override fun run() {
+                if (cfToken != crossfadeToken || expectedEngineToken != engineToken) {
+                    return
+                }
+                if (isPausedByUser || pausedByFocusLoss) {
+                    handler.postDelayed(this, stepDelay)
+                    return
+                }
+                step++
+                val frac = (step.toFloat() / CROSSFADE_STEPS.toFloat()).coerceIn(0f, 1f)
+                val dest = desiredVolume()
+                val inVol = (dest * frac).coerceIn(0f, 1f)
+                val outVol = (outgoingStartVol * (1f - frac)).coerceIn(0f, 1f)
+                appliedVolume = inVol
+                try {
+                    incoming.setVolume(inVol, inVol)
+                } catch (_: Throwable) {
+                }
+                if (outgoing != null) {
+                    try {
+                        outgoing.setVolume(outVol, outVol)
+                    } catch (_: Throwable) {
+                    }
+                }
+                if (step >= CROSSFADE_STEPS) {
+                    crossfadeRunnable = null
+                    isCrossfading = false
+                    appliedVolume = dest
+                    try {
+                        incoming.setVolume(dest, dest)
+                        val dur = incoming.duration
+                        if (dur > 0) activeDurationMs = dur
+                    } catch (_: Throwable) {
+                    }
+                    releaseSlot(outgoingSlot)
+                    activeSlot = incomingSlot
+                    preparedSlot = -1
+                    preparingSlot = -1
+                    startMonitor()
+                } else {
+                    handler.postDelayed(this, stepDelay)
+                }
+            }
+        }
+        crossfadeRunnable = task
+        handler.postDelayed(task, stepDelay)
+    }
+
     private fun fadeTo(target: Float, durationMs: Long = FADE_DURATION_MS, onDone: (() -> Unit)? = null) {
         cancelFade()
-        val mp = player ?: run {
+        val mp = activePlayer() ?: run {
             onDone?.invoke()
             return
         }
         val safeTarget = target.coerceIn(0f, 1f)
         val start = appliedVolume
-        if (durationMs <= 0L || kotlin.math.abs(safeTarget - start) < 0.005f) {
+        if (durationMs <= 0L || abs(safeTarget - start) < 0.005f) {
             appliedVolume = safeTarget
             try {
                 mp.setVolume(safeTarget, safeTarget)
@@ -145,7 +417,7 @@ object SessionSound {
         val task = object : Runnable {
             override fun run() {
                 if (token != fadeToken) return
-                val cur = player
+                val cur = activePlayer()
                 if (cur == null) {
                     onDone?.invoke()
                     return
@@ -174,8 +446,8 @@ object SessionSound {
 
     fun setTargetVolume(volume: Float) {
         targetVolume = volume.coerceIn(0.05f, 1.0f)
-        val mp = player ?: return
-        if (isDucked) return
+        val mp = activePlayer() ?: return
+        if (isDucked || isCrossfading) return
         try {
             if (mp.isPlaying) {
                 cancelFade()
@@ -210,9 +482,9 @@ object SessionSound {
         }
     }
 
-    /** بتشغّل الصوت المختار بتلاشي دخول 1.5 ثانية. آمنة لو اتندهت أكتر من مرة. */
     fun start(context: Context, key: String) {
         val app = context.applicationContext
+        appContext = app
         targetVolume = Prefs.soundVolume(app)
         val customUriStr = if (key == CUSTOM) Prefs.soundCustomUri(app) else ""
         val raw = rawId(key)
@@ -222,73 +494,80 @@ object SessionSound {
             return
         }
 
-        if (player != null && currentKey == key && currentCustomUri == customUriStr) {
+        val curActive = activePlayer()
+        if (curActive != null && currentKey == key && currentCustomUri == customUriStr) {
             if (requestFocus(app)) {
+                isPausedByUser = false
                 pausedByFocusLoss = false
                 isDucked = false
                 try {
-                    if (player?.isPlaying != true) {
+                    if (!curActive.isPlaying) {
                         appliedVolume = 0f
-                        player?.setVolume(0f, 0f)
-                        player?.start()
+                        curActive.setVolume(0f, 0f)
+                        curActive.start()
                     }
-                    fadeTo(targetVolume, FADE_DURATION_MS)
+                    fadeTo(desiredVolume(), FADE_DURATION_MS)
+                    startMonitor()
                 } catch (_: Throwable) {
                 }
             }
             return
         }
 
-        releasePlayerNow()
+        releaseAllPlayers()
         if (!requestFocus(app)) return
 
+        val myToken = ++engineToken
         var mp: MediaPlayer? = null
         try {
             mp = MediaPlayer()
-            mp.setAudioAttributes(audioAttributes)
-            if (key == CUSTOM) {
-                val uri = Uri.parse(customUriStr)
-                mp.setDataSource(app, uri)
-            } else {
-                val descriptor = app.resources.openRawResourceFd(raw!!)
-                if (descriptor == null) {
-                    mp.release()
-                    abandonFocus()
-                    return
-                }
-                descriptor.use { fd ->
-                    mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
-                }
+            if (!configureDataSource(app, mp, key, customUriStr)) {
+                mp.release()
+                abandonFocus()
+                return
             }
-            mp.isLooping = true
             mp.setVolume(0f, 0f)
             mp.prepare()
+            val dur = mp.duration
+            mp.isLooping = dur in 1 until MIN_CROSSFADE_CLIP_MS
+            mp.setOnErrorListener { errMp, _, _ ->
+                if (activePlayer() === errMp && myToken == engineToken) {
+                    releaseAllPlayers()
+                }
+                true
+            }
             mp.start()
-            player = mp
+
+            activeSlot = 0
+            setSlotPlayer(0, mp)
+            setSlotPlayer(1, null)
+            preparedSlot = -1
+            preparingSlot = -1
+            activeDurationMs = dur.coerceAtLeast(0)
             currentKey = key
             currentCustomUri = customUriStr
             appliedVolume = 0f
             isDucked = false
+            isPausedByUser = false
             pausedByFocusLoss = false
-            fadeTo(targetVolume, FADE_DURATION_MS)
+
+            fadeTo(desiredVolume(), FADE_DURATION_MS)
+            startMonitor()
         } catch (_: Throwable) {
             try {
                 mp?.release()
             } catch (_: Throwable) {
             }
-            player = null
-            currentKey = OFF
-            currentCustomUri = ""
-            appliedVolume = 0f
-            pausedByFocusLoss = false
-            isDucked = false
-            abandonFocus()
+            releaseAllPlayers()
         }
     }
 
     fun pause() {
+        isPausedByUser = true
         pausedByFocusLoss = false
-        val mp = player ?: run {
+        stopMonitor()
+        cancelCrossfade(keepActiveOnly = true)
+        val mp = activePlayer() ?: run {
             abandonFocus()
             return
         }
@@ -296,7 +575,9 @@ object SessionSound {
             if (mp.isPlaying) {
                 fadeTo(0f, FADE_DURATION_MS) {
                     try {
-                        if (player === mp && mp.isPlaying) mp.pause()
+                        if (activePlayer() === mp && isPausedByUser && mp.isPlaying) {
+                            mp.pause()
+                        }
                     } catch (_: Throwable) {
                     }
                     abandonFocus()
@@ -319,16 +600,18 @@ object SessionSound {
             }
             if (!granted) return
         }
+        isPausedByUser = false
         pausedByFocusLoss = false
         isDucked = false
-        val mp = player ?: return
+        val mp = activePlayer() ?: return
         try {
             if (!mp.isPlaying) {
                 appliedVolume = 0f
                 mp.setVolume(0f, 0f)
                 mp.start()
             }
-            fadeTo(targetVolume, FADE_DURATION_MS)
+            fadeTo(desiredVolume(), FADE_DURATION_MS)
+            startMonitor()
         } catch (_: Throwable) {
         }
     }
@@ -336,28 +619,32 @@ object SessionSound {
     fun stop() = stop(immediate = false)
 
     fun stop(immediate: Boolean) {
-        if (immediate || player == null) {
-            releasePlayerNow()
+        stopMonitor()
+        cancelCrossfade(keepActiveOnly = true)
+        val mp = activePlayer()
+        if (immediate || mp == null) {
+            releaseAllPlayers()
             return
         }
-        val mp = player ?: return
+        val stoppingToken = engineToken
         fadeTo(0f, FADE_DURATION_MS) {
-            if (player === mp) {
-                releasePlayerNow()
+            if (engineToken == stoppingToken) {
+                releaseAllPlayers()
             }
         }
     }
 
-    private fun releasePlayerNow() {
-        cancelFade()
-        val mp = player
-        player = null
-        currentKey = OFF
-        currentCustomUri = ""
-        appliedVolume = 0f
-        isDucked = false
-        pausedByFocusLoss = false
+    private fun releaseSlot(slot: Int) {
+        val mp = slotPlayer(slot)
+        setSlotPlayer(slot, null)
+        if (preparedSlot == slot) preparedSlot = -1
+        if (preparingSlot == slot) preparingSlot = -1
         if (mp != null) {
+            try {
+                mp.setOnPreparedListener(null)
+                mp.setOnErrorListener(null)
+            } catch (_: Throwable) {
+            }
             try {
                 if (mp.isPlaying) mp.stop()
             } catch (_: Throwable) {
@@ -367,6 +654,25 @@ object SessionSound {
             } catch (_: Throwable) {
             }
         }
+    }
+
+    private fun releaseAllPlayers() {
+        engineToken++
+        cancelFade()
+        cancelCrossfade(keepActiveOnly = false)
+        stopMonitor()
+        releaseSlot(0)
+        releaseSlot(1)
+        activeSlot = 0
+        preparedSlot = -1
+        preparingSlot = -1
+        activeDurationMs = 0
+        currentKey = OFF
+        currentCustomUri = ""
+        appliedVolume = 0f
+        isDucked = false
+        isPausedByUser = false
+        pausedByFocusLoss = false
         abandonFocus()
     }
 }

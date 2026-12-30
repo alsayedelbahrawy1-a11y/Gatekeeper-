@@ -107,7 +107,8 @@ object GeminiClient {
             try {
                 val reply = call(model, apiKey, contents)
                 deadModelUntil.remove(model.id)
-                return Result.success(parse(reply, allowClarify))
+                val quickPasses1h = contextInfo?.memory?.quickPasses1h ?: 0
+                return Result.success(enforceAntiLoop(parse(reply, allowClarify), quickPasses1h))
             } catch (e: ApiError) {
                 lastError = e.readable()
                 if (e.status == 401 || e.status == 403 || isInvalidKeyError(e)) {
@@ -476,6 +477,19 @@ object GeminiClient {
             "ASK" -> if (allowClarify) "ASK" else "NO"
             else -> "NO"
         }
+    }
+
+    private fun enforceAntiLoop(verdict: Verdict, quickPasses1h: Int): Verdict {
+        if (quickPasses1h >= 3 && verdict.decision == "YES" && verdict.minutes in 1..3) {
+            val guardReply = "خدت 3 تصاريح سريعة للتطبيق ده في آخر ساعة — لازم تقف هنا شوية عشان متدخلش في حلقة تشتت."
+            return Verdict(
+                decision = "NO",
+                minutes = 0,
+                reply = guardReply,
+                raw = "DECISION: NO\nMINUTES: 0\nREPLY: $guardReply"
+            )
+        }
+        return verdict
     }
 
     private fun parse(answer: String, allowClarify: Boolean): Verdict {

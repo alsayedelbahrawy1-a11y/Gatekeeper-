@@ -64,6 +64,14 @@ object Prefs {
     private const val KEY_PENDING_BREAK_TASK = "pending_break_task"
     private const val KEY_PENDING_BREAK_SESSION_ID = "pending_break_session_id"
     private const val KEY_PENDING_BREAK_TASK_DONE = "pending_break_task_done"
+    private const val KEY_PENDING_BREAK_FROM_FLOW = "pending_break_from_flow"
+
+    private const val KEY_SESSION_EXT_BASE_MINUTES = "session_ext_base_minutes"
+    private const val KEY_SESSION_EXT_DONE_COUNT = "session_ext_done_count"
+    private const val KEY_SESSION_EXT_TASK_DONE = "session_ext_task_done"
+
+    private const val KEY_TOMORROW_PRIORITY = "tomorrow_priority"
+    private const val KEY_TOMORROW_PRIORITY_DAY = "tomorrow_priority_target_day"
 
     /** الاستراحة المعلّقة بتتساب قد إيه قبل ما تبقى قديمة ومتتحسبش (٣ ساعات). */
     private const val PENDING_BREAK_TTL_MS = 3L * 60L * 60L * 1000L
@@ -254,6 +262,8 @@ object Prefs {
             .remove(KEY_PENDING_BREAK_SESSION).remove(KEY_PENDING_BREAK_DONE)
             .remove(KEY_PENDING_BREAK_AT).remove(KEY_PENDING_BREAK_TASK)
             .remove(KEY_PENDING_BREAK_SESSION_ID).remove(KEY_PENDING_BREAK_TASK_DONE)
+            .remove(KEY_PENDING_BREAK_FROM_FLOW)
+            .remove(KEY_SESSION_EXT_BASE_MINUTES).remove(KEY_SESSION_EXT_DONE_COUNT).remove(KEY_SESSION_EXT_TASK_DONE)
             .putBoolean(KEY_SESSION_FLOW, true)
             .putLong(KEY_SESSION_START_AT, now)
             .putLong(KEY_SESSION_PAUSED_ELAPSED, 0L)
@@ -304,6 +314,7 @@ object Prefs {
             .putString(KEY_PENDING_BREAK_TASK, task)
             .putString(KEY_PENDING_BREAK_SESSION_ID, sid)
             .putBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
+            .putBoolean(KEY_PENDING_BREAK_FROM_FLOW, true)
             .apply()
         return BreakPlan(breakLen, isLong, elapsedMin, done)
     }
@@ -473,6 +484,36 @@ object Prefs {
         }
     }
 
+    fun tomorrowPriority(c: Context): String = sp(c).getString(KEY_TOMORROW_PRIORITY, "") ?: ""
+
+    fun tomorrowPriorityTargetDay(c: Context): String = sp(c).getString(KEY_TOMORROW_PRIORITY_DAY, "") ?: ""
+
+    fun setTomorrowPriority(c: Context, text: String) {
+        val clean = text.trim().take(120)
+        val editor = sp(c).edit()
+        if (clean.isEmpty()) {
+            editor.remove(KEY_TOMORROW_PRIORITY).remove(KEY_TOMORROW_PRIORITY_DAY)
+        } else {
+            editor.putString(KEY_TOMORROW_PRIORITY, clean)
+            editor.putString(KEY_TOMORROW_PRIORITY_DAY, dayKey(1))
+        }
+        editor.apply()
+    }
+
+    /** Moves saved Tomorrow's Priority into the Focus task field once the target day arrives. */
+    fun consumeTomorrowPriorityIfDue(c: Context): Boolean {
+        val saved = tomorrowPriority(c).trim()
+        val target = tomorrowPriorityTargetDay(c).trim()
+        if (saved.isEmpty() || target.isEmpty()) return false
+        if (dayKey() < target) return false
+        setContinueTask(c, saved)
+        sp(c).edit()
+            .remove(KEY_TOMORROW_PRIORITY)
+            .remove(KEY_TOMORROW_PRIORITY_DAY)
+            .apply()
+        return true
+    }
+
     fun isSessionActive(c: Context): Boolean =
         getSessionEnd(c) > System.currentTimeMillis()
 
@@ -520,6 +561,10 @@ object Prefs {
         editor.remove(KEY_PENDING_BREAK_TASK)
         editor.remove(KEY_PENDING_BREAK_SESSION_ID)
         editor.remove(KEY_PENDING_BREAK_TASK_DONE)
+        editor.remove(KEY_PENDING_BREAK_FROM_FLOW)
+        editor.remove(KEY_SESSION_EXT_BASE_MINUTES)
+        editor.remove(KEY_SESSION_EXT_DONE_COUNT)
+        editor.remove(KEY_SESSION_EXT_TASK_DONE)
         editor.putLong(KEY_SESSION_END, end)
         editor.putInt(KEY_SESSION_MINUTES, safe)
         editor.putInt(KEY_LAST_SESSION_MINUTES, safe)
@@ -606,22 +651,43 @@ object Prefs {
             .remove(KEY_SESSION_PAUSED_ELAPSED)
             .remove(KEY_SESSION_ID)
             .remove(KEY_SESSION_TASK)
+            .remove(KEY_SESSION_EXT_BASE_MINUTES)
+            .remove(KEY_SESSION_EXT_DONE_COUNT)
+            .remove(KEY_SESSION_EXT_TASK_DONE)
             .apply()
     }
 
     /**
-     * إنهاء الجلسة بدري: يحسب الدقائق الفعلية المنقضية، يسجّلها في Prefs
-     * ويسجّلها كجلسة Partial في HistoryStore لو مرّت دقيقة على الأقل.
+     * Ends the active session early. For a +5m focus extension, atomically extends
+     * the original session entry by only the newly elapsed extra minutes.
      */
     @Synchronized
     fun endSessionEarlyAndRecord(c: Context): Int {
+        val s = sp(c)
+        val extBase = s.getInt(KEY_SESSION_EXT_BASE_MINUTES, 0)
+        val pendingMin = s.getInt(KEY_SESSION_PENDING, 0).coerceAtLeast(0)
         val total = getSessionMinutes(c).coerceAtLeast(1)
         val left = if (isSessionPaused(c)) pausedLeftMs(c) else sessionLeftMs(c)
-        val totalMs = total * 60_000L
-        val elapsed = ((totalMs - left).coerceAtLeast(0L) / 60_000L).toInt()
         val task = sessionTask(c)
         val sid = sessionId(c).ifBlank { "s_${System.currentTimeMillis()}" }
         val now = System.currentTimeMillis()
+
+        if (extBase > 0) {
+            val extraElapsed = ((pendingMin * 60_000L - left).coerceAtLeast(0L) / 60_000L)
+                .toInt()
+                .coerceIn(0, pendingMin)
+            setPendingMinutes(c, extraElapsed)
+            endSession(c)
+            settleSession(c)
+            if (extraElapsed >= 1) {
+                val updated = extBase + extraElapsed
+                HistoryStore.extendSession(c, sid, updated, updated, partial = false)
+            }
+            return extraElapsed
+        }
+
+        val totalMs = total * 60_000L
+        val elapsed = ((totalMs - left).coerceAtLeast(0L) / 60_000L).toInt()
         setPendingMinutes(c, elapsed)
         endSession(c)
         settleSession(c)
@@ -792,6 +858,7 @@ object Prefs {
             .putString(KEY_PENDING_BREAK_TASK, task)
             .putString(KEY_PENDING_BREAK_SESSION_ID, sid)
             .putBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
+            .putBoolean(KEY_PENDING_BREAK_FROM_FLOW, false)
             .apply()
         return BreakPlan(breakLength, isLong, minutes, done)
     }
@@ -805,8 +872,18 @@ object Prefs {
         if (alertedSessionEnd(c) == end) return null
 
         val s = sp(c)
-        val minutes = getSessionMinutes(c).coerceAtLeast(1)
-        val pendingMinutes = s.getInt(KEY_SESSION_PENDING, 0)
+        val extBase = s.getInt(KEY_SESSION_EXT_BASE_MINUTES, 0)
+        val extDone = s.getInt(KEY_SESSION_EXT_DONE_COUNT, 0)
+        val extTaskDone = s.getBoolean(KEY_SESSION_EXT_TASK_DONE, false)
+        val isExtension = extBase > 0
+
+        val rawMinutes = getSessionMinutes(c).coerceAtLeast(1)
+        val pendingMinutes = s.getInt(KEY_SESSION_PENDING, 0).coerceAtLeast(0)
+        val loggedMinutes = if (isExtension) {
+            (extBase + pendingMinutes).coerceAtLeast(1)
+        } else {
+            rawMinutes
+        }
         val task = s.getString(KEY_SESSION_TASK, "") ?: ""
         val sid = (s.getString(KEY_SESSION_ID, "") ?: "").ifBlank { "s_$end" }
         val today = dayKey()
@@ -815,9 +892,13 @@ object Prefs {
         } else {
             0
         }
-        val done = baseDone + 1
+        val done = if (isExtension) {
+            if (extDone > 0) extDone else baseDone.coerceAtLeast(1)
+        } else {
+            baseDone + 1
+        }
         val isLong = done % SESSIONS_PER_LONG_BREAK == 0
-        val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
+        val breakLength = if (isLong) longBreakMinutesFor(loggedMinutes) else breakMinutesFor(loggedMinutes)
 
         val editor = s.edit()
         val sameStatDay = s.getString(KEY_STAT_DAY, "") == today
@@ -846,7 +927,7 @@ object Prefs {
         val curBlocks = if (sameStatDay) s.getInt(KEY_STAT_BLOCKS, 0) else 0
         val curPasses = if (sameStatDay) s.getInt(KEY_STAT_PASSES, 0) else 0
         val curPassMin = if (sameStatDay) s.getInt(KEY_STAT_PASS_MINUTES, 0) else 0
-        val newFocus = curFocus + pendingMinutes.coerceAtLeast(0)
+        val newFocus = curFocus + pendingMinutes
         if (pendingMinutes > 0) {
             editor
                 .putInt(KEY_STAT_FOCUS, newFocus)
@@ -869,28 +950,93 @@ object Prefs {
             .remove(KEY_SESSION_PAUSED_LEFT)
             .remove(KEY_SESSION_TASK)
             .remove(KEY_SESSION_ID)
+            .remove(KEY_SESSION_EXT_BASE_MINUTES)
+            .remove(KEY_SESSION_EXT_DONE_COUNT)
+            .remove(KEY_SESSION_EXT_TASK_DONE)
             .putInt(KEY_SESSION_PENDING, 0)
-            .putInt(KEY_LAST_SESSION_MINUTES, minutes)
             .putString(KEY_SESSIONS_DAY, today)
             .putInt(KEY_SESSIONS_COUNT, done)
             .putInt(KEY_PENDING_BREAK_MINUTES, breakLength)
             .putBoolean(KEY_PENDING_BREAK_LONG, isLong)
-            .putInt(KEY_PENDING_BREAK_SESSION, minutes)
+            .putInt(KEY_PENDING_BREAK_SESSION, loggedMinutes)
             .putInt(KEY_PENDING_BREAK_DONE, done)
             .putLong(KEY_PENDING_BREAK_AT, now)
             .putString(KEY_PENDING_BREAK_TASK, task)
             .putString(KEY_PENDING_BREAK_SESSION_ID, sid)
-            .putBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
-        if (task.isNotBlank()) {
+            .putBoolean(KEY_PENDING_BREAK_TASK_DONE, if (isExtension) extTaskDone else false)
+            .putBoolean(KEY_PENDING_BREAK_FROM_FLOW, false)
+        // Preserve the user's base preset duration when extending a finished session.
+        if (!isExtension) {
+            editor.putInt(KEY_LAST_SESSION_MINUTES, rawMinutes)
+        }
+        if (task.isNotBlank() && !(isExtension && extTaskDone)) {
             editor.putString(KEY_CONTINUE_TASK, task)
         }
         editor.apply()
 
         HistoryStore.syncDay(c, today, newFocus, curBlocks, curPasses, curPassMin)
-        HistoryStore.recordSession(c, sid, end, minutes, minutes, partial = false, task = task, taskDone = false)
+        if (isExtension) {
+            HistoryStore.extendSession(c, sid, loggedMinutes, loggedMinutes, partial = false)
+        } else {
+            HistoryStore.recordSession(c, sid, end, loggedMinutes, loggedMinutes, partial = false, task = task, taskDone = false)
+        }
 
-        return BreakPlan(breakLength, isLong, minutes, done)
+        return BreakPlan(breakLength, isLong, loggedMinutes, done)
     }
+
+    /**
+     * Resumes a just-completed countdown session for +5m (default) while keeping blocked apps locked.
+     * Does NOT overwrite KEY_LAST_SESSION_MINUTES and does NOT increment completedSessionsToday.
+     */
+    @Synchronized
+    fun extendCompletedSession(c: Context, extraMinutes: Int = 5): Long {
+        if (pendingBreakPlan(c) == null || isPendingBreakFromFlow(c)) return 0L
+        val s = sp(c)
+        val safeExtra = extraMinutes.coerceIn(1, 60)
+        val baseLoggedMin = s.getInt(KEY_PENDING_BREAK_SESSION, 0).coerceAtLeast(1)
+        val prevDone = s.getInt(KEY_PENDING_BREAK_DONE, 1).coerceAtLeast(1)
+        val task = s.getString(KEY_PENDING_BREAK_TASK, "") ?: ""
+        val taskDone = s.getBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
+        val sid = (s.getString(KEY_PENDING_BREAK_SESSION_ID, "") ?: "").ifBlank { "s_${System.currentTimeMillis()}" }
+        val newTotal = (baseLoggedMin + safeExtra).coerceAtMost(MAX_EXTENDED_SESSION_MINUTES)
+        val addedMin = newTotal - baseLoggedMin
+        if (addedMin <= 0) return 0L
+        val newEnd = System.currentTimeMillis() + addedMin * 60_000L
+
+        val editor = s.edit()
+        for (pkg in getBlockedPackages(c)) {
+            editor.remove(KEY_EXPIRY_PREFIX + pkg)
+            editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
+            editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
+        }
+        editor
+            .remove(KEY_SESSION_PAUSED_LEFT)
+            .remove(KEY_SESSION_FLOW)
+            .remove(KEY_SESSION_START_AT)
+            .remove(KEY_SESSION_PAUSED_ELAPSED)
+            .remove(KEY_ALERTED_SESSION_END)
+            .remove(KEY_PENDING_BREAK_MINUTES)
+            .remove(KEY_PENDING_BREAK_LONG)
+            .remove(KEY_PENDING_BREAK_SESSION)
+            .remove(KEY_PENDING_BREAK_DONE)
+            .remove(KEY_PENDING_BREAK_AT)
+            .remove(KEY_PENDING_BREAK_TASK)
+            .remove(KEY_PENDING_BREAK_SESSION_ID)
+            .remove(KEY_PENDING_BREAK_TASK_DONE)
+            .remove(KEY_PENDING_BREAK_FROM_FLOW)
+            .putLong(KEY_SESSION_END, newEnd)
+            .putInt(KEY_SESSION_MINUTES, newTotal)
+            .putInt(KEY_SESSION_PENDING, addedMin)
+            .putString(KEY_SESSION_ID, sid)
+            .putString(KEY_SESSION_TASK, task)
+            .putInt(KEY_SESSION_EXT_BASE_MINUTES, baseLoggedMin)
+            .putInt(KEY_SESSION_EXT_DONE_COUNT, prevDone)
+            .putBoolean(KEY_SESSION_EXT_TASK_DONE, taskDone)
+            .apply()
+        return newEnd
+    }
+
+    fun isPendingBreakFromFlow(c: Context): Boolean = sp(c).getBoolean(KEY_PENDING_BREAK_FROM_FLOW, false)
 
     /** الاستراحة اللي مستنية موافقة المستخدم، أو null لو مفيش. */
     fun pendingBreakPlan(c: Context): BreakPlan? {
@@ -937,6 +1083,7 @@ object Prefs {
             .remove(KEY_PENDING_BREAK_TASK)
             .remove(KEY_PENDING_BREAK_SESSION_ID)
             .remove(KEY_PENDING_BREAK_TASK_DONE)
+            .remove(KEY_PENDING_BREAK_FROM_FLOW)
             .apply()
     }
 
@@ -1309,6 +1456,8 @@ object Prefs {
             put(KEY_BASE_HOLD_MIN, baseHoldMinutes(c))
             put(KEY_LAST_SESSION_MINUTES, lastSessionMinutes(c))
             put(KEY_CONTINUE_TASK, continueTask(c))
+            put(KEY_TOMORROW_PRIORITY, tomorrowPriority(c))
+            put(KEY_TOMORROW_PRIORITY_DAY, tomorrowPriorityTargetDay(c))
             put(KEY_THEME_MODE, themeMode(c))
             put(KEY_KEEP_FOCUS_DARK, isKeepFocusDarkEnabled(c))
             put(KEY_SEASON_NOTE, seasonNote(c))
@@ -1374,6 +1523,8 @@ object Prefs {
         if (obj.has(KEY_BASE_HOLD_MIN)) editor.putInt(KEY_BASE_HOLD_MIN, obj.optInt(KEY_BASE_HOLD_MIN, 5).coerceIn(1, 15))
         if (obj.has(KEY_LAST_SESSION_MINUTES)) editor.putInt(KEY_LAST_SESSION_MINUTES, obj.optInt(KEY_LAST_SESSION_MINUTES, 25).coerceIn(1, MAX_SESSION_MINUTES))
         if (obj.has(KEY_CONTINUE_TASK)) editor.putString(KEY_CONTINUE_TASK, obj.optString(KEY_CONTINUE_TASK, ""))
+        if (obj.has(KEY_TOMORROW_PRIORITY)) editor.putString(KEY_TOMORROW_PRIORITY, obj.optString(KEY_TOMORROW_PRIORITY, "").trim().take(120))
+        if (obj.has(KEY_TOMORROW_PRIORITY_DAY)) editor.putString(KEY_TOMORROW_PRIORITY_DAY, obj.optString(KEY_TOMORROW_PRIORITY_DAY, ""))
         if (obj.has(KEY_THEME_MODE)) {
             val mode = obj.optString(KEY_THEME_MODE, "dark")
             editor.putString(KEY_THEME_MODE, if (mode in setOf("dark", "light", "system")) mode else "dark")

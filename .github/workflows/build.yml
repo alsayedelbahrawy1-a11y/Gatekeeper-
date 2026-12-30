@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='40' versionName='5.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='41' versionName='5.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -84,14 +84,14 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith DailyReceipt ReceiptLine ReceiptModel AppMemoryStats CrossAppContext; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith DailyReceipt ReceiptLine ReceiptModel WeeklyDigest WeeklyDigestModel AppMemoryStats CrossAppContext; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment renderBitmap savePngToUri shareReceipt startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession extendSession extendCompletedSession fireBreakEnd tomorrowPriority consumeTomorrowPriorityIfDue groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate checkInsForDates sessionsForDates dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment renderBitmap savePngToUri shareReceipt shareDigest startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -113,7 +113,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "Save PNG" "Include excuses" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "+5m focus" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "5s breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Save PNG" "Include excuses" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -146,13 +146,16 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.0.0
-          name: Awareness 5.0.0
+          tag_name: v5.1.0
+          name: Awareness 5.1.0
           body: |
-            نسخة 5.0: الهوية الكاملة Sovereign Shield، شاشة البداية بالأنيميشن، تكملة Light Mode، إصلاح قفل Flow، تسريع Gemini، وتحليلات Stats.
-            - **الهوية والشعار (Sovereign Shield):** أيقونة `Deep Forest` الجديدة، أيقونة إشعارات `ic_stat_meridian` مخصصة، وتوحيد `MeridianMarkView` في كل الأوضاع (Active / Paused / Flow / Break / Hold / Daily Receipt).
-            - **شاشة البداية بالأنيميشن:** ظهور الشخصية، اقتراب المشتتات، انشقاق الدرعين، صد 3 موجات بارتداد خارجي، ثم هالة القبة والنجوم اللامعة وكلمة `AWARENESS` (مرة واحدة عند الفتح مع التخطي باللمس).
-            - **Light Mode الكامل وإصلاح Flow:** تكييف شاشات الجلسة والاستراحة والانتهاء والحجب والتذاكر للوضع الفاتح، وقفل التطبيقات المحجوبة بشكل صحيح أثناء وضع `Flow ∞`.
-            - **النعومة والوضوح:** حدود `0.75dp` ناعمة، إنتقالات انسيابية، دقة `3.5f` للريسيت، ودعم خطوط `Lora` و`DM Sans` الاختيارية من `res/font/`.
-            - **Gemini وStats وتوحيد اللغة:** تسريع مهلات الاتصال (`4s` / `6-8s`) مع Cooldown 30 دقيقة لـ 404، سطر `Patterns · 30d` المنسدل في `Stats`، وتوحيد رسائل النظام باللغة الإنجليزية.
+            نسخة 5.1: مراجعة سطر بسطر لـ 5.0 — محرك صوت مزدوج، مذنّب Meridian وهالة الإتمام، إصلاح جذري للايت مود مع تثبيت الجلسات غامقة، +5 دقائق تركيز بعد الجلسة، تنبيه قبل انتهاء التصريح، وملخص أسبوعي موحّد.
+            - **إصلاح اللايت مود:** لما `Keep Focus sessions dark` يكون شغّال، الجلسة والاستراحة وشاشة الإتمام وشاشة الحجب بقت تحترم التباين الصح — مفيش نص غامق على خلفية غامقة تاني، و`SessionSceneView` بقى بيكيّف ألوانه للوضعين.
+            - **الصوت:** محرك `MediaPlayer` مزدوج بدل الواحد، فالتكرار بقى بلا فجوة.
+            - **الشعار:** مذنّب `Flow` بقى بيمشي على قوس الدرع بنبضة `sin`، وحالة الإتمام بقى ليها هالة خضراء، وأحجام الشعار اتظبطت في خمس شاشات.
+            - **+5 دقائق تركيز بعد الجلسة:** من شاشة الإتمام، من غير ما يتكرر عدّ الجلسة أو تتغيّر مدة أي بريست محفوظ.
+            - **تنبيه ما قبل انتهاء التصريح:** طبقة `TYPE_ACCESSIBILITY_OVERLAY` غير معيقة للكتابة قبل الانتهاء بعشر ثوانٍ، وبتتشال مع نهاية التصريح أو القفل أو بداية جلسة.
+            - **Stats:** `Tomorrow's Priority` و`WeeklyDigest` في نافذة واحدة مع ملخص اليوم.
+            - **Gemini:** حارس منع التكرار بقى في الكود نفسه مش في البرومبت بس، فالتصريح الرابع في الساعة بيترفض مهما رد الموديل.
+            - **الاستراحة:** رسائل دافئة ونغمة مميزة لنهاية الاستراحة، وتوقيت السبلاش 2.65 ثانية باختفاء ناعم للنجوم.
           files: app/build/outputs/apk/debug/app-debug.apk

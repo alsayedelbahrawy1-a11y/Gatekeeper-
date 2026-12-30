@@ -20,6 +20,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.FrameLayout
@@ -669,14 +670,18 @@ object DailyReceipt {
     fun showPreviewDialog(
         activity: Activity,
         date: String,
+        onRequestSaveWeekly: ((WeeklyDigestModel, Boolean) -> Unit)? = null,
         onRequestSave: (ReceiptModel, Boolean, Boolean, Boolean) -> Unit
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         val appCtx = activity.applicationContext
         val darkTicket = Ui.isLight
+        var showingWeekly = false
         var includeExcuses = false
         var showStamps = true
         var loadedModel: ReceiptModel? = null
+        var loadedWeeklyModel: WeeklyDigestModel? = null
+        var weeklyLoading = false
         var shownBitmap: Bitmap? = null
         var renderToken = 0
 
@@ -686,107 +691,218 @@ object DailyReceipt {
 
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = Ui.cardBg(activity, Ui.BG, 24, Ui.LINE_STRONG)
             setPadding(Ui.dp(activity, 18), Ui.dp(activity, 16), Ui.dp(activity, 18), Ui.dp(activity, 16))
         }
 
+        val headerTitle = Ui.singleLineEllipsize(TextView(activity).apply {
+            text = "Daily Receipt"
+            typeface = Ui.SERIF
+            textSize = 22f
+            setTextColor(Ui.TEXT)
+        })
         card.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(Ui.singleLineEllipsize(TextView(activity).apply {
-                text = "Daily Receipt"
-                typeface = Ui.SERIF
-                textSize = 22f
-                setTextColor(Ui.TEXT)
-            }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(headerTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.circleIconButton(activity, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
         })
+
+        val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
+        val segWrap = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, strokePx)
+            setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
+        }
+        val dailySeg = Ui.noBreak(TextView(activity).apply {
+            text = "Daily"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(activity, 12), Ui.dp(activity, 7), Ui.dp(activity, 12), Ui.dp(activity, 7))
+            isClickable = true
+            isFocusable = true
+        })
+        val weeklySeg = Ui.noBreak(TextView(activity).apply {
+            text = "Weekly"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(activity, 12), Ui.dp(activity, 7), Ui.dp(activity, 12), Ui.dp(activity, 7))
+            isClickable = true
+            isFocusable = true
+        })
+        segWrap.addView(dailySeg, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        segWrap.addView(weeklySeg, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(
+            segWrap,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(activity, 10)
+            }
+        )
 
         val previewImg = ImageView(activity).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
 
-        fun rerender() {
-            val m = loadedModel ?: return
-            val token = ++renderToken
-            val incEx = includeExcuses
-            val shSt = showStamps
-            Thread {
-                val bmp = try {
-                    renderBitmap(appCtx, m, incEx, shSt, darkTicket)
-                } catch (_: Throwable) {
-                    null
-                } ?: return@Thread
-                activity.runOnUiThread {
-                    if (!dialog.isShowing || token != renderToken) {
-                        if (!bmp.isRecycled) bmp.recycle()
-                        return@runOnUiThread
-                    }
-                    val old = shownBitmap
-                    shownBitmap = bmp
-                    previewImg.setImageBitmap(bmp)
-                    if (old != null && old !== bmp && !old.isRecycled) old.recycle()
-                }
-            }.start()
-        }
-
         val toggles = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 8))
-            addView(LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
-                addView(TextView(activity).apply {
-                    text = "Include excuses"
-                    typeface = Ui.SANS
-                    textSize = 12.5f
-                    setTextColor(Ui.MUTED)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.toggleSwitch(activity, includeExcuses) { checked ->
-                    includeExcuses = checked
-                    rerender()
-                })
-            })
-            addView(LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
-                addView(TextView(activity).apply {
-                    text = "Show stamps"
-                    typeface = Ui.SANS
-                    textSize = 12.5f
-                    setTextColor(Ui.MUTED)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.toggleSwitch(activity, showStamps) { checked ->
-                    showStamps = checked
-                    rerender()
-                })
-            })
         }
+
+        fun rerender() {
+            val token = ++renderToken
+            if (showingWeekly) {
+                val wm = loadedWeeklyModel ?: return
+                Thread {
+                    val bmp = try {
+                        WeeklyDigest.renderBitmap(appCtx, wm, darkTicket)
+                    } catch (_: Throwable) {
+                        null
+                    } ?: return@Thread
+                    activity.runOnUiThread {
+                        if (!dialog.isShowing || token != renderToken) {
+                            if (!bmp.isRecycled) bmp.recycle()
+                            return@runOnUiThread
+                        }
+                        val old = shownBitmap
+                        shownBitmap = bmp
+                        previewImg.setImageBitmap(bmp)
+                        if (old != null && old !== bmp && !old.isRecycled) old.recycle()
+                    }
+                }.start()
+            } else {
+                val m = loadedModel ?: return
+                val incEx = includeExcuses
+                val shSt = showStamps
+                Thread {
+                    val bmp = try {
+                        renderBitmap(appCtx, m, incEx, shSt, darkTicket)
+                    } catch (_: Throwable) {
+                        null
+                    } ?: return@Thread
+                    activity.runOnUiThread {
+                        if (!dialog.isShowing || token != renderToken) {
+                            if (!bmp.isRecycled) bmp.recycle()
+                            return@runOnUiThread
+                        }
+                        val old = shownBitmap
+                        shownBitmap = bmp
+                        previewImg.setImageBitmap(bmp)
+                        if (old != null && old !== bmp && !old.isRecycled) old.recycle()
+                    }
+                }.start()
+            }
+        }
+
+        fun refreshSegmentUi() {
+            val activeBg = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f))
+            dailySeg.background = if (!showingWeekly) activeBg else null
+            dailySeg.setTextColor(if (!showingWeekly) Ui.TEXT else Ui.MUTED)
+            weeklySeg.background = if (showingWeekly) activeBg else null
+            weeklySeg.setTextColor(if (showingWeekly) Ui.TEXT else Ui.MUTED)
+            headerTitle.text = if (showingWeekly) "Weekly Digest" else "Daily Receipt"
+            toggles.visibility = if (showingWeekly) View.GONE else View.VISIBLE
+        }
+
+        toggles.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
+            addView(TextView(activity).apply {
+                text = "Include excuses"
+                typeface = Ui.SANS
+                textSize = 12.5f
+                setTextColor(Ui.MUTED)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.toggleSwitch(activity, includeExcuses) { checked ->
+                includeExcuses = checked
+                rerender()
+            })
+        })
+        toggles.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
+            addView(TextView(activity).apply {
+                text = "Show stamps"
+                typeface = Ui.SANS
+                textSize = 12.5f
+                setTextColor(Ui.MUTED)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.toggleSwitch(activity, showStamps) { checked ->
+                showStamps = checked
+                rerender()
+            })
+        })
         card.addView(toggles)
+
+        dailySeg.setOnClickListener {
+            if (!showingWeekly) return@setOnClickListener
+            IconAnim.tapBounce(it)
+            showingWeekly = false
+            refreshSegmentUi()
+            rerender()
+        }
+        weeklySeg.setOnClickListener {
+            if (showingWeekly) return@setOnClickListener
+            IconAnim.tapBounce(it)
+            showingWeekly = true
+            refreshSegmentUi()
+            if (loadedWeeklyModel != null) {
+                rerender()
+            } else if (!weeklyLoading) {
+                weeklyLoading = true
+                Thread {
+                    val wm = WeeklyDigest.buildModel(appCtx, date)
+                    activity.runOnUiThread {
+                        weeklyLoading = false
+                        if (!dialog.isShowing) return@runOnUiThread
+                        loadedWeeklyModel = wm
+                        if (showingWeekly) rerender()
+                    }
+                }.start()
+            }
+        }
+        refreshSegmentUi()
 
         val scroller = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
-            background = Ui.roundRect(paletteFor(darkTicket).desk, Ui.dpf(activity, 16f), Ui.LINE, Ui.dp(activity, 1).coerceAtLeast(1))
+            background = Ui.roundRect(paletteFor(darkTicket).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
             setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (activity.resources.displayMetrics.heightPixels * 0.48f).roundToInt()).apply {
+                topMargin = Ui.dp(activity, 8)
+            }
             addView(previewImg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
-        val maxScrollH = (activity.resources.displayMetrics.heightPixels * 0.50f).roundToInt()
-        card.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxScrollH))
+        card.addView(scroller)
 
         card.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, Ui.dp(activity, 12), 0, 0)
             addView(Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
-                val m = loadedModel ?: return@pillAction
-                onRequestSave(m, includeExcuses, showStamps, darkTicket)
+                if (showingWeekly) {
+                    val wm = loadedWeeklyModel ?: return@pillAction
+                    if (onRequestSaveWeekly != null) {
+                        onRequestSaveWeekly(wm, darkTicket)
+                    } else {
+                        WeeklyDigest.shareDigest(activity, wm, darkTicket)
+                    }
+                } else {
+                    val m = loadedModel ?: return@pillAction
+                    onRequestSave(m, includeExcuses, showStamps, darkTicket)
+                }
             }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply { marginEnd = Ui.dp(activity, 8) })
             addView(Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
-                val m = loadedModel ?: return@pillAction
-                shareReceipt(activity, m, includeExcuses, showStamps, darkTicket)
+                if (showingWeekly) {
+                    val wm = loadedWeeklyModel ?: return@pillAction
+                    WeeklyDigest.shareDigest(activity, wm, darkTicket)
+                } else {
+                    val m = loadedModel ?: return@pillAction
+                    shareReceipt(activity, m, includeExcuses, showStamps, darkTicket)
+                }
             }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
         })
 
@@ -810,7 +926,7 @@ object DailyReceipt {
             activity.runOnUiThread {
                 if (!dialog.isShowing) return@runOnUiThread
                 loadedModel = model
-                rerender()
+                if (!showingWeekly) rerender()
             }
         }.start()
     }

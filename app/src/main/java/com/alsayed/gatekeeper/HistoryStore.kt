@@ -351,6 +351,30 @@ object HistoryStore {
         }
     }
 
+    /** Atomically extends an existing session entry without duplicating it or altering its timestamp/task. */
+    fun extendSession(
+        context: Context,
+        sessionId: String,
+        newMinutes: Int,
+        newPlannedMinutes: Int,
+        partial: Boolean = false
+    ) {
+        if (sessionId.isBlank() || newMinutes <= 0) return
+        val obj = JSONObject().apply {
+            put("t", "e")
+            put("id", sessionId)
+            put("min", newMinutes.coerceAtLeast(1))
+            put("plan", newPlannedMinutes.coerceAtLeast(1))
+            put("part", partial)
+        }
+        synchronized(lock) {
+            try {
+                sessionsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun parseCheckInsLocked(
         context: Context,
         filterPkg: String? = null,
@@ -426,23 +450,36 @@ object HistoryStore {
                     val type = obj.optString("t", "s")
                     val id = obj.optString("id", "")
                     if (id.isBlank()) continue
-                    if (type == "p") {
-                        val existing = byId[id]
-                        if (existing != null) {
-                            byId[id] = existing.copy(taskDone = obj.optBoolean("done", existing.taskDone))
+                    when (type) {
+                        "p" -> {
+                            val existing = byId[id]
+                            if (existing != null) {
+                                byId[id] = existing.copy(taskDone = obj.optBoolean("done", existing.taskDone))
+                            }
                         }
-                    } else {
-                        val prev = byId[id]
-                        byId[id] = SessionEntry(
-                            id = id,
-                            timestamp = obj.optLong("ts", 0L),
-                            date = obj.optString("d", ""),
-                            minutes = obj.optInt("min", 0),
-                            plannedMinutes = obj.optInt("plan", 0),
-                            partial = obj.optBoolean("part", false),
-                            task = obj.optString("task", ""),
-                            taskDone = prev?.taskDone ?: obj.optBoolean("done", false)
-                        )
+                        "e" -> {
+                            val existing = byId[id]
+                            if (existing != null) {
+                                byId[id] = existing.copy(
+                                    minutes = obj.optInt("min", existing.minutes).coerceAtLeast(1),
+                                    plannedMinutes = obj.optInt("plan", existing.plannedMinutes).coerceAtLeast(1),
+                                    partial = obj.optBoolean("part", existing.partial)
+                                )
+                            }
+                        }
+                        else -> {
+                            val prev = byId[id]
+                            byId[id] = SessionEntry(
+                                id = id,
+                                timestamp = obj.optLong("ts", 0L),
+                                date = obj.optString("d", ""),
+                                minutes = obj.optInt("min", 0),
+                                plannedMinutes = obj.optInt("plan", 0),
+                                partial = obj.optBoolean("part", false),
+                                task = obj.optString("task", ""),
+                                taskDone = prev?.taskDone ?: obj.optBoolean("done", false)
+                            )
+                        }
                     }
                 }
             }
@@ -748,9 +785,29 @@ object HistoryStore {
     }
 
     /** كل أحداث يوم معيّن (مرتبة تصاعديًا من الصبح لليل) — للإيصال الورقي. */
+    fun normalizeReasonKey(raw: String): String = normalizeReason(raw)
+
     fun checkInsForDate(context: Context, date: String): List<CheckInEntry> {
         synchronized(lock) {
             return parseCheckInsLocked(context, filterDate = date)
+                .sortedBy { it.timestamp }
+        }
+    }
+
+    fun checkInsForDates(context: Context, dates: Set<String>): List<CheckInEntry> {
+        if (dates.isEmpty()) return emptyList()
+        synchronized(lock) {
+            return parseCheckInsLocked(context)
+                .filter { it.date in dates }
+                .sortedBy { it.timestamp }
+        }
+    }
+
+    fun sessionsForDates(context: Context, dates: Set<String>): List<SessionEntry> {
+        if (dates.isEmpty()) return emptyList()
+        synchronized(lock) {
+            return parseSessionsLocked(context)
+                .filter { it.date in dates }
                 .sortedBy { it.timestamp }
         }
     }

@@ -31,7 +31,7 @@ object SessionEndDispatch {
         SessionAlarm.cancelBreak(context)
         SessionEndNotifier.postBreakEnd(context, breakMinutes)
         try {
-            SessionEndAlert.fire(context, onComplete)
+            SessionEndAlert.fireBreakEnd(context, onComplete)
         } catch (_: Throwable) {
             onComplete?.invoke()
         }

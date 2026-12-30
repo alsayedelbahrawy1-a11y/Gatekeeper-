@@ -815,12 +815,12 @@ object Ui {
             chipButtons.forEach { (preset, tv) ->
                 val active = if (preset == -1) (customOpen || !presets.contains(goalMinutes)) else (!customOpen && goalMinutes == preset)
                 tv.background = roundRect(
-                    if (active) CREAM else SURFACE,
+                    if (active) CTA_BG else SURFACE,
                     dpf(ctx, 99f),
-                    if (active) CREAM else LINE,
+                    if (active) CTA_BG else LINE,
                     dp(ctx, 1).coerceAtLeast(1)
                 )
-                tv.setTextColor(if (active) INK else TEXT)
+                tv.setTextColor(if (active) CTA_FG else TEXT)
             }
             if (todayFocusMinutes != null) {
                 val pct = ((todayFocusMinutes.toFloat() / goalMinutes.toFloat()) * 100f).roundToInt()
@@ -1582,7 +1582,7 @@ class RulerSliderView(
 
     private var lastTouchX = 0f
     private val minorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#3B4237")
+        color = if (Ui.isLight) Color.parseColor("#C2BCAE") else Color.parseColor("#3B4237")
         strokeWidth = Ui.dpf(context, 1.5f)
         strokeCap = Paint.Cap.ROUND
     }
@@ -1680,7 +1680,9 @@ class DayGridView(context: Context, private var litDays: Int = 76) : View(contex
     private val cols = 28
     private val totalDays = 365
     private val litPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.SAGE }
-    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2A3027") }
+    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (Ui.isLight) Color.parseColor("#DDD7C7") else Color.parseColor("#2A3027")
+    }
     private val rect = RectF()
 
     fun setLitDays(days: Int) {
@@ -1751,12 +1753,13 @@ class MiniWeekBarsView(
             val isBest = hasAny && d.focusMinutes == bestVal
             val isToday = idx == days.lastIndex
 
+            val todayStrokeColor = if (Ui.isLight) Ui.SAGE else Ui.CREAM
             val bar = View(context).apply {
                 background = when {
                     d.focusMinutes <= 0 -> Ui.roundRect(
                         if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#2C3329"),
                         Ui.dpf(context, 6f),
-                        if (isToday) Ui.CREAM else null,
+                        if (isToday) todayStrokeColor else null,
                         if (isToday) Ui.dp(context, 1).coerceAtLeast(1) else 0
                     )
                     isBest -> Ui.gradientRect(
@@ -1764,12 +1767,12 @@ class MiniWeekBarsView(
                         else intArrayOf(Color.parseColor("#E7EED9"), Color.parseColor("#9DC079")),
                         Ui.dpf(context, 6f)
                     ).apply {
-                        if (isToday) setStroke(Ui.dp(context, 1).coerceAtLeast(1), Ui.CREAM)
+                        if (isToday) setStroke(Ui.dp(context, 1).coerceAtLeast(1), todayStrokeColor)
                     }
                     else -> Ui.roundRect(
                         if (Ui.isLight) Color.argb(122, 100, 135, 80) else Color.argb(122, 198, 213, 176),
                         Ui.dpf(context, 6f),
-                        if (isToday) Ui.CREAM else null,
+                        if (isToday) todayStrokeColor else null,
                         if (isToday) Ui.dp(context, 1).coerceAtLeast(1) else 0
                     )
                 }
@@ -1862,7 +1865,11 @@ class GroupedWeekChartView(
 
             val focusBar = View(context).apply {
                 background = if (d.focusMinutes > 0) {
-                    Ui.gradientRect(intArrayOf(Color.parseColor("#E2EBD4"), Ui.GREEN), Ui.dpf(context, 4f))
+                    Ui.gradientRect(
+                        if (Ui.isLight) intArrayOf(Color.parseColor("#8AB068"), Color.parseColor("#4C7534"))
+                        else intArrayOf(Color.parseColor("#E2EBD4"), Ui.GREEN),
+                        Ui.dpf(context, 4f)
+                    )
                 } else {
                     Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
                 }

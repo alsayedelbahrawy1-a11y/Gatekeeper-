@@ -213,14 +213,15 @@ class OnboardingActivity : Activity() {
         }
         nameInputView = nameInput
 
+        val disabledBtnBg = if (Ui.isLight) Color.parseColor("#C9C4B4") else Color.parseColor("#474E41")
         val sendBtn = Ui.circleIconButton(
             this,
             IconKind.ARROW_RIGHT,
             sizeDp = 54,
             iconDp = 20,
-            bgColor = if (userName.isNotBlank()) Ui.CREAM else Color.parseColor("#474E41"),
+            bgColor = if (userName.isNotBlank()) Ui.CTA_BG else disabledBtnBg,
             borderColor = null,
-            tintColor = Ui.INK
+            tintColor = Ui.CTA_FG
         ) {
             val clean = nameInput.text.toString().trim()
             if (clean.isEmpty()) {
@@ -237,7 +238,7 @@ class OnboardingActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val ok = !s.isNullOrBlank()
-                sendBtn.background = Ui.roundRect(if (ok) Ui.CREAM else Color.parseColor("#474E41"), Ui.dpf(this@OnboardingActivity, 27f))
+                sendBtn.background = Ui.roundRect(if (ok) Ui.CTA_BG else disabledBtnBg, Ui.dpf(this@OnboardingActivity, 27f))
                 errorTv.visibility = View.GONE
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -286,7 +287,7 @@ class OnboardingActivity : Activity() {
 
         fun styleChip(tv: TextView, selected: Boolean) {
             tv.background = Ui.roundRect(
-                if (selected) Color.parseColor("#232C20") else Ui.SURFACE,
+                if (selected) (if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#232C20")) else Ui.SURFACE,
                 Ui.dpf(this, 24f),
                 if (selected) Ui.SAGE else Ui.LINE_STRONG,
                 Ui.dp(this, 1).coerceAtLeast(1)
@@ -403,8 +404,8 @@ class OnboardingActivity : Activity() {
                     this@OnboardingActivity,
                     iconKind,
                     tint = if (granted) Ui.GREEN else Ui.AMBER,
-                    bg = if (granted) Color.parseColor("#182317") else Color.parseColor("#231E14"),
-                    border = if (granted) Color.parseColor("#2B3E28") else Color.parseColor("#3E331F")
+                    bg = if (granted) (if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182317")) else (if (Ui.isLight) Ui.WARN_BG else Color.parseColor("#231E14")),
+                    border = if (granted) (if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2B3E28")) else (if (Ui.isLight) Ui.WARN_BORDER else Color.parseColor("#3E331F"))
                 )
             )
             addView(View(this@OnboardingActivity), LinearLayout.LayoutParams(0, 1, 1f))
@@ -613,11 +614,15 @@ class OnboardingActivity : Activity() {
 
         summaryRow(IconKind.SPARK, Ui.SAGE, Ui.SURFACE_2, Ui.LINE, display, "$goalsSummary \u00B7 Goal ${Ui.formatDuration(savedGoal)}/day")
         card.addView(Ui.divider(this, 8))
+        val okChipBg = if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182317")
+        val okChipBorder = if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2B3E28")
+        val warnChipBg = if (Ui.isLight) Ui.WARN_BG else Color.parseColor("#231E14")
+        val warnChipBorder = if (Ui.isLight) Ui.WARN_BORDER else Color.parseColor("#3E331F")
         summaryRow(
             IconKind.CHECK,
             if (permsCount == 3) Ui.GREEN else Ui.AMBER,
-            if (permsCount == 3) Color.parseColor("#182317") else Color.parseColor("#231E14"),
-            if (permsCount == 3) Color.parseColor("#2B3E28") else Color.parseColor("#3E331F"),
+            if (permsCount == 3) okChipBg else warnChipBg,
+            if (permsCount == 3) okChipBorder else warnChipBorder,
             "Permissions",
             "$permsCount of 3 active"
         )
@@ -625,8 +630,8 @@ class OnboardingActivity : Activity() {
         summaryRow(
             IconKind.CHAT,
             if (hasKey) Ui.GREEN else Ui.RED,
-            if (hasKey) Color.parseColor("#182317") else Ui.ERROR_BG,
-            if (hasKey) Color.parseColor("#2B3E28") else Ui.ERROR_LINE,
+            if (hasKey) okChipBg else Ui.ERROR_BG,
+            if (hasKey) okChipBorder else Ui.ERROR_LINE,
             "Gatekeeper",
             if (hasKey) "Ready \u00B7 Egyptian Arabic replies" else "API key not set"
         )

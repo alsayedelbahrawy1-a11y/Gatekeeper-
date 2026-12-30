@@ -31,7 +31,7 @@ class ActivityHeatmapView(
     private val todayStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = Ui.dpf(context, 1.2f)
-        color = Ui.CREAM
+        color = if (Ui.isLight) Ui.TEXT else Ui.CREAM
     }
     private val rect = RectF()
 
@@ -62,12 +62,23 @@ class ActivityHeatmapView(
             rect.set(left, top, left + cell, top + cell)
 
             val ratio = d.focusMinutes / safeGoal
-            paint.color = when {
-                d.focusMinutes <= 0 -> Color.parseColor("#242A21")
-                ratio < 0.25f -> Color.parseColor("#3E5035")
-                ratio < 0.55f -> Color.parseColor("#5F7C49")
-                ratio < 0.90f -> Ui.GREEN
-                else -> Ui.SAGE
+            todayStroke.color = if (Ui.isLight) Ui.TEXT else Ui.CREAM
+            paint.color = if (Ui.isLight) {
+                when {
+                    d.focusMinutes <= 0 -> Color.parseColor("#E3DEC9")
+                    ratio < 0.25f -> Color.parseColor("#C7D8BC")
+                    ratio < 0.55f -> Color.parseColor("#92B77E")
+                    ratio < 0.90f -> Color.parseColor("#5E8A44")
+                    else -> Color.parseColor("#3D632B")
+                }
+            } else {
+                when {
+                    d.focusMinutes <= 0 -> Color.parseColor("#242A21")
+                    ratio < 0.25f -> Color.parseColor("#3E5035")
+                    ratio < 0.55f -> Color.parseColor("#5F7C49")
+                    ratio < 0.90f -> Ui.GREEN
+                    else -> Ui.SAGE
+                }
             }
             canvas.drawRoundRect(rect, rad, rad, paint)
             if (i == days.lastIndex) {
@@ -330,9 +341,9 @@ object StatsSubViews {
                             textSize = 11f
                             setTextColor(if (t.done) Ui.GREEN else Ui.MUTED)
                             background = Ui.roundRect(
-                                if (t.done) Color.parseColor("#1A2719") else Ui.SURFACE_2,
+                                if (t.done) (if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#1A2719")) else Ui.SURFACE_2,
                                 Ui.dpf(ctx, 99f),
-                                if (t.done) Color.parseColor("#2C3F28") else Ui.LINE,
+                                if (t.done) (if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2C3F28")) else Ui.LINE,
                                 Ui.dp(ctx, 1).coerceAtLeast(1)
                             )
                             setPadding(Ui.dp(ctx, 9), Ui.dp(ctx, 4), Ui.dp(ctx, 9), Ui.dp(ctx, 4))
@@ -535,7 +546,7 @@ object StatsSubViews {
                 })
                 val bar = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    background = Ui.roundRect(Color.parseColor("#242A21"), Ui.dpf(ctx, 4f))
+                    background = Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21"), Ui.dpf(ctx, 4f))
                     clipToOutline = true
                 }
                 if (doneCnt > 0) {
@@ -583,8 +594,8 @@ object StatsSubViews {
                     else -> Ui.RED
                 }
                 val badgeBg = when {
-                    entry.emergency -> Color.parseColor("#251F14")
-                    isYes -> Color.parseColor("#1A2719")
+                    entry.emergency -> if (Ui.isLight) Ui.WARN_BG else Color.parseColor("#251F14")
+                    isYes -> if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#1A2719")
                     else -> Ui.ERROR_BG
                 }
 
@@ -599,8 +610,8 @@ object StatsSubViews {
                     }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     if (isYes && !entry.emergency && entry.outcome.isNotBlank()) {
                         val (oTxt, oColor, oBg) = when (entry.outcome) {
-                            HistoryStore.OUTCOME_DONE -> Triple("Done \u2713", Ui.GREEN, Color.parseColor("#1A2719"))
-                            HistoryStore.OUTCOME_CUTOFF -> Triple("Cutoff", Ui.AMBER, Color.parseColor("#251F14"))
+                            HistoryStore.OUTCOME_DONE -> Triple("Done \u2713", Ui.GREEN, if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#1A2719"))
+                            HistoryStore.OUTCOME_CUTOFF -> Triple("Cutoff", Ui.AMBER, if (Ui.isLight) Ui.WARN_BG else Color.parseColor("#251F14"))
                             else -> Triple("Drifted", Ui.RED, Ui.ERROR_BG)
                         }
                         addView(Ui.noBreak(TextView(ctx).apply {

@@ -423,8 +423,8 @@ class BlockActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6))
-                addView(MeridianMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 15)).apply {
-                    marginEnd = Ui.dp(this@BlockActivity, 7)
+                addView(MeridianMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 22), Ui.dp(this@BlockActivity, 22)).apply {
+                    marginEnd = Ui.dp(this@BlockActivity, 8)
                 })
                 addView(Ui.noBreak(TextView(this@BlockActivity).apply {
                     text = "Gatekeeper \u00B7 Check In"
@@ -796,19 +796,33 @@ class BlockActivity : Activity() {
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28))
         }
 
-        val titleCol = if (dark) Ui.CREAM else Ui.TEXT
-        val subCol = if (dark) Color.parseColor("#C7D0BF") else Ui.MUTED
+        val titleCol = if (dark) Ui.CREAM else Color.parseColor("#16180F")
+        val subCol = if (dark) Color.parseColor("#C7D0BF") else Color.parseColor("#52584B")
+        val sageCol = if (dark) Color.parseColor("#C6D5B0") else Color.parseColor("#446437")
+        val markMode = if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT
+        val flowLive = Prefs.isFlowActive(this@BlockActivity) || Prefs.isFlowPaused(this@BlockActivity)
+        val markState = when {
+            flowLive && Prefs.isFlowActive(this@BlockActivity) -> MeridianState.FLOW
+            Prefs.isSessionActive(this@BlockActivity) -> MeridianState.ACTIVE
+            else -> MeridianState.PAUSED
+        }
+
+        root.addView(
+            MeridianMarkView(this, markState, 0.72f, colorMode = markMode),
+            LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, 12)
+            }
+        )
 
         root.addView(ImageView(this).apply {
             setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)).apply {
-            bottomMargin = Ui.dp(this@BlockActivity, 16)
+        }, LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)).apply {
+            bottomMargin = Ui.dp(this@BlockActivity, 14)
         })
 
-        root.addView(Ui.capsLabel(this, "Session Lock", Ui.SAGE))
+        root.addView(Ui.capsLabel(this, "Session Lock", sageCol))
 
-        val flowLive = Prefs.isFlowActive(this@BlockActivity) || Prefs.isFlowPaused(this@BlockActivity)
         sessionSubtitleTv = Ui.noBreak(TextView(this).apply {
             text = when {
                 flowLive && Prefs.isFlowActive(this@BlockActivity) -> "Flow session active"
@@ -847,7 +861,7 @@ class BlockActivity : Activity() {
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
         })
 
-        root.addView(Ui.creamButton(this, "Back to Home") { goHomeAndFinish() })
+        root.addView(buildLockHomeButton(dark))
 
         setContentView(root)
         Ui.applyStatusBarInset(root)
@@ -868,18 +882,27 @@ class BlockActivity : Activity() {
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28))
         }
 
-        val titleCol = if (dark) Ui.CREAM else Ui.TEXT
-        val subCol = if (dark) Color.parseColor("#C7D0BF") else Ui.MUTED
+        val titleCol = if (dark) Ui.CREAM else Color.parseColor("#16180F")
+        val subCol = if (dark) Color.parseColor("#C7D0BF") else Color.parseColor("#52584B")
+        val sageCol = if (dark) Color.parseColor("#C6D5B0") else Color.parseColor("#446437")
+        val markMode = if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT
+
+        root.addView(
+            MeridianMarkView(this, MeridianState.BREAK, 0.72f, colorMode = markMode),
+            LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, 12)
+            }
+        )
 
         root.addView(ImageView(this).apply {
             setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)).apply {
-            bottomMargin = Ui.dp(this@BlockActivity, 16)
+        }, LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)).apply {
+            bottomMargin = Ui.dp(this@BlockActivity, 14)
         })
 
         val minutes = Prefs.breakMinutes(this).coerceAtLeast(1)
-        root.addView(Ui.capsLabel(this, if (Prefs.isLongBreak(this)) "Long break" else "Break", Ui.SAGE))
+        root.addView(Ui.capsLabel(this, if (Prefs.isLongBreak(this)) "Long break" else "Break", sageCol))
 
         root.addView(TextView(this).apply {
             text = "$minutes minute break"
@@ -908,8 +931,8 @@ class BlockActivity : Activity() {
             setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
         })
 
-        root.addView(Ui.creamButton(this, "Back to Home") { goHomeAndFinish() })
-        root.addView(Ui.ghostButton(this, "Skip break", Ui.MUTED) {
+        root.addView(buildLockHomeButton(dark))
+        root.addView(Ui.ghostButton(this, "Skip break", subCol) {
             Prefs.endBreak(this@BlockActivity)
             buildScreen()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1254,18 +1277,29 @@ class BlockActivity : Activity() {
         }
 
         val escalated = isHoldEscalated(targetPkg)
+        // Ticket polarity is inverted relative to app background (Light mode -> dark ticket #191D16, Dark mode -> cream ticket #F3EFE2).
+        val holdMarkMode = if (Ui.isLight) MeridianColorMode.DARK else MeridianColorMode.LIGHT
         ticket.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(Ui.capsLabel(this@BlockActivity, "Hold", Ui.TICKET_HOLD, 10.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(TextView(this@BlockActivity).apply {
-                text = appLabel
-                typeface = Ui.SANS_MEDIUM
-                textSize = 12f
-                setTextColor(Ui.TICKET_MUTED)
-                setPadding(0, 0, Ui.dp(this@BlockActivity, 6), 0)
-            })
-            addView(VectorIconView(this@BlockActivity, IconKind.LOCK, Ui.TICKET_HOLD, strokeDp = 2.1f), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 14)))
+            addView(
+                MeridianMarkView(this@BlockActivity, MeridianState.HOLD, 1f, colorMode = holdMarkMode),
+                LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 42), Ui.dp(this@BlockActivity, 42)).apply {
+                    marginEnd = Ui.dp(this@BlockActivity, 12)
+                }
+            )
+            addView(LinearLayout(this@BlockActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.capsLabel(this@BlockActivity, "Hold", Ui.TICKET_HOLD, 10.5f))
+                addView(Ui.singleLineEllipsize(TextView(this@BlockActivity).apply {
+                    text = appLabel
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12.5f
+                    setTextColor(Ui.TICKET_MUTED)
+                    setPadding(0, Ui.dp(this@BlockActivity, 2), 0, 0)
+                }))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(VectorIconView(this@BlockActivity, IconKind.LOCK, Ui.TICKET_HOLD, strokeDp = 2.1f), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 15)))
         })
 
         ticket.addView(Ui.noBreak(TextView(this).apply {
@@ -1560,6 +1594,29 @@ class BlockActivity : Activity() {
             startActivity(launch)
         }
         finish()
+    }
+
+    private fun buildLockHomeButton(dark: Boolean): LinearLayout {
+        val bg = if (dark) Ui.CREAM else Ui.INK
+        val fg = if (dark) Ui.INK else Ui.CREAM
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(bg, Ui.dpf(this@BlockActivity, 28f))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@BlockActivity, 54))
+            addView(Ui.singleLineEllipsize(TextView(this@BlockActivity).apply {
+                text = "Back to Home"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 15f
+                setTextColor(fg)
+            }))
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                goHomeAndFinish()
+            }
+        }
     }
 
     private fun goHomeAndFinish() {

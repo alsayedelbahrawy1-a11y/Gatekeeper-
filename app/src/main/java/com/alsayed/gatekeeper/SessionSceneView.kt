@@ -180,10 +180,14 @@ class SessionSceneView(context: Context) : View(context) {
     private var cachedGlowX = -1f
     private var cachedGlowY = -1f
     private var cachedGlowAlpha = -1f
+    private var cachedGlowDark = true
     private var cachedMistW = 0f
     private var cachedMistH = 0f
+    private var cachedMistDark = true
     private var cachedMaskW = 0f
     private var cachedMaskH = 0f
+    private var cachedMaskDark = true
+    private var cachedAccentDark = true
     private val mistShaders = arrayOfNulls<Shader>(12)
 
     private var ptX = 0f
@@ -242,11 +246,127 @@ class SessionSceneView(context: Context) : View(context) {
         }
     }
 
-    /** الوضع الفاتح: خلفية ورقية دافية بدل الحبر الغامق. */
+    /** Switches between obsidian dark mode and warm paper light mode. */
     fun setDarkMode(dark: Boolean) {
         if (darkMode == dark) return
         darkMode = dark
+        cachedGlowDark = !dark
+        cachedMistDark = !dark
+        cachedMaskDark = !dark
+        cachedAccentDark = !dark
+        mistShaders[0] = null
+        ensureAccentShaders()
         invalidate()
+    }
+
+    private fun ensureAccentShaders() {
+        if (cachedAccentDark == darkMode) return
+        cachedAccentDark = darkMode
+        if (darkMode) {
+            orbGlowPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(242, 243, 239, 226),
+                    Color.argb(97, 198, 213, 176),
+                    Color.argb(0, 198, 213, 176)
+                ),
+                floatArrayOf(0f, 0.38f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            nucleusAuraPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(217, 243, 239, 226),
+                    Color.argb(140, 198, 213, 176),
+                    Color.argb(56, 143, 181, 106),
+                    Color.argb(0, 11, 13, 10)
+                ),
+                floatArrayOf(0f, 0.35f, 0.70f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            nucleusCoronaPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(255, 255, 252, 242),
+                    Color.argb(140, 243, 239, 226),
+                    Color.argb(0, 198, 213, 176)
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            nibGlowPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(245, 243, 239, 226),
+                    Color.argb(112, 198, 213, 176),
+                    Color.argb(0, 198, 213, 176)
+                ),
+                floatArrayOf(0f, 0.38f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            peakAuraPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(220, 243, 239, 226),
+                    Color.argb(85, 198, 213, 176),
+                    Color.argb(0, 198, 213, 176)
+                ),
+                floatArrayOf(0f, 0.50f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            orbGlowPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(210, 56, 86, 44),
+                    Color.argb(85, 100, 138, 78),
+                    Color.argb(0, 100, 138, 78)
+                ),
+                floatArrayOf(0f, 0.40f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            nucleusAuraPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(165, 68, 100, 55),
+                    Color.argb(95, 120, 154, 96),
+                    Color.argb(38, 158, 184, 136),
+                    Color.argb(0, 233, 238, 226)
+                ),
+                floatArrayOf(0f, 0.35f, 0.70f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            nucleusCoronaPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(215, 48, 76, 38),
+                    Color.argb(105, 86, 122, 68),
+                    Color.argb(0, 132, 165, 106)
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            nibGlowPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(220, 48, 76, 38),
+                    Color.argb(95, 96, 132, 74),
+                    Color.argb(0, 96, 132, 74)
+                ),
+                floatArrayOf(0f, 0.40f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            peakAuraPaint.shader = RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb(185, 68, 100, 55),
+                    Color.argb(72, 120, 154, 96),
+                    Color.argb(0, 233, 238, 226)
+                ),
+                floatArrayOf(0f, 0.50f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
     }
 
     fun setStyle(newStyle: SessionSceneStyle) {
@@ -334,46 +454,65 @@ class SessionSceneView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
         if (w != cachedW || h != cachedH ||
+            darkMode != cachedGlowDark ||
             abs(glowXFrac - cachedGlowX) > 0.005f ||
             abs(glowYFrac - cachedGlowY) > 0.005f ||
             abs(glowAlpha - cachedGlowAlpha) > 0.006f
         ) {
             cachedW = w
             cachedH = h
+            cachedGlowDark = darkMode
             cachedGlowX = glowXFrac
             cachedGlowY = glowYFrac
             cachedGlowAlpha = glowAlpha
             val a1 = (glowAlpha * 255f).toInt().coerceIn(0, 255)
             val a2 = (glowAlpha * 0.9f * 255f).toInt().coerceIn(0, 255)
             val r = max(w, h) * 0.65f
-            glowPaint.shader = RadialGradient(
-                w * glowXFrac, h * glowYFrac, r.coerceAtLeast(1f),
-                intArrayOf(
-                    Color.argb(a1, 198, 213, 176),
-                    Color.argb(a2, 38, 52, 39),
-                    Color.argb(0, 11, 13, 10)
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            glowPaint.shader = if (darkMode) {
+                RadialGradient(
+                    w * glowXFrac, h * glowYFrac, r.coerceAtLeast(1f),
+                    intArrayOf(
+                        Color.argb(a1, 198, 213, 176),
+                        Color.argb(a2, 38, 52, 39),
+                        Color.argb(0, 11, 13, 10)
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            } else {
+                RadialGradient(
+                    w * glowXFrac, h * glowYFrac, r.coerceAtLeast(1f),
+                    intArrayOf(
+                        Color.argb((a1 * 1.4f).toInt().coerceIn(0, 180), 178, 202, 160),
+                        Color.argb((a2 * 1.0f).toInt().coerceIn(0, 95), 210, 224, 198),
+                        Color.argb(0, 233, 238, 226)
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
         }
         canvas.drawRect(0f, 0f, w, h, glowPaint)
     }
 
     private fun ensureTimerMask(w: Float, h: Float) {
-        if (w == cachedMaskW && h == cachedMaskH) return
+        if (w == cachedMaskW && h == cachedMaskH && darkMode == cachedMaskDark) return
         cachedMaskW = w
         cachedMaskH = h
+        cachedMaskDark = darkMode
         val isLand = w > h
         val cxM = w * (if (isLand) 0.24f else 0.50f)
         val cyM = h * (if (isLand) 0.46f else 0.36f)
         val rm = min(w, h) * (if (isLand) 0.54f else 0.44f)
+        val mr = if (darkMode) 11 else 233
+        val mg = if (darkMode) 13 else 238
+        val mb = if (darkMode) 10 else 226
         timerMaskPaint.shader = RadialGradient(
             cxM, cyM, rm.coerceAtLeast(1f),
             intArrayOf(
-                Color.argb(173, 11, 13, 10),
-                Color.argb(66, 11, 13, 10),
-                Color.argb(0, 11, 13, 10)
+                Color.argb(173, mr, mg, mb),
+                Color.argb(66, mr, mg, mb),
+                Color.argb(0, mr, mg, mb)
             ),
             floatArrayOf(0f, 0.60f, 1f),
             Shader.TileMode.CLAMP
@@ -390,9 +529,10 @@ class SessionSceneView(context: Context) : View(context) {
     }
 
     private fun ensureMistShaders(w: Float, h: Float) {
-        if (w == cachedMistW && h == cachedMistH && mistShaders[0] != null) return
+        if (w == cachedMistW && h == cachedMistH && darkMode == cachedMistDark && mistShaders[0] != null) return
         cachedMistW = w
         cachedMistH = h
+        cachedMistDark = darkMode
         val isLand = w > h
         val scale = sceneBase(w, h) / 386f
         for (i in 0 until 12) {
@@ -401,16 +541,29 @@ class SessionSceneView(context: Context) : View(context) {
             val yEnd = lerp(h * (if (isLand) 0.17f else 0.30f), h * 0.89f, f)
             val amp = lerp(18f, 42f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale
             val topY = min(yStart, yEnd) - amp
-            mistShaders[i] = LinearGradient(
-                0f, topY, 0f, h,
-                intArrayOf(
-                    Color.argb(14, 198, 213, 176),
-                    Color.argb(7, 143, 181, 106),
-                    Color.argb(0, 11, 13, 10)
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            mistShaders[i] = if (darkMode) {
+                LinearGradient(
+                    0f, topY, 0f, h,
+                    intArrayOf(
+                        Color.argb(14, 198, 213, 176),
+                        Color.argb(7, 143, 181, 106),
+                        Color.argb(0, 11, 13, 10)
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            } else {
+                LinearGradient(
+                    0f, topY, 0f, h,
+                    intArrayOf(
+                        Color.argb(22, 68, 100, 55),
+                        Color.argb(10, 108, 142, 86),
+                        Color.argb(0, 233, 238, 226)
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
         }
     }
 
@@ -472,10 +625,12 @@ class SessionSceneView(context: Context) : View(context) {
             fillPaint.shader = null
             fillPaint.alpha = 255
 
-            strokePaint.color = if (hero) {
-                Color.argb((lerp(0.26f, 0.48f, ps) * 255f).toInt(), 243, 239, 226)
+            strokePaint.color = if (darkMode) {
+                if (hero) Color.argb((lerp(0.26f, 0.48f, ps) * 255f).toInt(), 243, 239, 226)
+                else Color.argb((lerp(0.12f, 0.28f, ps) * 255f).toInt(), 198, 213, 176)
             } else {
-                Color.argb((lerp(0.12f, 0.28f, ps) * 255f).toInt(), 198, 213, 176)
+                if (hero) Color.argb((lerp(0.26f, 0.44f, ps) * 255f).toInt(), 56, 86, 44)
+                else Color.argb((lerp(0.14f, 0.26f, ps) * 255f).toInt(), 92, 126, 72)
             }
             strokePaint.strokeWidth = (if (hero) 1.35f else 0.9f) * scale
             canvas.drawPath(path, strokePaint)
@@ -517,16 +672,17 @@ class SessionSceneView(context: Context) : View(context) {
             canvas.translate(cx, cy)
             canvas.rotate(tiltDeg)
 
-            // كل الحلقات كاملة ومتصلة بدون أي شُرط.
-            strokePaint.color = if (isHero) {
-                Color.argb((lerp(0.24f, 0.48f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+            ensureAccentShaders()
+            strokePaint.color = if (darkMode) {
+                if (isHero) Color.argb((lerp(0.24f, 0.48f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                else Color.argb((lerp(0.14f, 0.30f, ps) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
             } else {
-                Color.argb((lerp(0.14f, 0.30f, ps) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                if (isHero) Color.argb((lerp(0.26f, 0.46f, ps) * 255f).toInt().coerceIn(0, 255), 52, 82, 42)
+                else Color.argb((lerp(0.15f, 0.28f, ps) * 255f).toInt().coerceIn(0, 255), 96, 130, 76)
             }
             strokePaint.strokeWidth = (if (isHero) 1.25f else 0.9f) * s
             canvas.drawOval(-rx, -ry, rx, ry, strokePaint)
 
-            // الكرة المضيئة بذيلها المتلاشي (بتلف مع أو عكس عقارب الساعة بالتبادل).
             val omega = dir * orbitRatios[i] * 0.48f
             val headAng = simTime * omega + i * 1.15f
             val tailSpan = 0.44f
@@ -538,10 +694,12 @@ class SessionSceneView(context: Context) : View(context) {
                 val a0 = headAng - dir * tailSpan * (1f - u0)
                 val a1 = headAng - dir * tailSpan * (1f - u1)
                 val tailAlpha = (u1 * u1 * (if (isHero) 0.76f else 0.50f) * 255f).toInt().coerceIn(0, 255)
-                trailPaint.color = if (isHero) {
-                    Color.argb(tailAlpha, 243, 239, 226)
+                trailPaint.color = if (darkMode) {
+                    if (isHero) Color.argb(tailAlpha, 243, 239, 226)
+                    else Color.argb(tailAlpha, 198, 213, 176)
                 } else {
-                    Color.argb(tailAlpha, 198, 213, 176)
+                    if (isHero) Color.argb(tailAlpha, 48, 76, 38)
+                    else Color.argb(tailAlpha, 92, 126, 72)
                 }
                 trailPaint.strokeWidth = lerp(0.7f, if (isHero) 2.1f else 1.6f, u1) * s
                 canvas.drawLine(
@@ -561,13 +719,16 @@ class SessionSceneView(context: Context) : View(context) {
             canvas.drawCircle(0f, 0f, 1f, orbGlowPaint)
             canvas.restore()
 
-            corePaint.color = if (isHero) colCream else Color.parseColor("#C6D5B0")
+            corePaint.color = if (darkMode) {
+                if (isHero) colCream else Color.parseColor("#C6D5B0")
+            } else {
+                if (isHero) Color.parseColor("#2F4C26") else Color.parseColor("#5C804A")
+            }
             canvas.drawCircle(bx, by, (if (isHero) 2.3f else 1.8f) * s, corePaint)
 
             canvas.restore()
         }
 
-        // النواة المركزية: نورها وهالتها بيزيدوا تدريجيًا مع وقت الجلسة.
         val breath = 0.5f + 0.5f * sin(simTime * 1.35f)
         val outerGlowR = (lerp(30f, 96f, ps) + breath * lerp(2f, 6f, ps)) * s
         val midGlowR = (lerp(14f, 42f, ps) + breath * 2.5f) * s
@@ -588,11 +749,19 @@ class SessionSceneView(context: Context) : View(context) {
         canvas.drawCircle(0f, 0f, 1f, nucleusCoronaPaint)
         canvas.restore()
 
-        shellPaint.color = Color.argb((lerp(0.18f, 0.62f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+        shellPaint.color = if (darkMode) {
+            Color.argb((lerp(0.18f, 0.62f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+        } else {
+            Color.argb((lerp(0.22f, 0.58f, ps) * 255f).toInt().coerceIn(0, 255), 56, 86, 44)
+        }
         shellPaint.strokeWidth = lerp(0.8f, 1.35f, ps) * s
         canvas.drawCircle(cx, cy, shellR, shellPaint)
 
-        corePaint.color = Color.argb((lerp(0.68f, 1.0f, ps) * 255f).toInt().coerceIn(0, 255), 255, 252, 244)
+        corePaint.color = if (darkMode) {
+            Color.argb((lerp(0.68f, 1.0f, ps) * 255f).toInt().coerceIn(0, 255), 255, 252, 244)
+        } else {
+            Color.argb((lerp(0.75f, 1.0f, ps) * 255f).toInt().coerceIn(0, 255), 48, 76, 38)
+        }
         canvas.drawCircle(cx, cy, coreRadius, corePaint)
     }
 
@@ -648,8 +817,13 @@ class SessionSceneView(context: Context) : View(context) {
                 computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, breath, f, a)
                 if (k == 0) path.moveTo(ptX, ptY) else path.lineTo(ptX, ptY)
             }
+            ensureAccentShaders()
             val guideAlpha = ((if (isIndex) 46f else 24f) * lerp(1.0f, 0.55f, ps)).toInt().coerceIn(0, 255)
-            strokePaint.color = Color.argb(guideAlpha, 198, 213, 176)
+            strokePaint.color = if (darkMode) {
+                Color.argb(guideAlpha, 198, 213, 176)
+            } else {
+                Color.argb((guideAlpha * 1.15f).toInt().coerceIn(0, 255), 88, 122, 68)
+            }
             strokePaint.strokeWidth = (if (isIndex) 1.02f else 0.70f) * s
             canvas.drawPath(path, strokePaint)
 
@@ -670,21 +844,33 @@ class SessionSceneView(context: Context) : View(context) {
                 val act = rp < 0.999f
                 if (!act) {
                     fillPaint.shader = null
-                    fillPaint.color = Color.argb(((0.016f + f * 0.018f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                    fillPaint.color = if (darkMode) {
+                        Color.argb(((0.016f + f * 0.018f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                    } else {
+                        Color.argb(((0.022f + f * 0.024f) * 255f).toInt().coerceIn(0, 255), 68, 100, 55)
+                    }
                     canvas.drawPath(path, fillPaint)
                 }
 
                 when {
                     act -> {
-                        strokePaint.color = Color.argb(230, 243, 239, 226)
+                        strokePaint.color = if (darkMode) Color.argb(230, 243, 239, 226) else Color.argb(230, 48, 76, 38)
                         strokePaint.strokeWidth = 1.65f * s
                     }
                     isIndex -> {
-                        strokePaint.color = Color.argb(((0.24f + f * 0.34f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                        strokePaint.color = if (darkMode) {
+                            Color.argb(((0.24f + f * 0.34f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                        } else {
+                            Color.argb(((0.28f + f * 0.34f) * 255f).toInt().coerceIn(0, 255), 48, 76, 38)
+                        }
                         strokePaint.strokeWidth = 1.25f * s
                     }
                     else -> {
-                        strokePaint.color = Color.argb(((0.20f + f * 0.28f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                        strokePaint.color = if (darkMode) {
+                            Color.argb(((0.20f + f * 0.28f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                        } else {
+                            Color.argb(((0.22f + f * 0.26f) * 255f).toInt().coerceIn(0, 255), 88, 122, 68)
+                        }
                         strokePaint.strokeWidth = 0.88f * s
                     }
                 }
@@ -699,7 +885,7 @@ class SessionSceneView(context: Context) : View(context) {
                     canvas.drawCircle(0f, 0f, 1f, nibGlowPaint)
                     canvas.restore()
 
-                    corePaint.color = colCream
+                    corePaint.color = if (darkMode) colCream else Color.parseColor("#2F4C26")
                     canvas.drawCircle(nx, ny, 2.2f * s, corePaint)
                 }
             }

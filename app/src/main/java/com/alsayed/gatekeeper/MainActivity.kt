@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var pendingReceiptIncludeExcuses = false
     private var pendingReceiptShowStamps = true
     private var pendingReceiptDarkTicket = false
+    private var pendingWeeklyModel: WeeklyDigestModel? = null
+    private var pendingWeeklyDarkTicket = false
     private var appsTodayMap: Map<String, AppTodayStats> = emptyMap()
     private var appsFilter = 0 // 0 = All, 1 = Protected, 2 = Most tempted
     private var focusModeFlow = false
@@ -169,7 +171,7 @@ class MainActivity : Activity() {
         selectedPackages.addAll(Prefs.getBlockedPackages(this))
         refreshInstalledApps()
         skipNextAppRefresh = true
-        buildShell()
+        buildShell(isColdStart = savedInstanceState == null)
         renderCurrentTab()
         pendingReceiptOpenDate?.let { date ->
             pendingReceiptOpenDate = null
@@ -215,6 +217,7 @@ class MainActivity : Activity() {
         ) {
             Prefs.settleSession(this)
         }
+        Prefs.consumeTomorrowPriorityIfDue(this)
         selectedPackages.clear()
         selectedPackages.addAll(Prefs.getBlockedPackages(this))
         if (skipNextAppRefresh) {
@@ -274,6 +277,7 @@ class MainActivity : Activity() {
             REQ_EXPORT_BACKUP -> handleBackupExport(uri)
             REQ_IMPORT_BACKUP -> handleBackupImport(uri)
             REQ_SAVE_RECEIPT -> handleReceiptSave(uri)
+            REQ_SAVE_WEEKLY_RECEIPT -> handleWeeklyReceiptSave(uri)
         }
     }
 
@@ -320,7 +324,24 @@ class MainActivity : Activity() {
     }
 
     private fun openReceiptPreview(date: String) {
-        DailyReceipt.showPreviewDialog(this, date) { model, includeExcuses, showStamps, darkTicket ->
+        DailyReceipt.showPreviewDialog(
+            this,
+            date,
+            onRequestSaveWeekly = { weeklyModel, darkTicket ->
+                pendingWeeklyModel = weeklyModel
+                pendingWeeklyDarkTicket = darkTicket
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_TITLE, "awareness-weekly-${weeklyModel.endDate}.png")
+                }
+                try {
+                    startActivityForResult(intent, REQ_SAVE_WEEKLY_RECEIPT)
+                } catch (_: Throwable) {
+                    Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+                }
+            }
+        ) { model, includeExcuses, showStamps, darkTicket ->
             pendingReceiptModel = model
             pendingReceiptIncludeExcuses = includeExcuses
             pendingReceiptShowStamps = showStamps
@@ -354,6 +375,27 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle("Save failed")
                         .setMessage(err.message ?: "Could not save receipt.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun handleWeeklyReceiptSave(uri: Uri) {
+        val model = pendingWeeklyModel ?: return
+        val dkTicket = pendingWeeklyDarkTicket
+        val appCtx = applicationContext
+        Thread {
+            val res = WeeklyDigest.savePngToUri(appCtx, uri, model, dkTicket)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                res.onSuccess {
+                    Toast.makeText(this, "Weekly digest saved", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    AlertDialog.Builder(this)
+                        .setTitle("Save failed")
+                        .setMessage(err.message ?: "Could not save weekly digest.")
                         .setPositiveButton("OK", null)
                         .show()
                 }
@@ -588,7 +630,7 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun buildShell() {
+    private fun buildShell(isColdStart: Boolean) {
         val root = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.34f)
@@ -672,7 +714,7 @@ class MainActivity : Activity() {
         val deepLinkLaunch = pendingReceiptOpenDate != null ||
             pendingPermissionsScroll ||
             intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true
-        if (!splashShownThisProcess) {
+        if (isColdStart && !splashShownThisProcess) {
             splashShownThisProcess = true
             if (!deepLinkLaunch) {
                 val overlay = SplashOverlayView(this, Ui.isLight) { v ->
@@ -836,12 +878,12 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         header.addView(FrameLayout(act).apply {
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 12f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 13f), Ui.LINE, Ui.dpf(act, 0.75f).roundToInt().coerceAtLeast(1))
             addView(
                 MeridianMarkView(act, MeridianState.IDLE, ratio),
-                FrameLayout.LayoutParams(Ui.dp(act, 22), Ui.dp(act, 22), Gravity.CENTER)
+                FrameLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 34), Gravity.CENTER)
             )
-        }, LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)))
+        }, LinearLayout.LayoutParams(Ui.dp(act, 44), Ui.dp(act, 44)))
         pinnedTop.addView(header)
 
         val ringSize = Ui.dp(act, 180)
@@ -1009,7 +1051,7 @@ class MainActivity : Activity() {
                     setTextColor(Ui.AMBER)
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(
-                    VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.CREAM, strokeDp = 2.0f),
+                    VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.AMBER, strokeDp = 2.0f),
                     LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16))
                 )
             }
@@ -1093,7 +1135,7 @@ class MainActivity : Activity() {
                 }
                 val drain = View(act).apply {
                     background = Ui.gradientRect(
-                        intArrayOf(Ui.GREEN, Ui.CREAM),
+                        if (Ui.isLight) intArrayOf(Ui.GREEN, Ui.SAGE) else intArrayOf(Ui.GREEN, Ui.CREAM),
                         Ui.dpf(act, 2f),
                         GradientDrawable.Orientation.LEFT_RIGHT
                     )
@@ -1534,13 +1576,13 @@ class MainActivity : Activity() {
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.noBreak(TextView(act).apply {
-                    text = "Today\u2019s Receipt"
+                    text = "Receipts"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 14f
                     setTextColor(Ui.TEXT)
                 }))
                 addView(Ui.singleLineEllipsize(TextView(act).apply {
-                    text = "Open daily receipt \u00B7 Save or share PNG"
+                    text = "Today\u2019s Receipt & Weekly Digest \u00B7 Save or share PNG"
                     typeface = Ui.SANS
                     textSize = 11.5f
                     setTextColor(Ui.MUTED)
@@ -1674,7 +1716,7 @@ class MainActivity : Activity() {
         }
         val goalFill = View(act).apply {
             background = Ui.gradientRect(
-                intArrayOf(Ui.GREEN, Ui.CREAM),
+                if (Ui.isLight) intArrayOf(Ui.GREEN, Ui.SAGE) else intArrayOf(Ui.GREEN, Ui.CREAM),
                 Ui.dpf(act, 3f),
                 GradientDrawable.Orientation.LEFT_RIGHT
             )
@@ -2465,7 +2507,9 @@ class MainActivity : Activity() {
             topMargin = Ui.dp(act, 16)
         })
 
-        // 1) خانة المهمة أولاً (تكتب مهمتك وتختار البريست وتبدأ).
+        Prefs.consumeTomorrowPriorityIfDue(act)
+
+        // 1) Task field first (auto-populated from Tomorrow's Priority each morning).
         val taskField = if (!sessionLive) {
             EditText(act).apply {
                 hint = "Working on (optional)..."
@@ -2995,12 +3039,12 @@ class MainActivity : Activity() {
             holdChips.forEach { (m, tv) ->
                 val active = m == curBaseHold
                 tv.background = Ui.roundRect(
-                    if (active) Ui.CREAM else Ui.SURFACE_2,
+                    if (active) Ui.CTA_BG else Ui.SURFACE_2,
                     Ui.dpf(act, 99f),
-                    if (active) Ui.CREAM else Ui.LINE,
+                    if (active) Ui.CTA_BG else Ui.LINE,
                     Ui.dp(act, 1).coerceAtLeast(1)
                 )
-                tv.setTextColor(if (active) Ui.INK else Ui.TEXT)
+                tv.setTextColor(if (active) Ui.CTA_FG else Ui.TEXT)
             }
         }
         guardCard.addView(LinearLayout(act).apply {
@@ -3114,6 +3158,60 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 timePillTv.alpha = if (Prefs.isReceiptNotifEnabled(act)) 1f else 0.45f
                 addView(timePillTv)
+            })
+            addView(Ui.divider(act, 12))
+            val priorityStatusTv = Ui.noBreak(TextView(act).apply {
+                text = if (Prefs.tomorrowPriority(act).isNotBlank()) "Saved" else "Optional"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11f
+                setTextColor(if (Prefs.tomorrowPriority(act).isNotBlank()) Ui.SAGE else Ui.DIM)
+            })
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, Ui.dp(act, 6))
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = "Tomorrow\u2019s Priority"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(Ui.TEXT)
+                }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(priorityStatusTv)
+            })
+            addView(EditText(act).apply {
+                hint = "Anchor tomorrow morning\u2019s first focus task..."
+                setHintTextColor(Ui.DIM)
+                setTextColor(Ui.TEXT)
+                typeface = Ui.SANS
+                textSize = 13.5f
+                isSingleLine = true
+                setText(Prefs.tomorrowPriority(act))
+                setSelection(text.length)
+                background = Ui.roundRect(
+                    Ui.SURFACE_2,
+                    Ui.dpf(act, 14f),
+                    Ui.LINE_STRONG,
+                    Ui.dpf(act, 0.75f).roundToInt().coerceAtLeast(1)
+                )
+                setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 13), Ui.dp(act, 10))
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        val v = s?.toString() ?: ""
+                        Prefs.setTomorrowPriority(act, v)
+                        val hasVal = v.trim().isNotEmpty()
+                        priorityStatusTv.text = if (hasVal) "Saved" else "Optional"
+                        priorityStatusTv.setTextColor(if (hasVal) Ui.SAGE else Ui.DIM)
+                    }
+                    override fun afterTextChanged(s: Editable?) {}
+                })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(TextView(act).apply {
+                text = "Auto-fills the Focus task field tomorrow morning."
+                typeface = Ui.SANS
+                textSize = 11f
+                setTextColor(Ui.DIM)
+                setPadding(0, Ui.dp(act, 5), 0, 0)
             })
         }, cardLp(14))
 
@@ -3476,7 +3574,7 @@ class MainActivity : Activity() {
                                 renderSettingsTab()
                             })
                         }
-                        addView(Ui.pillAction(act, "Save Key", Ui.SAGE, Ui.INK, null) {
+                        addView(Ui.pillAction(act, "Save Key", Ui.SAGE, if (Ui.isLight) Ui.CREAM else Ui.INK, null) {
                             val v = keyInput.text.toString().trim()
                             if (v.length < 10) {
                                 Toast.makeText(act, "Key must be at least 10 characters", Toast.LENGTH_SHORT).show()
@@ -3538,7 +3636,7 @@ class MainActivity : Activity() {
                 backupBody.addView(LinearLayout(act).apply {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(0, Ui.dp(act, 10), 0, 0)
-                    addView(Ui.pillAction(act, "Export JSON", Ui.CREAM, Ui.INK, null) {
+                    addView(Ui.pillAction(act, "Export JSON", Ui.CTA_BG, Ui.CTA_FG, null) {
                         val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
@@ -3608,6 +3706,7 @@ class MainActivity : Activity() {
         private const val REQ_EXPORT_BACKUP = 5102
         private const val REQ_IMPORT_BACKUP = 5103
         private const val REQ_SAVE_RECEIPT = 5104
+        private const val REQ_SAVE_WEEKLY_RECEIPT = 5105
 
         private const val STATE_TAB = "main_tab"
         private const val STATE_DAY_IDX = "main_day_idx"

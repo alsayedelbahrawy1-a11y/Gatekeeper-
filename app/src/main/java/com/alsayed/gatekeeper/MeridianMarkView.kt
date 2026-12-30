@@ -36,8 +36,9 @@ enum class MeridianColorMode {
 }
 
 /**
- * شعار Sovereign Shield (1B) الموحّد في كل شاشات التطبيق وحالاته الثمانية:
- * IDLE / PROGRESS / ACTIVE / PAUSED / FLOW (وميض مقفول داخل كل درع) / BREAK / HOLD / Receipt.
+ * Sovereign Shield (1B) mark supporting all 8 states:
+ * IDLE / PROGRESS / ACTIVE / PAUSED / FLOW (organic traveling comet locked inside each blade) /
+ * BREAK (8s breathing shield expansion) / HOLD (terracotta red) / COMPLETE (green aura).
  */
 class MeridianMarkView(
     context: Context,
@@ -175,6 +176,18 @@ class MeridianMarkView(
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val cometPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
+        private fun cubic(p0: Float, p1: Float, p2: Float, p3: Float, t: Float): Float {
+            val u = 1f - t
+            return u * u * u * p0 + 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t * p3
+        }
+
+        /** Centerline point along the left crescent blade for t in [0..1] (bottom tip -> top tip). */
+        private fun leftBladeCenterX(t: Float): Float =
+            0.5f * (cubic(42.0f, 16.5f, 16.5f, 42.0f, t) + cubic(42.0f, 26.5f, 26.5f, 42.0f, t))
+
+        private fun leftBladeCenterY(t: Float): Float =
+            0.5f * (cubic(76.5f, 62.0f, 30.0f, 15.5f, t) + cubic(76.5f, 60.5f, 31.5f, 15.5f, t))
+
         private data class Pal(
             val topCol: Int,
             val botCol: Int,
@@ -198,15 +211,30 @@ class MeridianMarkView(
             if (state == MeridianState.HOLD) {
                 return if (light) {
                     Pal(
-                        Color.parseColor("#C26156"), Color.parseColor("#9B3F35"),
-                        Color.parseColor("#B5544A"), Color.argb(65, 181, 84, 74),
+                        Color.parseColor("#C46358"), Color.parseColor("#B5544A"),
+                        Color.parseColor("#B5544A"), Color.argb(66, 181, 84, 74),
                         Color.parseColor("#B5544A"), Color.TRANSPARENT, 1f
                     )
                 } else {
                     Pal(
-                        Color.parseColor("#EA968D"), Color.parseColor("#C4655B"),
-                        Color.parseColor("#F2DAD7"), Color.argb(90, 224, 135, 125),
+                        Color.parseColor("#E0877D"), Color.parseColor("#B5544A"),
+                        Color.parseColor("#F2DAD7"), Color.argb(92, 224, 135, 125),
                         Color.parseColor("#F2DAD7"), Color.TRANSPARENT, 1f
+                    )
+                }
+            }
+            if (state == MeridianState.COMPLETE) {
+                return if (light) {
+                    Pal(
+                        Color.parseColor("#4C7534"), Color.parseColor("#2F5220"),
+                        Color.parseColor("#3D6B2A"), Color.argb(92, 76, 117, 52),
+                        Color.parseColor("#4C7534"), Color.TRANSPARENT, 1f
+                    )
+                } else {
+                    Pal(
+                        Color.parseColor("#DCEFD0"), Color.parseColor("#8FB56A"),
+                        Color.parseColor("#F5FBF0"), Color.argb(122, 143, 181, 106),
+                        Color.parseColor("#F5FBF0"), Color.TRANSPARENT, 1f
                     )
                 }
             }
@@ -229,7 +257,7 @@ class MeridianMarkView(
                 Pal(
                     Color.parseColor("#3B5730"), Color.parseColor("#24381C"),
                     Color.parseColor("#446437"), Color.argb(64, 68, 100, 55),
-                    Color.parseColor("#446437"), Color.argb(0, 68, 100, 55), 1f
+                    Color.parseColor("#648F4E"), Color.argb(0, 68, 100, 55), 1f
                 )
             } else {
                 Pal(
@@ -285,7 +313,6 @@ class MeridianMarkView(
                 32.0f
             }
 
-            // هالة ناعمة خلف اللؤلؤة في حالات التركيز والاستراحة والحجز والفلو والاقتراب من الهدف.
             val showAura = Color.alpha(pal.glow) > 0 && (
                 state == MeridianState.ACTIVE ||
                     state == MeridianState.BREAK ||
@@ -298,11 +325,15 @@ class MeridianMarkView(
                 val (haloR, haloAlpha) = when (state) {
                     MeridianState.BREAK -> {
                         val b = 0.5f - 0.5f * cos(simTime * (PI.toFloat() * 2f / 8f))
-                        (14f + b * 9f) to (0.14f + b * 0.18f)
+                        (14f + b * 9f) to (0.16f + b * 0.18f)
+                    }
+                    MeridianState.COMPLETE -> {
+                        val b = 0.5f + 0.5f * sin(simTime * 1.6f)
+                        (16f + b * 9f) to (0.24f + b * 0.16f)
                     }
                     MeridianState.HOLD -> {
                         val b = 0.5f + 0.5f * sin(simTime * 1.4f)
-                        (13f + b * 3f) to (0.16f + b * 0.09f)
+                        (13f + b * 3f) to (0.18f + b * 0.09f)
                     }
                     else -> {
                         val b = 0.5f + 0.5f * sin(simTime * 2.1f)
@@ -322,56 +353,61 @@ class MeridianMarkView(
 
             fillPaint.shader = LinearGradient(50f, 15.5f, 50f, 77f, pal.topCol, pal.botCol, Shader.TileMode.CLAMP)
             val shieldAlpha = if (state == MeridianState.FLOW) {
-                (baseAlpha * 0.38f).toInt().coerceIn(0, 255)
+                (baseAlpha * 0.42f).toInt().coerceIn(0, 255)
             } else {
                 baseAlpha
             }
             fillPaint.alpha = shieldAlpha
 
-            // الدرع الأيسر
+            val phase = (simTime * 0.42f) % 1f
+            val cometFade = sin(phase * PI.toFloat()).coerceIn(0f, 1f)
+            val cometAlpha = (baseAlpha * cometFade).toInt().coerceIn(0, 255)
+
+            // Left blade
             canvas.save()
             if (shieldSpread != 0f) canvas.translate(-shieldSpread, 0f)
             canvas.drawPath(leftPath, fillPaint)
-            if (state == MeridianState.FLOW) {
-                val ph = (simTime * 0.42f) % 1f
-                val yL = 75f - ph * 58f
+            if (state == MeridianState.FLOW && cometAlpha > 1) {
+                val cxL = leftBladeCenterX(phase)
+                val cyL = leftBladeCenterY(phase)
                 canvas.save()
                 canvas.clipPath(leftPath)
                 cometPaint.shader = RadialGradient(
-                    26f, yL, 16f,
+                    cxL, cyL, 19f,
                     intArrayOf(pal.flowCore, pal.flowEdge),
                     floatArrayOf(0f, 1f),
                     Shader.TileMode.CLAMP
                 )
-                cometPaint.alpha = baseAlpha
-                canvas.drawCircle(26f, yL, 16f, cometPaint)
+                cometPaint.alpha = cometAlpha
+                canvas.drawCircle(cxL, cyL, 19f, cometPaint)
                 canvas.restore()
             }
             canvas.restore()
 
-            // الدرع الأيمن
+            // Right blade (symmetrical opposite arc travel)
             canvas.save()
             if (shieldSpread != 0f) canvas.translate(shieldSpread, 0f)
             canvas.drawPath(rightPath, fillPaint)
-            if (state == MeridianState.FLOW) {
-                val ph = (simTime * 0.42f) % 1f
-                val yR = 17f + ph * 58f
+            if (state == MeridianState.FLOW && cometAlpha > 1) {
+                val tR = 1f - phase
+                val cxR = 100f - leftBladeCenterX(tR)
+                val cyR = leftBladeCenterY(tR)
                 canvas.save()
                 canvas.clipPath(rightPath)
                 cometPaint.shader = RadialGradient(
-                    74f, yR, 16f,
+                    cxR, cyR, 19f,
                     intArrayOf(pal.flowCore, pal.flowEdge),
                     floatArrayOf(0f, 1f),
                     Shader.TileMode.CLAMP
                 )
-                cometPaint.alpha = baseAlpha
-                canvas.drawCircle(74f, yR, 16f, cometPaint)
+                cometPaint.alpha = cometAlpha
+                canvas.drawCircle(cxR, cyR, 19f, cometPaint)
                 canvas.restore()
             }
             canvas.restore()
             cometPaint.shader = null
 
-            // جسم الشخصية (Precision Monolith)
+            // Central Precision Monolith torso & porcelain pearl
             fillPaint.alpha = baseAlpha
             val figShiftY = if (state == MeridianState.FLOW) sin(simTime * 1.2f) * 2.0f else 0f
             canvas.save()

@@ -3,7 +3,9 @@ package com.alsayed.gatekeeper
 import android.app.Activity
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -13,17 +15,14 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 
 /**
- * تنبيه آخر جلسة التركيز: رجّة قصيرة + صوت، عشان يبان حتى لو مش باصص على الموبايل.
- *
- * [fire] بالـContext بيتنادى من أي حتة (زي خدمة إمكانية الوصول) ومحتاجش شاشة،
- * و[fire] بالـActivity بيستخدم نفس الحاجة ويزوّد الـhaptic لما الجهاز ميلقاش رجّة.
- *
- * الصوت بيتشغّل على ستريم المنبّه (alarm) مش على ستريم الإشعارات، عشان يسمع
- * والموبايل على صامت أو فايبريت. لو الجهاز في صامت تام أو المنبهات متقفلة من
- * Do Not Disturb، مفيش حاجة تقدر تتخطى ده من غير إذن DND، ومش بنطلبه.
- * مفيش مكتبة زيادة، والتطبيق مش بيقع في أي حالة.
+ * Distinct completion alerts:
+ * - Focus session end: firm vibration pattern + system alarm/notification sound.
+ * - Break end: gentler, uplifting synthesized harmonic bell chime + soft double-pulse vibration.
  */
 object SessionEndAlert {
 
@@ -36,28 +35,30 @@ object SessionEndAlert {
             .build()
     }
 
-    /** التنبيه من أي حتة في التطبيق، حتى لو مفيش شاشة قدام المستخدم. */
     fun fire(context: Context) {
         fire(context, null)
     }
 
-    /** نفس [fire] مع callback يتنادى بعد ما صوت التنبيه يقف/يتحرّر (مفيد لـgoAsync). */
     fun fire(context: Context, onComplete: (() -> Unit)?) {
-        vibrate(context)
-        sound(context, onComplete)
+        vibrateFocusEnd(context)
+        soundFocusEnd(context, onComplete)
     }
 
-    /** نفس التنبيه من شاشة موجودة: لو مفيش رجّة، بنعمل haptic بدلها. */
     fun fire(activity: Activity) {
-        val vibrated = vibrate(activity)
-        sound(activity, null)
+        val vibrated = vibrateFocusEnd(activity)
+        soundFocusEnd(activity, null)
         if (!vibrated) haptic(activity)
     }
 
-    /**
-     * على أندرويد ١٢ وطالع الخدمة بترجّع VibratorManager، مش Vibrator،
-     * فبناخده بالكلاس بتاعه. أقل من ١٢ بيفضل زي ما هو.
-     */
+    fun fireBreakEnd(context: Context) {
+        fireBreakEnd(context, null)
+    }
+
+    fun fireBreakEnd(context: Context, onComplete: (() -> Unit)?) {
+        vibrateBreakEnd(context)
+        soundBreakChime(onComplete)
+    }
+
     private fun vibratorFor(context: Context): Vibrator? = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -72,8 +73,7 @@ object SessionEndAlert {
     private fun legacyVibrator(context: Context): Vibrator? =
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
-    /** بترجّع true لو الرجّة اشتغلت فعلًا. */
-    private fun vibrate(context: Context): Boolean {
+    private fun vibrateFocusEnd(context: Context): Boolean {
         val pattern = longArrayOf(0L, 220L, 140L, 220L, 140L, 420L)
         val vibrator = vibratorFor(context) ?: return false
         return try {
@@ -81,7 +81,6 @@ object SessionEndAlert {
                 false
             } else {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    // نفس ستريم المنبّه، عشان الرجّة متتقفلش وهي على صامت.
                     try {
                         vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), alarmAttributes)
                     } catch (_: Throwable) {
@@ -94,7 +93,36 @@ object SessionEndAlert {
                 true
             }
         } catch (_: Throwable) {
-            // مفيش إذن أو الجهاز مش بيدعم الرجّة — بنكمّل عادي.
+            false
+        }
+    }
+
+    private fun vibrateBreakEnd(context: Context): Boolean {
+        val timings = longArrayOf(0L, 110L, 170L, 145L)
+        val amplitudes = intArrayOf(0, 92, 0, 128)
+        val vibrator = vibratorFor(context) ?: return false
+        return try {
+            if (!vibrator.hasVibrator()) {
+                false
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val effect = if (vibrator.hasAmplitudeControl()) {
+                        VibrationEffect.createWaveform(timings, amplitudes, -1)
+                    } else {
+                        VibrationEffect.createWaveform(timings, -1)
+                    }
+                    try {
+                        vibrator.vibrate(effect, alarmAttributes)
+                    } catch (_: Throwable) {
+                        vibrator.vibrate(effect)
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(timings, -1)
+                }
+                true
+            }
+        } catch (_: Throwable) {
             false
         }
     }
@@ -106,7 +134,7 @@ object SessionEndAlert {
         }
     }
 
-    private fun sound(context: Context, onComplete: (() -> Unit)?) {
+    private fun soundFocusEnd(context: Context, onComplete: (() -> Unit)?) {
         val app = context.applicationContext
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -144,5 +172,81 @@ object SessionEndAlert {
         } catch (_: Throwable) {
         }
         onComplete?.invoke()
+    }
+
+    /** Synthesizes a warm ascending major triad chime (C5 -> E5 -> G5) with soft exponential decay. */
+    private fun soundBreakChime(onComplete: (() -> Unit)?) {
+        Thread {
+            var track: AudioTrack? = null
+            try {
+                val sampleRate = 22050
+                val totalSec = 1.45
+                val numSamples = (sampleRate * totalSec).toInt()
+                val pcm = ShortArray(numSamples)
+
+                data class Note(val freqHz: Double, val startSec: Double, val decay: Double, val gain: Double)
+                val notes = arrayOf(
+                    Note(523.25, 0.00, 4.2, 0.34), // C5
+                    Note(659.25, 0.16, 3.8, 0.32), // E5
+                    Note(783.99, 0.32, 3.0, 0.36)  // G5
+                )
+
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    var sample = 0.0
+                    for (n in notes) {
+                        val dt = t - n.startSec
+                        if (dt < 0.0) continue
+                        val attack = (dt / 0.022).coerceIn(0.0, 1.0)
+                        val env = attack * exp(-n.decay * dt)
+                        val fundamental = sin(2.0 * PI * n.freqHz * dt)
+                        val harmonic = 0.22 * sin(2.0 * PI * (n.freqHz * 2.0) * dt) * exp(-2.0 * dt)
+                        sample += (fundamental + harmonic) * env * n.gain
+                    }
+                    val fadeOut = ((totalSec - t) / 0.08).coerceIn(0.0, 1.0)
+                    val clamped = (sample * fadeOut).coerceIn(-0.92, 0.92)
+                    pcm[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
+                }
+
+                val byteCount = pcm.size * 2
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(alarmAttributes)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(byteCount)
+                    .build()
+
+                track.write(pcm, 0, pcm.size)
+                track.setVolume(0.65f)
+                track.play()
+                Thread.sleep(1600L)
+            } catch (_: Throwable) {
+                try {
+                    val tone = ToneGenerator(AudioManager.STREAM_ALARM, 45)
+                    tone.startTone(ToneGenerator.TONE_PROP_ACK, 260)
+                    Thread.sleep(500L)
+                    tone.release()
+                } catch (_: Throwable) {
+                }
+            } finally {
+                try {
+                    track?.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    track?.release()
+                } catch (_: Throwable) {
+                }
+                if (onComplete != null) {
+                    handler.post { onComplete() }
+                }
+            }
+        }.start()
     }
 }

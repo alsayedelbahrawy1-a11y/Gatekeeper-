@@ -94,6 +94,7 @@ object Ui {
 
     var SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
     var SERIF_ITALIC: Typeface = Typeface.create("serif", Typeface.ITALIC)
+    var ARABIC_SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
     var SANS: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     var SANS_MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private var fontsLoaded = false
@@ -119,6 +120,7 @@ object Ui {
             SERIF_ITALIC = Typeface.create(it, Typeface.ITALIC)
         }
         loadByName("lora_italic")?.let { SERIF_ITALIC = it }
+        loadByName("amiri_regular")?.let { ARABIC_SERIF = it }
         loadByName("dm_sans_regular")?.let { SANS = it }
         loadByName("dm_sans_medium")?.let { SANS_MEDIUM = it }
     }
@@ -1323,21 +1325,45 @@ class TicketBackgroundDrawable(
         val h = b.height().toFloat()
         if (w <= 0f || h <= 0f) return
 
-        rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        val left = b.left.toFloat()
+        val top = b.top.toFloat()
+        val right = b.right.toFloat()
+        val bottom = b.bottom.toFloat()
+        val midY = top + h * 0.5f
+        val leftNotchR = notchRadius * 0.72f
+        val arcRect = RectF()
         path.reset()
-        path.fillType = Path.FillType.EVEN_ODD
-        path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        path.fillType = Path.FillType.WINDING
 
         if (showPerforation) {
-            val splitX = b.left + w * splitFraction
-            path.addCircle(splitX, b.top.toFloat(), notchRadius, Path.Direction.CW)
-            path.addCircle(splitX, b.bottom.toFloat(), notchRadius, Path.Direction.CW)
-            path.addCircle(b.left.toFloat(), b.top + h * 0.5f, notchRadius * 0.72f, Path.Direction.CW)
+            val splitX = left + w * splitFraction
+            path.moveTo(left + radius, top)
+            path.lineTo(splitX - notchRadius, top)
+            arcRect.set(splitX - notchRadius, top - notchRadius, splitX + notchRadius, top + notchRadius)
+            path.arcTo(arcRect, 180f, -180f, false)
+            path.lineTo(right - radius, top)
+            path.quadTo(right, top, right, top + radius)
+            path.lineTo(right, bottom - radius)
+            path.quadTo(right, bottom, right - radius, bottom)
+            path.lineTo(splitX + notchRadius, bottom)
+            arcRect.set(splitX - notchRadius, bottom - notchRadius, splitX + notchRadius, bottom + notchRadius)
+            path.arcTo(arcRect, 0f, -180f, false)
+            path.lineTo(left + radius, bottom)
+            path.quadTo(left, bottom, left, bottom - radius)
+            path.lineTo(left, midY + leftNotchR)
+            arcRect.set(left - leftNotchR, midY - leftNotchR, left + leftNotchR, midY + leftNotchR)
+            path.arcTo(arcRect, 90f, -180f, false)
+            path.lineTo(left, top + radius)
+            path.quadTo(left, top, left + radius, top)
+            path.close()
             canvas.drawPath(path, fillPaint)
-            canvas.drawLine(splitX, b.top + notchRadius + 6f, splitX, b.bottom - notchRadius - 6f, dashPaint)
+            canvas.drawPath(path, strokePaint)
+            canvas.drawLine(splitX, top + notchRadius + 6f, splitX, bottom - notchRadius - 6f, dashPaint)
         } else {
+            rect.set(left, top, right, bottom)
+            path.addRoundRect(rect, radius, radius, Path.Direction.CW)
             canvas.drawPath(path, fillPaint)
-            canvas.drawRoundRect(rect, radius, radius, strokePaint)
+            canvas.drawPath(path, strokePaint)
         }
     }
 

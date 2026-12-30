@@ -116,6 +116,9 @@ object Prefs {
     private const val KEY_STREAK_LAST = "streak_last_day"
     private const val KEY_STREAK_COUNT = "streak_count"
     private const val KEY_BEST_STREAK = "best_streak_count"
+    private const val KEY_STREAK_GRACE_WEEK = "streak_grace_week"
+    private const val KEY_FAV_HADITHS = "favorite_hadith_ids"
+    const val STREAK_MIN_MINUTES = 30
 
     /** بادئة مفاتيح سجل اليوم الواحد في آخر ٧ أيام: day_yyyy-MM-dd_<الحقل>. */
     private const val DAY_PREFIX = "day_"
@@ -270,7 +273,6 @@ object Prefs {
             .putString(KEY_SESSION_ID, "f_$now")
             .putString(KEY_SESSION_TASK, cleanTask)
             .apply()
-        touchStreak(c)
         return now
     }
 
@@ -572,7 +574,6 @@ object Prefs {
         editor.putString(KEY_SESSION_ID, sid)
         editor.putString(KEY_SESSION_TASK, cleanTask)
         editor.apply()
-        touchStreak(c)
         return end
     }
 
@@ -932,15 +933,7 @@ object Prefs {
             editor
                 .putInt(KEY_STAT_FOCUS, newFocus)
                 .putInt(dayStatKey(today, DAY_FOCUS), newFocus)
-            val last = s.getString(KEY_STREAK_LAST, "") ?: ""
-            if (last != today) {
-                val nextStreak = if (last == dayKey(-1)) s.getInt(KEY_STREAK_COUNT, 0) + 1 else 1
-                val bestStreak = maxOf(s.getInt(KEY_BEST_STREAK, 0), nextStreak)
-                editor
-                    .putString(KEY_STREAK_LAST, today)
-                    .putInt(KEY_STREAK_COUNT, nextStreak)
-                    .putInt(KEY_BEST_STREAK, bestStreak)
-            }
+            applyStreakToEditorIfQualified(s, editor, today, newFocus)
         }
 
         editor
@@ -1347,7 +1340,11 @@ object Prefs {
             .putInt(dayStatKey(today, DAY_FOCUS), total)
             .apply()
         HistoryStore.syncDay(c, today, total, s.getInt(KEY_STAT_BLOCKS, 0), s.getInt(KEY_STAT_PASSES, 0), s.getInt(KEY_STAT_PASS_MINUTES, 0))
-        touchStreak(c)
+        if (total >= STREAK_MIN_MINUTES) {
+            val editor = s.edit()
+            applyStreakToEditorIfQualified(s, editor, today, total)
+            editor.apply()
+        }
     }
 
     fun noteBlock(c: Context) {
@@ -1360,7 +1357,6 @@ object Prefs {
             .putInt(dayStatKey(today, DAY_BLOCKS), total)
             .apply()
         HistoryStore.syncDay(c, today, s.getInt(KEY_STAT_FOCUS, 0), total, s.getInt(KEY_STAT_PASSES, 0), s.getInt(KEY_STAT_PASS_MINUTES, 0))
-        touchStreak(c)
     }
 
     fun notePass(c: Context, minutes: Int) {
@@ -1376,7 +1372,6 @@ object Prefs {
             .putInt(dayStatKey(today, DAY_PASS_MINUTES), passMinutes)
             .apply()
         HistoryStore.syncDay(c, today, s.getInt(KEY_STAT_FOCUS, 0), s.getInt(KEY_STAT_BLOCKS, 0), passes, passMinutes)
-        touchStreak(c)
     }
 
     /** قراءة خام لآخر ٧ أيام بدون استدعاء HistoryStore (تُستخدم أثناء الترحيل الأول فقط). */
@@ -1405,13 +1400,52 @@ object Prefs {
         return last7DaysRaw(c)
     }
 
+    private fun currentWeekKey(): String {
+        val cal = Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+        }
+        return "${cal.weekYear}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
+    }
+
+    private fun daysBetweenKeys(older: String, newer: String): Int {
+        if (older.isBlank() || newer.isBlank()) return 999
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return try {
+            val d1 = fmt.parse(older) ?: return 999
+            val d2 = fmt.parse(newer) ?: return 999
+            val c1 = Calendar.getInstance().apply {
+                time = d1
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val c2 = Calendar.getInstance().apply {
+                time = d2
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            Math.round((c2.timeInMillis - c1.timeInMillis) / 86_400_000.0).toInt()
+        } catch (_: Throwable) {
+            999
+        }
+    }
+
+    fun isRestShieldReady(c: Context): Boolean =
+        sp(c).getString(KEY_STREAK_GRACE_WEEK, "") != currentWeekKey()
+
     fun streakCount(c: Context): Int {
         val s = sp(c)
         val last = s.getString(KEY_STREAK_LAST, "") ?: ""
         val count = s.getInt(KEY_STREAK_COUNT, 0)
-        return when (last) {
-            dayKey() -> count
-            dayKey(-1) -> count
+        if (last.isBlank() || count <= 0) return 0
+        val diff = daysBetweenKeys(last, dayKey())
+        return when {
+            diff <= 1 -> count
+            diff == 2 && s.getString(KEY_STREAK_GRACE_WEEK, "") != currentWeekKey() -> count
             else -> 0
         }
     }
@@ -1421,18 +1455,53 @@ object Prefs {
         return maxOf(s.getInt(KEY_BEST_STREAK, 0), streakCount(c))
     }
 
-    private fun touchStreak(c: Context) {
-        val s = sp(c)
-        val today = dayKey()
+    private fun applyStreakToEditorIfQualified(
+        s: SharedPreferences,
+        editor: SharedPreferences.Editor,
+        today: String,
+        todayFocusMinutes: Int
+    ) {
+        if (todayFocusMinutes < STREAK_MIN_MINUTES) return
         val last = s.getString(KEY_STREAK_LAST, "") ?: ""
         if (last == today) return
-        val next = if (last == dayKey(-1)) s.getInt(KEY_STREAK_COUNT, 0) + 1 else 1
+        val count = s.getInt(KEY_STREAK_COUNT, 0)
+        val diff = if (last.isBlank()) 999 else daysBetweenKeys(last, today)
+        val week = currentWeekKey()
+        val graceReady = s.getString(KEY_STREAK_GRACE_WEEK, "") != week
+        val next = when {
+            diff == 1 -> count + 1
+            diff == 2 && graceReady -> {
+                editor.putString(KEY_STREAK_GRACE_WEEK, week)
+                count + 1
+            }
+            else -> 1
+        }
         val best = maxOf(s.getInt(KEY_BEST_STREAK, 0), next)
-        s.edit()
+        editor
             .putString(KEY_STREAK_LAST, today)
             .putInt(KEY_STREAK_COUNT, next)
             .putInt(KEY_BEST_STREAK, best)
-            .apply()
+    }
+
+    fun favoriteHadithIds(c: Context): Set<Int> {
+        val raw = sp(c).getString(KEY_FAV_HADITHS, "") ?: ""
+        if (raw.isBlank()) return emptySet()
+        return raw.split(",").mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    fun isFavoriteHadith(c: Context, id: Int): Boolean = id in favoriteHadithIds(c)
+
+    fun toggleFavoriteHadith(c: Context, id: Int): Boolean {
+        val set = favoriteHadithIds(c).toMutableSet()
+        val nowSaved = if (set.contains(id)) {
+            set.remove(id)
+            false
+        } else {
+            set.add(id)
+            true
+        }
+        sp(c).edit().putString(KEY_FAV_HADITHS, set.sorted().joinToString(",")).apply()
+        return nowSaved
     }
 
     // ---------- تصدير واستيراد الإعدادات للنسخة الاحتياطية ----------
@@ -1473,6 +1542,8 @@ object Prefs {
             put(KEY_STAT_PASS_MINUTES, s.getInt(KEY_STAT_PASS_MINUTES, 0))
             put(KEY_STREAK_LAST, s.getString(KEY_STREAK_LAST, "") ?: "")
             put(KEY_STREAK_COUNT, s.getInt(KEY_STREAK_COUNT, 0))
+            put(KEY_STREAK_GRACE_WEEK, s.getString(KEY_STREAK_GRACE_WEEK, "") ?: "")
+            put(KEY_FAV_HADITHS, s.getString(KEY_FAV_HADITHS, "") ?: "")
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))
             }
@@ -1551,7 +1622,9 @@ object Prefs {
             if (obj.has(KEY_STAT_PASS_MINUTES)) editor.putInt(KEY_STAT_PASS_MINUTES, obj.optInt(KEY_STAT_PASS_MINUTES, 0).coerceAtLeast(0))
             if (obj.has(KEY_STREAK_LAST)) editor.putString(KEY_STREAK_LAST, obj.optString(KEY_STREAK_LAST, ""))
             if (obj.has(KEY_STREAK_COUNT)) editor.putInt(KEY_STREAK_COUNT, obj.optInt(KEY_STREAK_COUNT, 0).coerceAtLeast(0))
+            if (obj.has(KEY_STREAK_GRACE_WEEK)) editor.putString(KEY_STREAK_GRACE_WEEK, obj.optString(KEY_STREAK_GRACE_WEEK, ""))
         }
+        if (obj.has(KEY_FAV_HADITHS)) editor.putString(KEY_FAV_HADITHS, obj.optString(KEY_FAV_HADITHS, ""))
         if (obj.has(KEY_API)) {
             val k = obj.optString(KEY_API, "").trim()
             if (k.length >= 10) {

@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var pendingReceiptIncludeExcuses = false
     private var pendingReceiptShowStamps = true
     private var pendingReceiptDarkTicket = false
+    private var pendingHadithEntry: Hadith.HadithEntry? = null
+    private var pendingHadithDarkTicket = false
     private var pendingWeeklyModel: WeeklyDigestModel? = null
     private var pendingWeeklyDarkTicket = false
     private var appsTodayMap: Map<String, AppTodayStats> = emptyMap()
@@ -278,6 +280,7 @@ class MainActivity : Activity() {
             REQ_IMPORT_BACKUP -> handleBackupImport(uri)
             REQ_SAVE_RECEIPT -> handleReceiptSave(uri)
             REQ_SAVE_WEEKLY_RECEIPT -> handleWeeklyReceiptSave(uri)
+            REQ_SAVE_HADITH -> handleHadithSave(uri)
         }
     }
 
@@ -357,6 +360,44 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun openHadithCard(entry: Hadith.HadithEntry) {
+        HadithTicket.showReadingDialog(this, entry) { item, darkTicket ->
+            pendingHadithEntry = item
+            pendingHadithDarkTicket = darkTicket
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/png"
+                putExtra(Intent.EXTRA_TITLE, "awareness-hadith-${item.id}.png")
+            }
+            try {
+                startActivityForResult(intent, REQ_SAVE_HADITH)
+            } catch (_: Throwable) {
+                Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun handleHadithSave(uri: Uri) {
+        val entry = pendingHadithEntry ?: return
+        val darkTicket = pendingHadithDarkTicket
+        val appCtx = applicationContext
+        Thread {
+            val res = HadithTicket.savePngToUri(appCtx, uri, entry, darkTicket)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                res.onSuccess {
+                    Toast.makeText(this, "Hadith card saved", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    AlertDialog.Builder(this)
+                        .setTitle("Save failed")
+                        .setMessage(err.message ?: "Could not save hadith card.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }.start()
     }
 
     private fun handleReceiptSave(uri: Uri) {
@@ -1249,12 +1290,34 @@ class MainActivity : Activity() {
                         marginEnd = Ui.dp(act, 7)
                     }
                 )
-                addView(Ui.singleLineEllipsize(TextView(act).apply {
+                val streakSecured = focusMin >= Prefs.STREAK_MIN_MINUTES
+                val shieldLbl = if (Prefs.isRestShieldReady(act)) "Rest shield 1/1" else "Rest shield used"
+                val streakCol = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                val streakTitleTv = TextView(act).apply {
                     text = "$streak-day streak"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.TEXT)
-                }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                Ui.singleLineEllipsize(streakTitleTv)
+                val streakSubTv = TextView(act).apply {
+                    text = if (streakSecured) {
+                        "Secured today (${focusMin}m) \u00B7 $shieldLbl"
+                    } else {
+                        "$focusMin/${Prefs.STREAK_MIN_MINUTES}m to keep streak \u00B7 $shieldLbl"
+                    }
+                    typeface = Ui.SANS
+                    textSize = 11f
+                    setTextColor(if (streakSecured) Ui.GREEN else Ui.MUTED)
+                }
+                Ui.singleLineEllipsize(streakSubTv)
+                streakCol.addView(streakTitleTv)
+                streakCol.addView(streakSubTv)
+                addView(streakCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = Ui.dp(act, 8)
+                })
                 addView(Ui.noBreak(TextView(act).apply {
                     text = "See stats \u2192"
                     typeface = Ui.SANS_MEDIUM
@@ -1273,19 +1336,28 @@ class MainActivity : Activity() {
         }
         body.addView(attemptsCard, cardLp(12))
 
-        val hadithLine = Hadith.today(act)
-        if (hadithLine.isNotEmpty()) body.addView(TextView(act).apply {
-            text = hadithLine
-            typeface = Ui.SERIF
-            textSize = QUOTE_TEXT_SIZE_SP
-            setTextColor(Ui.DIM)
-            gravity = Gravity.CENTER
-            textDirection = View.TEXT_DIRECTION_RTL
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-            maxLines = 2
-            setPadding(Ui.dp(act, 12), Ui.dp(act, 4), Ui.dp(act, 12), 0)
-            fitQuoteTwoLines(this, hadithLine)
-        })
+        val hadithEntry = Hadith.todayEntry(act)
+        if (hadithEntry != null && hadithEntry.display.isNotEmpty()) {
+            val hadithTv = TextView(act).apply {
+                text = hadithEntry.display
+                typeface = Ui.ARABIC_SERIF
+                textSize = QUOTE_TEXT_SIZE_SP
+                setTextColor(Ui.DIM)
+                gravity = Gravity.CENTER
+                textDirection = View.TEXT_DIRECTION_RTL
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                maxLines = 2
+                isClickable = true
+                isFocusable = true
+                setPadding(Ui.dp(act, 12), Ui.dp(act, 8), Ui.dp(act, 12), Ui.dp(act, 6))
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    openHadithCard(hadithEntry)
+                }
+            }
+            fitQuoteTwoLines(hadithTv, hadithEntry.display)
+            body.addView(hadithTv)
+        }
 
         scroll.addView(body)
         scrollFrame.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -2813,6 +2885,7 @@ class MainActivity : Activity() {
     ): LinearLayout {
         val act = this
         var expanded = initiallyOpen
+        var heightAnim: android.animation.ValueAnimator? = null
         val card = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(act, Ui.SURFACE, 22)
@@ -2824,6 +2897,7 @@ class MainActivity : Activity() {
         val body = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (expanded) View.VISIBLE else View.GONE
+            alpha = if (expanded) 1f else 0f
             setPadding(Ui.dp(act, 16), Ui.dp(act, 4), Ui.dp(act, 16), Ui.dp(act, 16))
         }
         val bodyDivider = View(act).apply {
@@ -2858,9 +2932,57 @@ class MainActivity : Activity() {
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 expanded = !expanded
-                body.visibility = if (expanded) View.VISIBLE else View.GONE
-                bodyDivider.visibility = if (expanded) View.VISIBLE else View.GONE
-                chevron.animate().rotation(if (expanded) 90f else 0f).setDuration(200L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+                heightAnim?.cancel()
+                chevron.animate().rotation(if (expanded) 90f else 0f).setDuration(240L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+                if (expanded) {
+                    val widthSpec = View.MeasureSpec.makeMeasureSpec(card.width.coerceAtLeast(1), View.MeasureSpec.EXACTLY)
+                    val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                    body.visibility = View.VISIBLE
+                    bodyDivider.visibility = View.VISIBLE
+                    body.measure(widthSpec, heightSpec)
+                    val targetH = body.measuredHeight.coerceAtLeast(1)
+                    body.layoutParams = body.layoutParams.apply { height = 0 }
+                    body.alpha = 0f
+                    heightAnim = android.animation.ValueAnimator.ofInt(0, targetH).apply {
+                        duration = 280L
+                        interpolator = Ui.SMOOTH_INTERPOLATOR
+                        addUpdateListener { anim ->
+                            val v = anim.animatedValue as Int
+                            body.layoutParams = body.layoutParams.apply { height = v }
+                            body.alpha = (v.toFloat() / targetH.toFloat()).coerceIn(0f, 1f)
+                        }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                if (expanded) {
+                                    body.layoutParams = body.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+                                    body.alpha = 1f
+                                }
+                            }
+                        })
+                        start()
+                    }
+                } else {
+                    val startH = body.height.coerceAtLeast(1)
+                    heightAnim = android.animation.ValueAnimator.ofInt(startH, 0).apply {
+                        duration = 230L
+                        interpolator = Ui.SMOOTH_INTERPOLATOR
+                        addUpdateListener { anim ->
+                            val v = anim.animatedValue as Int
+                            body.layoutParams = body.layoutParams.apply { height = v }
+                            body.alpha = (v.toFloat() / startH.toFloat()).coerceIn(0f, 1f)
+                        }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                if (!expanded) {
+                                    body.visibility = View.GONE
+                                    bodyDivider.visibility = View.GONE
+                                    body.layoutParams = body.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+                                }
+                            }
+                        })
+                        start()
+                    }
+                }
                 onToggle(expanded)
             }
         }
@@ -3001,10 +3123,19 @@ class MainActivity : Activity() {
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.toggleSwitch(act, Prefs.isDndSyncEnabled(act)) { checked ->
-                Prefs.setDndSyncEnabled(act, checked)
-                if (checked && AppPermissions.dndPolicyState(act) == AppPermissions.State.OFF) {
-                    Toast.makeText(act, "Allow Do Not Disturb access to enable auto-sync", Toast.LENGTH_SHORT).show()
-                    AppPermissions.openDndSettings(act)
+                if (checked) {
+                    Prefs.setDndSyncEnabled(act, true)
+                    if (AppPermissions.dndPolicyState(act) == AppPermissions.State.OFF) {
+                        Toast.makeText(act, "Allow Do Not Disturb access to enable auto-sync", Toast.LENGTH_SHORT).show()
+                        AppPermissions.openDndSettings(act)
+                    }
+                } else {
+                    UnblockChallenge.request(
+                        act,
+                        "Auto Do Not Disturb",
+                        onPassed = { Prefs.setDndSyncEnabled(act, false) },
+                        onClosed = { renderSettingsTab() }
+                    )
                 }
             })
         })
@@ -3016,20 +3147,29 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 0, Ui.dp(act, 10), 0)
                 addView(Ui.noBreak(TextView(act).apply {
-                    text = "5s breathing pause"
+                    text = "Breathing pause"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
                 }))
                 addView(TextView(act).apply {
-                    text = "Brief pause before asking Gatekeeper on a blocked app"
+                    text = "Scales 3s / 7s / 12s as repeated opens increase"
                     typeface = Ui.SANS
                     textSize = 11.5f
                     setTextColor(Ui.MUTED)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.toggleSwitch(act, Prefs.isBreathPauseEnabled(act)) { checked ->
-                Prefs.setBreathPauseEnabled(act, checked)
+                if (checked) {
+                    Prefs.setBreathPauseEnabled(act, true)
+                } else {
+                    UnblockChallenge.request(
+                        act,
+                        "Breathing pause",
+                        onPassed = { Prefs.setBreathPauseEnabled(act, false) },
+                        onClosed = { renderSettingsTab() }
+                    )
+                }
             })
         })
         guardCard.addView(Ui.divider(act, 12))
@@ -3076,9 +3216,22 @@ class MainActivity : Activity() {
                     isClickable = true
                     setOnClickListener {
                         IconAnim.tapBounce(this)
-                        curBaseHold = m
-                        Prefs.setBaseHoldMinutes(act, m)
-                        refreshHoldChips()
+                        if (m == curBaseHold) return@setOnClickListener
+                        if (m < curBaseHold) {
+                            UnblockChallenge.request(
+                                act,
+                                "Base hold (${m}m)",
+                                onPassed = {
+                                    curBaseHold = m
+                                    Prefs.setBaseHoldMinutes(act, m)
+                                    refreshHoldChips()
+                                }
+                            )
+                        } else {
+                            curBaseHold = m
+                            Prefs.setBaseHoldMinutes(act, m)
+                            refreshHoldChips()
+                        }
                     }
                 })
                 holdChips.add(m to tv)
@@ -3706,6 +3859,7 @@ class MainActivity : Activity() {
         private const val REQ_EXPORT_BACKUP = 5102
         private const val REQ_IMPORT_BACKUP = 5103
         private const val REQ_SAVE_RECEIPT = 5104
+        private const val REQ_SAVE_HADITH = 5106
         private const val REQ_SAVE_WEEKLY_RECEIPT = 5105
 
         private const val STATE_TAB = "main_tab"

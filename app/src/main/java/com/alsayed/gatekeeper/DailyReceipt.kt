@@ -1,5 +1,6 @@
 package com.alsayed.gatekeeper
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.ClipData
@@ -20,7 +21,9 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.FrameLayout
@@ -33,6 +36,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -40,14 +44,20 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+data class TimelineEvent(
+    val kind: String,
+    val startMin: Int,
+    val endMin: Int
+)
+
 data class ReceiptLine(
     val timestamp: Long,
     val timeText: String,
-    val kind: String, // "FOCUS" | "PASS" | "DENIED" | "HELD" | "EMERGENCY"
+    val kind: String,
     val label: String,
     val valueText: String,
     val subText: String = "",
-    val outcome: String = "", // "" | "DONE" | "CUTOFF" | "DRIFTED"
+    val outcome: String = "",
     val excuse: String = ""
 )
 
@@ -63,15 +73,11 @@ data class ReceiptModel(
     val driftedCount: Int,
     val netMinutes: Int,
     val stampLabel: String,
-    val stampTone: String, // "CLEAN" | "STEADY" | "QUIET" | "HEAVY"
-    val lines: List<ReceiptLine>
+    val stampTone: String,
+    val lines: List<ReceiptLine>,
+    val timeline: List<TimelineEvent> = emptyList()
 )
 
-/**
- * إيصال اليوم بنفس لغة تذاكر PASS/HOLD: زوايا دائرية نظيفة،
- * وتجويفان نص دايرة على الجنبين عند خط التقطيع المتقطع بين السجل والإجمالي،
- * مع 4 ألوان مختلفة للأختام وحساب عرض ديناميكي آمن بعد الدوران.
- */
 object DailyReceipt {
 
     private data class ReceiptPalette(
@@ -93,11 +99,10 @@ object DailyReceipt {
     )
 
     private fun paletteFor(darkTicket: Boolean): ReceiptPalette = if (darkTicket) {
-        // Light Mode -> تيكت غامق #191D16 فوق مكتب دافي #E2DDD0
         ReceiptPalette(
             desk = Color.parseColor("#E2DDD0"),
             paper = Color.parseColor("#191D16"),
-            border = Color.argb(42, 242, 241, 232),
+            border = Color.argb(38, 242, 241, 232),
             ink = Color.parseColor("#F3EFE2"),
             muted = Color.parseColor("#A9AFA2"),
             dash = Color.parseColor("#4D5347"),
@@ -112,7 +117,6 @@ object DailyReceipt {
             terra = Color.parseColor("#EA897F")
         )
     } else {
-        // Dark Mode -> تيكت كريمي #F3EFE2 فوق خلفية غامقة #0B0D0A
         ReceiptPalette(
             desk = Color.parseColor("#0B0D0A"),
             paper = Color.parseColor("#F3EFE2"),
@@ -132,6 +136,25 @@ object DailyReceipt {
         )
     }
 
+    private fun shiftDateKey(dateStr: String, deltaDays: Int): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val parsed = try {
+            fmt.parse(dateStr) ?: Date()
+        } catch (_: Throwable) {
+            Date()
+        }
+        val cal = Calendar.getInstance().apply {
+            time = parsed
+            add(Calendar.DAY_OF_YEAR, deltaDays)
+        }
+        return fmt.format(cal.time)
+    }
+
+    private fun minuteOfDay(timestampMs: Long): Int {
+        val cal = Calendar.getInstance().apply { timeInMillis = timestampMs }
+        return (cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)).coerceIn(0, 1439)
+    }
+
     fun buildModel(context: Context, date: String): ReceiptModel {
         val dayStats = HistoryStore.dayStatsForDate(context, date)
         val sessions = HistoryStore.sessionsForDate(context, date).sortedBy { it.timestamp }
@@ -140,8 +163,13 @@ object DailyReceipt {
 
         val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
         val lines = ArrayList<ReceiptLine>(sessions.size + checkIns.size)
+        val timeline = ArrayList<TimelineEvent>(sessions.size + checkIns.size)
 
         for (s in sessions) {
+            val endMin = minuteOfDay(s.timestamp)
+            val startMin = (endMin - s.minutes.coerceAtLeast(1)).coerceIn(0, endMin)
+            timeline.add(TimelineEvent("FOCUS", startMin, endMin.coerceAtLeast(startMin + 1)))
+
             val task = s.task.trim()
             val label = if (task.isNotEmpty()) "FOCUS \u00B7 ${task.take(20)}" else "FOCUS SESSION"
             val sub = buildString {
@@ -169,11 +197,13 @@ object DailyReceipt {
         var passMinSum = 0
 
         for (c in checkIns) {
+            val m = minuteOfDay(c.timestamp)
             if (c.decision == "BLOCK") {
                 val matchedSoon = decisionEvents.any { d ->
                     d.pkg == c.pkg && d.timestamp >= c.timestamp && d.timestamp - c.timestamp <= 5 * 60_000L
                 }
                 if (matchedSoon) continue
+                timeline.add(TimelineEvent("HELD", m, (m + 1).coerceAtMost(1440)))
                 lines.add(
                     ReceiptLine(
                         timestamp = c.timestamp,
@@ -185,6 +215,7 @@ object DailyReceipt {
                     )
                 )
             } else if (c.decision == "YES") {
+                timeline.add(TimelineEvent("PASS", m, (m + c.minutes.coerceAtLeast(1)).coerceAtMost(1440)))
                 passesCount++
                 passMinSum += c.minutes
                 if (!c.emergency) {
@@ -212,6 +243,7 @@ object DailyReceipt {
                     )
                 )
             } else {
+                timeline.add(TimelineEvent("HELD", m, (m + 1).coerceAtMost(1440)))
                 deniedCount++
                 lines.add(
                     ReceiptLine(
@@ -261,7 +293,8 @@ object DailyReceipt {
             netMinutes = netMin,
             stampLabel = stampLabel,
             stampTone = stampTone,
-            lines = lines
+            lines = lines,
+            timeline = timeline
         )
     }
 
@@ -276,8 +309,7 @@ object DailyReceipt {
             .build()
     }
 
-    /** يرسم شعار Sovereign Shield (1B) بلون أحادي حاد وآمن للرسم من أي Thread. */
-    private fun drawReceiptMark(canvas: Canvas, cx: Float, cy: Float, scale: Float, ink: Int, @Suppress("UNUSED_PARAMETER") paper: Int) {
+    private fun drawReceiptMark(canvas: Canvas, cx: Float, cy: Float, scale: Float, ink: Int) {
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = ink
@@ -310,6 +342,105 @@ object DailyReceipt {
         canvas.drawPath(torso, fillPaint)
         canvas.drawCircle(50f, 32.0f, 7.0f, fillPaint)
         canvas.restore()
+    }
+
+    private fun drawDayTimelineLedger(
+        canvas: Canvas,
+        left: Float,
+        right: Float,
+        topY: Float,
+        scale: Float,
+        pal: ReceiptPalette,
+        events: List<TimelineEvent>
+    ): Float {
+        val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = pal.div
+            strokeWidth = 1.0f * scale
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 7.9f * scale
+            color = pal.muted
+            letterSpacing = 0.08f
+        }
+        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = pal.div
+            strokeWidth = 0.85f * scale
+        }
+        val eventPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val passStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = pal.ink
+            strokeWidth = 1.0f * scale
+        }
+
+        val w = right - left
+        var y = topY
+        canvas.drawLine(left, y, right, y, rulePaint)
+        y += 12f * scale
+
+        labelPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("DAY TIMELINE", left, y, labelPaint)
+        labelPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("00:00 \u2014 24:00", right, y, labelPaint)
+        labelPaint.letterSpacing = 0f
+
+        y += 6f * scale
+        val trackTop = y
+        val trackH = 10f * scale
+        val trackBot = trackTop + trackH
+
+        for (h in 0..24) {
+            val x = left + (h.toFloat() / 24f) * w
+            canvas.drawLine(x, trackTop, x, trackBot, tickPaint)
+        }
+
+        for (ev in events) {
+            val x0 = left + (ev.startMin.coerceIn(0, 1440) / 1440f) * w
+            val x1 = left + (ev.endMin.coerceIn(0, 1440) / 1440f) * w
+            when (ev.kind) {
+                "FOCUS" -> {
+                    val endX = maxOf(x1, x0 + 2.5f * scale)
+                    eventPaint.style = Paint.Style.FILL
+                    eventPaint.color = pal.green
+                    eventPaint.alpha = 216
+                    canvas.drawRect(x0, trackTop + 1f * scale, endX, trackBot - 1f * scale, eventPaint)
+                }
+                "HELD" -> {
+                    eventPaint.style = Paint.Style.FILL
+                    eventPaint.color = pal.terra
+                    eventPaint.alpha = 255
+                    val hw = 1.1f * scale
+                    canvas.drawRect(x0 - hw, trackTop, x0 + hw, trackBot, eventPaint)
+                }
+                "PASS" -> {
+                    val endX = maxOf(x1, x0 + 2.6f * scale)
+                    eventPaint.style = Paint.Style.FILL
+                    eventPaint.color = pal.paper
+                    eventPaint.alpha = 255
+                    canvas.drawRect(x0, trackTop + 2f * scale, endX, trackBot - 2f * scale, eventPaint)
+                    canvas.drawRect(x0, trackTop + 2f * scale, endX, trackBot - 2f * scale, passStrokePaint)
+                }
+            }
+        }
+
+        y = trackBot + 10.5f * scale
+        labelPaint.color = pal.foot
+        labelPaint.textSize = 7.6f * scale
+        val axisLabels = listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18", 24 to "24")
+        for ((h, lbl) in axisLabels) {
+            val x = left + (h.toFloat() / 24f) * w
+            labelPaint.textAlign = when (h) {
+                0 -> Paint.Align.LEFT
+                24 -> Paint.Align.RIGHT
+                else -> Paint.Align.CENTER
+            }
+            canvas.drawText(lbl, x, y, labelPaint)
+        }
+
+        y += 6f * scale
+        canvas.drawLine(left, y, right, y, rulePaint)
+        return y
     }
 
     fun renderBitmap(
@@ -362,7 +493,8 @@ object DailyReceipt {
 
         val hasStampTotals = showStamps && (model.doneCount + model.cutoffCount + model.driftedCount > 0)
         val headerHeight = 98f * scale
-        val notchY = py + headerHeight + linesHeight + 10f * scale
+        val timelineBlockHeight = 58f * scale
+        val notchY = py + headerHeight + linesHeight + timelineBlockHeight + 12f * scale
         val stubHeight = (if (hasStampTotals) 178f else 160f) * scale
         val paperBottom = notchY + stubHeight
         val bottomMargin = 16f * scale
@@ -373,7 +505,6 @@ object DailyReceipt {
         val canvas = Canvas(bmp)
         canvas.drawColor(pal.desk)
 
-        // نفس ستايل تذاكر PASS/HOLD: زوايا دائرية + تجويفان نص دايرة على الجنبين عند خط التقطيع.
         val radius = 18f * scale
         val notchR = 9f * scale
         val arcRect = RectF()
@@ -403,13 +534,12 @@ object DailyReceipt {
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.border
             style = Paint.Style.STROKE
-            strokeWidth = 1.2f * scale
+            strokeWidth = 1.0f * scale
         }
         canvas.drawPath(paperPath, paperPaint)
         canvas.drawPath(paperPath, borderPaint)
 
-        // شعار التطبيق بالرسمة الجديدة فوق العنوان.
-        drawReceiptMark(canvas, totalW * 0.5f, py + 24f * scale, 1.0f * scale, pal.ink, pal.paper)
+        drawReceiptMark(canvas, totalW * 0.5f, py + 24f * scale, 1.0f * scale, pal.ink)
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -512,7 +642,9 @@ object DailyReceipt {
             }
         }
 
-        // خط التقطيع المتقطع واصل بين التجويفين على الجنبين.
+        val timelineTop = notchY - timelineBlockHeight - 2f * scale
+        drawDayTimelineLedger(canvas, contentLeft, contentRight, timelineTop, scale, pal, model.timeline)
+
         canvas.drawLine(px + notchR + 6f * scale, notchY, px + pw - notchR - 6f * scale, notchY, dashPaint)
 
         y = notchY + 26f * scale
@@ -546,9 +678,8 @@ object DailyReceipt {
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
-        canvas.drawText("AWARENESS 5.0", contentLeft, y + 12f * scale, textPaint)
+        canvas.drawText("AWARENESS 5.1", contentLeft, y + 12f * scale, textPaint)
 
-        // أربع ألوان مختلفة للأختام الأربعة + قياس ديناميكي آمن بعد الدوران -7 درجات.
         val stampColor = when (model.stampTone) {
             "CLEAN" -> pal.green
             "STEADY" -> pal.steady
@@ -590,8 +721,8 @@ object DailyReceipt {
     private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text
         var end = text.length
-        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) end--
-        return text.substring(0, end).trimEnd() + "…"
+        while (end > 1 && paint.measureText(text.substring(0, end) + "\u2026") > maxWidth) end--
+        return text.substring(0, end).trimEnd() + "\u2026"
     }
 
     fun savePngToUri(
@@ -667,6 +798,7 @@ object DailyReceipt {
         }.start()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     fun showPreviewDialog(
         activity: Activity,
         date: String,
@@ -676,14 +808,16 @@ object DailyReceipt {
         if (activity.isFinishing || activity.isDestroyed) return
         val appCtx = activity.applicationContext
         val darkTicket = Ui.isLight
-        var showingWeekly = false
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        var currentDate = date
         var includeExcuses = false
         var showStamps = true
         var loadedModel: ReceiptModel? = null
-        var loadedWeeklyModel: WeeklyDigestModel? = null
-        var weeklyLoading = false
         var shownBitmap: Bitmap? = null
         var renderToken = 0
+        var showingWeekly = false
+        var loadedWeeklyModel: WeeklyDigestModel? = null
+        var weeklyLoading = false
 
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -696,224 +830,349 @@ object DailyReceipt {
             setPadding(Ui.dp(activity, 18), Ui.dp(activity, 16), Ui.dp(activity, 18), Ui.dp(activity, 16))
         }
 
-        val headerTitle = Ui.singleLineEllipsize(TextView(activity).apply {
+        val headerRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(activity).apply {
             text = "Daily Receipt"
             typeface = Ui.SERIF
             textSize = 22f
             setTextColor(Ui.TEXT)
-        })
-        card.addView(LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(headerTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.circleIconButton(activity, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
-        })
+        }
+        Ui.singleLineEllipsize(titleTv)
+        headerRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(Ui.circleIconButton(activity, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
+        card.addView(headerRow)
 
         val strokePx = Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
-        val segWrap = LinearLayout(activity).apply {
+        val dateNavRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, strokePx)
-            setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 4))
         }
-        val dailySeg = Ui.noBreak(TextView(activity).apply {
-            text = "Daily"
+        val prevDayBtn = TextView(activity).apply {
+            text = "\u2039"
             typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
+            textSize = 18f
             gravity = Gravity.CENTER
-            setPadding(Ui.dp(activity, 12), Ui.dp(activity, 7), Ui.dp(activity, 12), Ui.dp(activity, 7))
+            setTextColor(Ui.TEXT)
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, strokePx)
             isClickable = true
             isFocusable = true
-        })
-        val weeklySeg = Ui.noBreak(TextView(activity).apply {
-            text = "Weekly"
+        }
+        val dateChipTv = TextView(activity).apply {
             typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
+            textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(Ui.dp(activity, 12), Ui.dp(activity, 7), Ui.dp(activity, 12), Ui.dp(activity, 7))
+            setTextColor(Ui.MUTED)
+        }
+        Ui.singleLineEllipsize(dateChipTv)
+        val nextDayBtn = TextView(activity).apply {
+            text = "\u203A"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Ui.TEXT)
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, strokePx)
             isClickable = true
             isFocusable = true
-        })
-        segWrap.addView(dailySeg, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        segWrap.addView(weeklySeg, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        card.addView(
-            segWrap,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(activity, 10)
-            }
-        )
+        }
+        dateNavRow.addView(prevDayBtn, LinearLayout.LayoutParams(Ui.dp(activity, 34), Ui.dp(activity, 30)))
+        dateNavRow.addView(dateChipTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        dateNavRow.addView(nextDayBtn, LinearLayout.LayoutParams(Ui.dp(activity, 34), Ui.dp(activity, 30)))
+        card.addView(dateNavRow)
 
         val previewImg = ImageView(activity).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
 
+        fun updateNavLabels() {
+            val isToday = currentDate >= todayKey
+            nextDayBtn.isEnabled = !isToday
+            nextDayBtn.alpha = if (isToday) 0.35f else 1f
+            dateChipTv.text = if (currentDate == todayKey) {
+                "Today \u00B7 Swipe for past days"
+            } else {
+                try {
+                    val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(currentDate)
+                    if (d != null) SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(d) else currentDate
+                } catch (_: Throwable) {
+                    currentDate
+                }
+            }
+        }
+
+        fun rerender(slideDir: Int = 0) {
+            val m = loadedModel ?: return
+            val token = ++renderToken
+            val incEx = includeExcuses
+            val shSt = showStamps
+            Thread {
+                val bmp = try {
+                    renderBitmap(appCtx, m, incEx, shSt, darkTicket)
+                } catch (_: Throwable) {
+                    null
+                } ?: return@Thread
+                activity.runOnUiThread {
+                    if (!dialog.isShowing || token != renderToken) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                        return@runOnUiThread
+                    }
+                    val old = shownBitmap
+                    shownBitmap = bmp
+                    previewImg.setImageBitmap(bmp)
+                    if (slideDir != 0) {
+                        previewImg.animate().cancel()
+                        previewImg.alpha = 0f
+                        previewImg.translationX = slideDir * Ui.dpf(activity, 28f)
+                        previewImg.animate()
+                            .alpha(1f)
+                            .translationX(0f)
+                            .setDuration(240L)
+                            .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                            .start()
+                    }
+                    if (old != null && old !== bmp && !old.isRecycled) old.recycle()
+                }
+            }.start()
+        }
+
+        fun loadDate(targetDate: String, slideDir: Int) {
+            if (targetDate > todayKey) return
+            currentDate = targetDate
+            updateNavLabels()
+            val token = ++renderToken
+            Thread {
+                val model = buildModel(appCtx, targetDate)
+                activity.runOnUiThread {
+                    if (!dialog.isShowing || token != renderToken) return@runOnUiThread
+                    loadedModel = model
+                    rerender(slideDir)
+                }
+            }.start()
+        }
+
+        prevDayBtn.setOnClickListener {
+            IconAnim.tapBounce(prevDayBtn)
+            loadDate(shiftDateKey(currentDate, -1), slideDir = -1)
+        }
+        nextDayBtn.setOnClickListener {
+            if (currentDate >= todayKey) return@setOnClickListener
+            IconAnim.tapBounce(nextDayBtn)
+            loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
+        }
+
         val toggles = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 8))
+            setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6))
         }
-
-        fun rerender() {
-            val token = ++renderToken
-            if (showingWeekly) {
-                val wm = loadedWeeklyModel ?: return
-                Thread {
-                    val bmp = try {
-                        WeeklyDigest.renderBitmap(appCtx, wm, darkTicket)
-                    } catch (_: Throwable) {
-                        null
-                    } ?: return@Thread
-                    activity.runOnUiThread {
-                        if (!dialog.isShowing || token != renderToken) {
-                            if (!bmp.isRecycled) bmp.recycle()
-                            return@runOnUiThread
-                        }
-                        val old = shownBitmap
-                        shownBitmap = bmp
-                        previewImg.setImageBitmap(bmp)
-                        if (old != null && old !== bmp && !old.isRecycled) old.recycle()
-                    }
-                }.start()
-            } else {
-                val m = loadedModel ?: return
-                val incEx = includeExcuses
-                val shSt = showStamps
-                Thread {
-                    val bmp = try {
-                        renderBitmap(appCtx, m, incEx, shSt, darkTicket)
-                    } catch (_: Throwable) {
-                        null
-                    } ?: return@Thread
-                    activity.runOnUiThread {
-                        if (!dialog.isShowing || token != renderToken) {
-                            if (!bmp.isRecycled) bmp.recycle()
-                            return@runOnUiThread
-                        }
-                        val old = shownBitmap
-                        shownBitmap = bmp
-                        previewImg.setImageBitmap(bmp)
-                        if (old != null && old !== bmp && !old.isRecycled) old.recycle()
-                    }
-                }.start()
-            }
-        }
-
-        fun refreshSegmentUi() {
-            val activeBg = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f))
-            dailySeg.background = if (!showingWeekly) activeBg else null
-            dailySeg.setTextColor(if (!showingWeekly) Ui.TEXT else Ui.MUTED)
-            weeklySeg.background = if (showingWeekly) activeBg else null
-            weeklySeg.setTextColor(if (showingWeekly) Ui.TEXT else Ui.MUTED)
-            headerTitle.text = if (showingWeekly) "Weekly Digest" else "Daily Receipt"
-            toggles.visibility = if (showingWeekly) View.GONE else View.VISIBLE
-        }
-
-        toggles.addView(LinearLayout(activity).apply {
+        val excuseRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
-            addView(TextView(activity).apply {
-                text = "Include excuses"
-                typeface = Ui.SANS
-                textSize = 12.5f
-                setTextColor(Ui.MUTED)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.toggleSwitch(activity, includeExcuses) { checked ->
-                includeExcuses = checked
-                rerender()
-            })
+        }
+        val excuseLbl = TextView(activity).apply {
+            text = "Include excuses"
+            typeface = Ui.SANS
+            textSize = 12.5f
+            setTextColor(Ui.MUTED)
+        }
+        excuseRow.addView(excuseLbl, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        excuseRow.addView(Ui.toggleSwitch(activity, includeExcuses) { checked ->
+            includeExcuses = checked
+            rerender()
         })
-        toggles.addView(LinearLayout(activity).apply {
+        toggles.addView(excuseRow)
+
+        val stampRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
-            addView(TextView(activity).apply {
-                text = "Show stamps"
-                typeface = Ui.SANS
-                textSize = 12.5f
-                setTextColor(Ui.MUTED)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.toggleSwitch(activity, showStamps) { checked ->
-                showStamps = checked
-                rerender()
-            })
+        }
+        val stampLbl = TextView(activity).apply {
+            text = "Show stamps"
+            typeface = Ui.SANS
+            textSize = 12.5f
+            setTextColor(Ui.MUTED)
+        }
+        stampRow.addView(stampLbl, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        stampRow.addView(Ui.toggleSwitch(activity, showStamps) { checked ->
+            showStamps = checked
+            rerender()
         })
+        toggles.addView(stampRow)
         card.addView(toggles)
 
-        dailySeg.setOnClickListener {
-            if (!showingWeekly) return@setOnClickListener
-            IconAnim.tapBounce(it)
-            showingWeekly = false
-            refreshSegmentUi()
-            rerender()
-        }
-        weeklySeg.setOnClickListener {
-            if (showingWeekly) return@setOnClickListener
-            IconAnim.tapBounce(it)
-            showingWeekly = true
-            refreshSegmentUi()
-            if (loadedWeeklyModel != null) {
-                rerender()
-            } else if (!weeklyLoading) {
-                weeklyLoading = true
-                Thread {
-                    val wm = WeeklyDigest.buildModel(appCtx, date)
-                    activity.runOnUiThread {
-                        weeklyLoading = false
-                        if (!dialog.isShowing) return@runOnUiThread
-                        loadedWeeklyModel = wm
-                        if (showingWeekly) rerender()
+        fun renderWeekly() {
+            val wm = loadedWeeklyModel ?: return
+            val token = ++renderToken
+            Thread {
+                val bmp = try {
+                    WeeklyDigest.renderBitmap(appCtx, wm, darkTicket)
+                } catch (_: Throwable) {
+                    null
+                } ?: return@Thread
+                activity.runOnUiThread {
+                    if (!dialog.isShowing || token != renderToken) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                        return@runOnUiThread
                     }
-                }.start()
+                    val old = shownBitmap
+                    shownBitmap = bmp
+                    previewImg.setImageBitmap(bmp)
+                    if (old != null && old !== bmp && !old.isRecycled) old.recycle()
+                }
+            }.start()
+        }
+
+        val weekBtn = TextView(activity).apply {
+            text = "Weekly"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Ui.TEXT)
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, strokePx)
+            isClickable = true
+            isFocusable = true
+            setPadding(Ui.dp(activity, 10), Ui.dp(activity, 6), Ui.dp(activity, 10), Ui.dp(activity, 6))
+        }
+        headerRow.addView(
+            weekBtn,
+            1,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = Ui.dp(activity, 8) }
+        )
+        weekBtn.setOnClickListener {
+            IconAnim.tapBounce(weekBtn)
+            if (showingWeekly) {
+                showingWeekly = false
+                weekBtn.text = "Weekly"
+                titleTv.text = "Daily Receipt"
+                dateNavRow.visibility = View.VISIBLE
+                toggles.visibility = View.VISIBLE
+                rerender()
+            } else {
+                showingWeekly = true
+                weekBtn.text = "Daily"
+                titleTv.text = "Weekly Digest"
+                dateNavRow.visibility = View.GONE
+                toggles.visibility = View.GONE
+                if (loadedWeeklyModel != null) {
+                    renderWeekly()
+                } else if (!weeklyLoading) {
+                    weeklyLoading = true
+                    val anchor = currentDate
+                    Thread {
+                        val wm = try {
+                            WeeklyDigest.buildModel(appCtx, anchor)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        activity.runOnUiThread {
+                            weeklyLoading = false
+                            if (wm == null) return@runOnUiThread
+                            loadedWeeklyModel = wm
+                            if (showingWeekly) renderWeekly()
+                        }
+                    }.start()
+                }
             }
         }
-        refreshSegmentUi()
+
+        val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+        val swipeThreshold = Ui.dpf(activity, 56f)
+        var downX = 0f
+        var downY = 0f
+        var trackingHorizontal = false
 
         val scroller = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
             background = Ui.roundRect(paletteFor(darkTicket).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
             setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (activity.resources.displayMetrics.heightPixels * 0.48f).roundToInt()).apply {
-                topMargin = Ui.dp(activity, 8)
-            }
-            addView(previewImg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
-        card.addView(scroller)
+        scroller.addView(previewImg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        scroller.setOnTouchListener { _, ev ->
+            if (showingWeekly) return@setOnTouchListener false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    trackingHorizontal = false
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - downX
+                    val dy = ev.rawY - downY
+                    if (!trackingHorizontal && abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.4f) {
+                        trackingHorizontal = true
+                    }
+                    if (trackingHorizontal) {
+                        previewImg.translationX = (dx * 0.35f).coerceIn(-Ui.dpf(activity, 64f), Ui.dpf(activity, 64f))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (trackingHorizontal) {
+                        val dx = ev.rawX - downX
+                        trackingHorizontal = false
+                        when {
+                            dx < -swipeThreshold && currentDate < todayKey -> loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
+                            dx > swipeThreshold -> loadDate(shiftDateKey(currentDate, -1), slideDir = -1)
+                            else -> previewImg.animate().translationX(0f).setDuration(180L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
 
-        card.addView(LinearLayout(activity).apply {
+        val maxScrollH = (activity.resources.displayMetrics.heightPixels * 0.48f).roundToInt()
+        card.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxScrollH))
+
+        val actionRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, Ui.dp(activity, 12), 0, 0)
-            addView(Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
-                if (showingWeekly) {
-                    val wm = loadedWeeklyModel ?: return@pillAction
-                    if (onRequestSaveWeekly != null) {
-                        onRequestSaveWeekly(wm, darkTicket)
-                    } else {
-                        WeeklyDigest.shareDigest(activity, wm, darkTicket)
-                    }
+        }
+        actionRow.addView(Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
+            if (showingWeekly) {
+                val wm = loadedWeeklyModel ?: return@pillAction
+                if (onRequestSaveWeekly != null) {
+                    onRequestSaveWeekly(wm, darkTicket)
                 } else {
-                    val m = loadedModel ?: return@pillAction
-                    onRequestSave(m, includeExcuses, showStamps, darkTicket)
-                }
-            }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply { marginEnd = Ui.dp(activity, 8) })
-            addView(Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
-                if (showingWeekly) {
-                    val wm = loadedWeeklyModel ?: return@pillAction
                     WeeklyDigest.shareDigest(activity, wm, darkTicket)
-                } else {
-                    val m = loadedModel ?: return@pillAction
-                    shareReceipt(activity, m, includeExcuses, showStamps, darkTicket)
                 }
-            }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
-        })
+            } else {
+                val m = loadedModel ?: return@pillAction
+                onRequestSave(m, includeExcuses, showStamps, darkTicket)
+            }
+        }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply { marginEnd = Ui.dp(activity, 8) })
+        actionRow.addView(Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
+            if (showingWeekly) {
+                val wm = loadedWeeklyModel ?: return@pillAction
+                WeeklyDigest.shareDigest(activity, wm, darkTicket)
+            } else {
+                val m = loadedModel ?: return@pillAction
+                shareReceipt(activity, m, includeExcuses, showStamps, darkTicket)
+            }
+        }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
+        card.addView(actionRow)
 
         val frame = FrameLayout(activity).apply {
             setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 14), 0)
-            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
+        frame.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         dialog.setContentView(frame)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.setOnDismissListener {
             renderToken++
+            previewImg.animate().cancel()
             previewImg.setImageDrawable(null)
             val old = shownBitmap
             shownBitmap = null
@@ -921,13 +1180,6 @@ object DailyReceipt {
         }
         dialog.show()
 
-        Thread {
-            val model = buildModel(appCtx, date)
-            activity.runOnUiThread {
-                if (!dialog.isShowing) return@runOnUiThread
-                loadedModel = model
-                if (!showingWeekly) rerender()
-            }
-        }.start()
+        loadDate(currentDate, slideDir = 0)
     }
 }

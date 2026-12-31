@@ -109,6 +109,16 @@ object ReceiptAlarm {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         if (Prefs.receiptNotifLastDay(app) == today) return
 
+        // إذن الإشعارات مقفول: مفيش إشعار بيوصل، فمش بنعلّم اليوم كأنه اتبعت.
+        if (AppPermissions.notificationsState(app) != AppPermissions.State.ON) return
+
+        // المنبّه ممكن يوصل بعد نص الليل لو الموبايل كان مقفول. اليوم بقى يوم جديد،
+        // فمش بنبعت إيصال فاضي عنه ولا بنعلّمه؛ بنستنى ميعاد بكرة.
+        val nowCal = Calendar.getInstance()
+        val nowMinute = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE)
+        val dueMinute = Prefs.receiptNotifHour(app) * 60 + Prefs.receiptNotifMinute(app)
+        if (nowMinute < dueMinute - 180) return
+
         val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         ensureChannel(app)
 

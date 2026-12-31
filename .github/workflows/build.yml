@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='49' versionName='5.9'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='50' versionName='5.10'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -146,12 +146,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.9.0
-          name: Awareness 5.9.0
+          tag_name: v5.10.0
+          name: Awareness 5.10.0
           body: |
-            نسخة 5.9: تابات محفوظة بتتبدّل من غير إعادة بناء، وساعة اللاندسكيب بقت مقاسها مظبوط.
-            - **التابات:** `TabPagerView` بيبني كل تاب مرة واحدة ويحتفظ بيه، فالتنقّل بقى فوري، والسحب الأفقي بيحرّك نفس مؤشّر التابات، ومفيش أنيميشنين بيتخانقوا.
-            - **الجلسة (لاندسكيب):** الساعة بقت 60sp من غير `includeFontPadding` فمفيش قطع، والأزرار 48dp حوالين علامة الـ88dp. البورتريه زي ما هو.
-            - **الإحصائيات:** خط `Avg` متقطّع مع مفتاح في رسم الأسبوع، وموجة الإيقاع اليومي (Peak / Drift على 24 ساعة) في كارت الأنماط.
-            - **الكاش:** كل صفحة بتتبني تاني لما بصمة الحالة تتغير (جلسة، بلوكات، تصاريح، ثيم، هدف، يوم مختار)، والإحصاءات بتتحدّث لما الجلسة تخلص أو بلوك يتسجّل.
+            نسخة 5.10: ترتيب التابات بقى Today · Focus · Stats · Apps · Settings.
+            - **الترتيب:** الشريط والأيقونات وصفحات الـpager وكل مسار بيعتمد على رقم التاب بقوا على نفس الترتيب الجديد.
+            - **الدخول المباشر:** أي لينك أو إشعار بيفتح Focus (زرار الرجوع من الجلسة، شاشة الـFocus، الإعدادات) لسه بيوصل على Focus بعد ما بقى تاني تاب.
+            - **الكاش:** بصمة الصفحة بقت شايلة رقم إصدار ترتيب التابات، فأي صفحة اتبنت على الترتيب القديم بتبني نفسها من جديد بدل ما تظهر في المكان الغلط.
+            - **الجلسة والإحصائيات:** زي 5.9 - ساعة اللاندسكيب 60sp من غير قطع، وخط الـAvg وموجة الإيقاع اليومي في الإحصائيات.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         data class AppDetail(val pkg: String, val appLabel: String) : StatsScreen()
     }
 
-    private var currentTab = 0
+    private var currentTab = TODAY_TAB
     private var selectedDayIdx = 6
     private val selectedPackages = mutableSetOf<String>()
     private var allApps: List<Pair<String, String>> = emptyList()
@@ -141,14 +141,14 @@ class MainActivity : Activity() {
         override fun run() {
             tickerActive = false
             when (currentTab) {
-                0 -> {
+                TODAY_TAB -> {
                     updateLiveTimers()
                     if (hasTodayLiveTimer()) {
                         tickerActive = true
                         handler.postDelayed(this, 1000L)
                     }
                 }
-                3 -> {
+                FOCUS_TAB -> {
                     val now = System.currentTimeMillis()
                     if (!focusModeFlow && selectedCountdownPresetId != null) {
                         focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
@@ -594,11 +594,11 @@ class MainActivity : Activity() {
     private fun startTickerIfNeeded() {
         if (tickerActive) return
         when (currentTab) {
-            0 -> if (hasTodayLiveTimer()) {
+            TODAY_TAB -> if (hasTodayLiveTimer()) {
                 tickerActive = true
                 handler.postDelayed(liveTick, 1000L)
             }
-            3 -> {
+            FOCUS_TAB -> {
                 val now = System.currentTimeMillis()
                 val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
                 tickerActive = true
@@ -842,16 +842,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val defs = listOf(
-            "Today" to IconKind.TODAY,
-            "Stats" to IconKind.STATS,
-            "Apps" to IconKind.APPS,
-            "Focus" to IconKind.FOCUS,
-            "Settings" to IconKind.SETTINGS
-        )
-
-        val built = mutableListOf<LinearLayout>()
-        defs.forEachIndexed { idx, (label, kind) ->
+        val built = arrayOfNulls<LinearLayout>(5)
+        TAB_ORDER.forEach { (tabIdx, label, kind) ->
             val iconView = VectorIconView(this, kind, Ui.DIM, filled = false, strokeDp = 1.75f)
             val labelTv = Ui.singleLineEllipsize(TextView(this).apply {
                 text = label
@@ -871,23 +863,23 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     iconView.playTabAnimation()
-                    if (currentTab != idx) {
-                        selectTab(idx, smooth = true)
-                    } else if (idx == STATS_TAB && statsStack.size > 1) {
+                    if (currentTab != tabIdx) {
+                        selectTab(tabIdx, smooth = true)
+                    } else if (tabIdx == STATS_TAB && statsStack.size > 1) {
                         resetStatsStack()
                         rebuildPage(STATS_TAB)
                     }
                 }
             }
-            built.add(item)
+            built[tabIdx] = item
             tabBar.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
-        tabContainers = built
+        tabContainers = built.map { requireNotNull(it) }
         tabBarFrame.addView(tabBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         tabBarFrame.post {
             val innerW = tabBarFrame.width - tabBarFrame.paddingLeft - tabBarFrame.paddingRight
             if (innerW > 0) {
-                tabCellWidthPx = innerW / defs.size
+                tabCellWidthPx = innerW / TAB_ORDER.size
                 val lp = tabIndicator.layoutParams
                 lp.width = tabCellWidthPx
                 tabIndicator.layoutParams = lp
@@ -930,13 +922,12 @@ class MainActivity : Activity() {
     }
 
     private fun updateTabStyles(animateIndicator: Boolean = true) {
-        val kinds = listOf(IconKind.TODAY, IconKind.STATS, IconKind.APPS, IconKind.FOCUS, IconKind.SETTINGS)
         tabContainers.forEachIndexed { idx, view ->
             val active = idx == currentTab
             val iconView = view.getChildAt(0) as VectorIconView
             val labelTv = view.getChildAt(1) as TextView
             iconView.setState(
-                kind = kinds[idx],
+                kind = TAB_KINDS[idx] ?: IconKind.TODAY,
                 tintColor = if (active) Ui.SAGE else Ui.DIM,
                 filled = active,
                 strokeDp = if (active) 2.0f else 1.7f
@@ -1000,6 +991,7 @@ class MainActivity : Activity() {
             }
         }
         val sig = listOf(
+            TAB_LAYOUT_REV,
             today,
             Prefs.themeMode(this),
             Ui.resolveIsLight(this),
@@ -4125,10 +4117,23 @@ class MainActivity : Activity() {
         const val EXTRA_OPEN_RECEIPT_DATE = "open_receipt_date"
         const val EXTRA_SKIP_SPLASH = "skip_splash"
         private const val TODAY_TAB = 0
-        private const val STATS_TAB = 1
-        private const val APPS_TAB = 2
-        private const val FOCUS_TAB = 3
+        private const val FOCUS_TAB = 1
+        private const val STATS_TAB = 2
+        private const val APPS_TAB = 3
         private const val SETTINGS_TAB = 4
+
+        /** ترتيب التابات في الشريط؛ لازم يطابق قيم *_TAB فوق. */
+        private val TAB_ORDER = listOf(
+            Triple(TODAY_TAB, "Today", IconKind.TODAY),
+            Triple(FOCUS_TAB, "Focus", IconKind.FOCUS),
+            Triple(STATS_TAB, "Stats", IconKind.STATS),
+            Triple(APPS_TAB, "Apps", IconKind.APPS),
+            Triple(SETTINGS_TAB, "Settings", IconKind.SETTINGS)
+        )
+        private val TAB_KINDS = TAB_ORDER.associate { it.first to it.third }
+
+        /** بيتغيّر لو ترتيب التابات اتغيّر، عشان مفيش صفحة قديمة تفضل محسوبة إنها طازة. */
+        private const val TAB_LAYOUT_REV = 2
 
         private const val REQ_PICK_AUDIO = 5101
         private const val REQ_EXPORT_BACKUP = 5102

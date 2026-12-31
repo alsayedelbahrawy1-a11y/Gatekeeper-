@@ -136,6 +136,28 @@ class MeridianMarkView(
         super.onDetachedFromWindow()
     }
 
+    /**
+     * كاش للتدرّجات الثابتة (الشعار مرسوم بإحداثيات ثابتة والتكبير على الكانفس)،
+     * بدل ما نبني كائن جديد كل فريم.
+     */
+    private val gradCache = HashMap<String, Shader>()
+
+    private fun cachedLinear(key: String, top: Int, bottom: Int): Shader {
+        gradCache[key]?.let { return it }
+        if (gradCache.size > 32) gradCache.clear()
+        val g = LinearGradient(50f, 15.5f, 50f, 77f, top, bottom, Shader.TileMode.CLAMP)
+        gradCache[key] = g
+        return g
+    }
+
+    private fun cachedRadial(key: String, cx: Float, cy: Float, r: Float, colors: IntArray, stops: FloatArray?): Shader {
+        gradCache[key]?.let { return it }
+        if (gradCache.size > 32) gradCache.clear()
+        val g = RadialGradient(cx, cy, r.coerceAtLeast(1f), colors, stops, Shader.TileMode.CLAMP)
+        gradCache[key] = g
+        return g
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val size = min(width, height).toFloat()
@@ -340,7 +362,8 @@ class MeridianMarkView(
                         (13f + b * 7f) to (0.15f + b * 0.15f)
                     }
                 }
-                haloPaint.shader = RadialGradient(
+                haloPaint.shader = cachedRadial(
+                    "halo:$state:${(haloR * 2f).roundToInt()}:${pearlY.roundToInt()}",
                     50f, pearlY, haloR,
                     intArrayOf(pal.glow, Color.TRANSPARENT),
                     floatArrayOf(0f, 1f),
@@ -351,7 +374,7 @@ class MeridianMarkView(
                 haloPaint.shader = null
             }
 
-            fillPaint.shader = LinearGradient(50f, 15.5f, 50f, 77f, pal.topCol, pal.botCol, Shader.TileMode.CLAMP)
+            fillPaint.shader = cachedLinear("shield:${pal.topCol}:${pal.botCol}", pal.topCol, pal.botCol)
             val shieldAlpha = if (state == MeridianState.FLOW) {
                 (baseAlpha * 0.42f).toInt().coerceIn(0, 255)
             } else {

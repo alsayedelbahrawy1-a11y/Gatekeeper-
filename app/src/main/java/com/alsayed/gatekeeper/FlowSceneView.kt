@@ -145,6 +145,12 @@ class FlowSceneView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // بنوقف لما الشاشة تختفي بس؛ إعادة التشغيل مسؤولية صاحب الشاشة عشان الإيقاف اليدوي ميتلغيش.
+        if (visibility != VISIBLE) stopAnimating()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
@@ -157,12 +163,36 @@ class FlowSceneView(context: Context) : View(context) {
         }
     }
 
+    /**
+     * كاش للتدرّجات: بدل ما نعمل RadialGradient جديد كل فريم (٦٠ في الثانية)،
+     * بنعمل واحد لكل مجموعة معاملات مقرّبة ونعيد استخدامه.
+     */
+    private val gradCache = HashMap<String, RadialGradient>()
+
+    private fun cachedRadial(
+        key: String,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        colors: IntArray,
+        stops: FloatArray?
+    ): RadialGradient {
+        gradCache[key]?.let { return it }
+        if (gradCache.size > 32) gradCache.clear()
+        val g = RadialGradient(cx, cy, r.coerceAtLeast(1f), colors, stops, Shader.TileMode.CLAMP)
+        gradCache[key] = g
+        return g
+    }
+
+    private fun q(v: Float): Int = (v * 24f).roundToInt()
+
     private fun drawTimerMask(canvas: Canvas, w: Float, h: Float, isLand: Boolean) {
         val mx = w * (if (isLand) 0.23f else 0.50f)
         val my = h * (if (isLand) 0.48f else 0.34f)
         val mr = min(w, h) * (if (isLand) 0.56f else 0.42f)
         val base = if (darkMode) Color.rgb(11, 13, 10) else Color.rgb(233, 238, 226)
-        maskPaint.shader = RadialGradient(
+        maskPaint.shader = cachedRadial(
+            "mask:${w.toInt()}:${h.toInt()}:$darkMode",
             mx, my, mr.coerceAtLeast(1f),
             intArrayOf(
                 Color.argb(165, Color.red(base), Color.green(base), Color.blue(base)),
@@ -185,7 +215,8 @@ class FlowSceneView(context: Context) : View(context) {
         bgPaint.color = if (darkMode) Color.parseColor("#0B0D0A") else Color.parseColor("#E9EEE2")
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        fillPaint.shader = RadialGradient(
+        fillPaint.shader = cachedRadial(
+            "rip:${w.toInt()}:${h.toInt()}:$darkMode:${q(d)}",
             cx, cy, (maxR * 1.85f).coerceAtLeast(1f),
             intArrayOf(
                 if (darkMode) Color.argb(((0.45f + d * 0.24f) * 255).toInt(), 44, 62, 42)
@@ -249,7 +280,8 @@ class FlowSceneView(context: Context) : View(context) {
         val spread = 1f + d * 0.55f
         val wideR = (150f + br * 18f) * spread * s
 
-        fillPaint.shader = RadialGradient(
+        fillPaint.shader = cachedRadial(
+            "emb:${w.toInt()}:${h.toInt()}:$darkMode:${q(d)}:${q(br)}",
             cx, cy, wideR.coerceAtLeast(1f),
             intArrayOf(
                 if (darkMode) Color.argb(((0.34f + d * 0.16f) * 255).toInt(), 248, 234, 200)

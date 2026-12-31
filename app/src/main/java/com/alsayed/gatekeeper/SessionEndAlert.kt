@@ -27,6 +27,8 @@ import kotlin.math.sin
 object SessionEndAlert {
 
     private val handler = Handler(Looper.getMainLooper())
+    /** آخر رنّة اتشغّلت، عشان تتوقف قبل تشغيل اللي بعدها. */
+    private var lastRingtone: android.media.Ringtone? = null
 
     private val alarmAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -142,6 +144,12 @@ object SessionEndAlert {
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             val ringtone = if (uri != null) RingtoneManager.getRingtone(app, uri) else null
             if (ringtone != null) {
+                // رنّة سابقة ممكن تكون لسه شغّالة لو اتطلبت مرتين ورا بعض: بنوقفها الأول.
+                try {
+                    lastRingtone?.stop()
+                } catch (_: Throwable) {
+                }
+                lastRingtone = ringtone
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringtone.isLooping = false
                 ringtone.audioAttributes = alarmAttributes
                 ringtone.play()
@@ -150,6 +158,7 @@ object SessionEndAlert {
                         ringtone.stop()
                     } catch (_: Throwable) {
                     } finally {
+                        if (lastRingtone === ringtone) lastRingtone = null
                         onComplete?.invoke()
                     }
                 }, 2500L)

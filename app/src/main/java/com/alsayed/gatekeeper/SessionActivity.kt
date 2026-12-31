@@ -1381,7 +1381,11 @@ class SessionActivity : Activity() {
         cancelHoldToEnd()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        handler.removeCallbacks(flowTick)
         handler.removeCallbacks(recapRunnable)
+        flowSceneRef?.stopAnimating()
+        flowSceneRef = null
+        sceneView = null
         super.onDestroy()
     }
 

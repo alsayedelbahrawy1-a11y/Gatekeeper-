@@ -85,7 +85,9 @@ class GatekeeperService : AccessibilityService() {
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (inTicker) return@OnSharedPreferenceChangeListener
         if (key == null ||
-            key.startsWith("expiry_") ||
+            // expiry_set_ و expiry_min_ بيبدأوا بـ expiry_ كمان، فبنستثنيهم عشان
+            // التصريح الواحد ميعملش ٣ إعادات جدولة.
+            (key.startsWith("expiry_") && !key.startsWith("expiry_set_") && !key.startsWith("expiry_min_")) ||
             key == "session_end_at" ||
             key == "session_paused_left" ||
             key == "session_is_flow" ||
@@ -525,6 +527,8 @@ class GatekeeperService : AccessibilityService() {
         lastWarningSec = -1
         if (view != null) {
             try {
+                // بنلغي أنيميشن الشفافية قبل الإزالة عشان ميفضلش شغّال على فيو متشالة.
+                view.animate().cancel()
                 val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                 wm?.removeView(view)
             } catch (_: Throwable) {

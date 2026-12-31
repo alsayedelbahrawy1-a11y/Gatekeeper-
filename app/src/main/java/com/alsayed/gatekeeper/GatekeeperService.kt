@@ -224,6 +224,12 @@ class GatekeeperService : AccessibilityService() {
             val elapsed = Prefs.flowElapsedMs(this)
             val flowText = if (flowPaused) "flow:${elapsed / 1000L}:p" else "flow:${elapsed / 1000L}"
             DndSync.sync(this, shouldBeActive = flowRunning)
+            // مستوى الصوت بيتطبّق في وضع Flow كمان، مش في العدّاد بس.
+            val wantVolFlow = Prefs.soundVolume(this)
+            if (wantVolFlow != ambientVolume) {
+                ambientVolume = wantVolFlow
+                SessionSound.setTargetVolume(wantVolFlow)
+            }
             val wantKeyFlow = if (flowRunning) Prefs.sessionSound(this) else SessionSound.OFF
             val wantCustomFlow = if (wantKeyFlow == SessionSound.CUSTOM) Prefs.soundCustomUri(this) else ""
             if (wantKeyFlow != ambientKey || wantCustomFlow != ambientCustomUri) {

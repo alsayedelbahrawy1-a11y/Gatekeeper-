@@ -95,7 +95,11 @@ object SessionCountdownNotifier {
             builder
                 .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle("Flow session")
-                .setContentText(if (paused) "Paused \u00B7 ${Ui.formatClock(elapsedMs)} elapsed" else "${Ui.formatClock(elapsedMs)} elapsed")
+                // الخدمة بتحدّث الإشعار كل دقيقة، فالثواني كانت بتظهر متجمّدة: بنعرض الدقايق بس.
+                .setContentText(
+                    if (paused) "Paused \u00B7 ${elapsedMs / 60_000L} min elapsed"
+                    else "${elapsedMs / 60_000L} min elapsed"
+                )
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)

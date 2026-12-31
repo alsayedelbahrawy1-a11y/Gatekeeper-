@@ -41,10 +41,40 @@ class SessionActionReceiver : BroadcastReceiver() {
                 val newEnd = Prefs.addSessionMinutes(app, 5)
                 if (newEnd > System.currentTimeMillis()) {
                     SessionAlarm.schedule(app, newEnd)
+                } else {
+                    // الجلسة خلصت فعلاً: بنطلّق نهايتها بدل ما نسيب إشعار قديم على الشاشة.
+                    SessionEndDispatch.alertIfDue(app)
                 }
             }
         }
+        // الإشعار بيتحدّث من هنا مباشرةً، عشان الأزرار تشتغل حتى لو خدمة إمكانية الوصول مقفولة.
+        syncCountdownNotification(app)
         GatekeeperService.instance?.ensureTickerRunning()
+    }
+
+    /** يعكس حالة الجلسة الحالية على إشعار العدّاد من غير ما يستنى الخدمة. */
+    private fun syncCountdownNotification(app: Context) {
+        try {
+            when {
+                Prefs.isFlowActive(app) || Prefs.isFlowPaused(app) -> {
+                    SessionCountdownNotifier.updateFlow(
+                        app,
+                        Prefs.flowElapsedMs(app),
+                        paused = Prefs.isFlowPaused(app)
+                    )
+                }
+                Prefs.isSessionActive(app) -> {
+                    val total = Prefs.getSessionMinutes(app).coerceAtLeast(1)
+                    SessionCountdownNotifier.update(app, total, Prefs.sessionLeftMs(app), paused = false)
+                }
+                Prefs.isSessionPaused(app) -> {
+                    val total = Prefs.getSessionMinutes(app).coerceAtLeast(1)
+                    SessionCountdownNotifier.update(app, total, Prefs.pausedLeftMs(app), paused = true)
+                }
+                else -> SessionCountdownNotifier.cancel(app)
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     companion object {

@@ -181,8 +181,8 @@ class MainActivity : Activity() {
             selectedCountdownPresetId = savedInstanceState.getString(STATE_SEL_CD_PRESET)
             selectedFlowPresetId = savedInstanceState.getString(STATE_SEL_FLOW_PRESET)
         } else {
-            val receiptDate = intent?.getStringExtra(EXTRA_OPEN_RECEIPT_DATE)
-            if (!receiptDate.isNullOrBlank()) {
+            val receiptDate = Ui.safeDateKey(intent?.getStringExtra(EXTRA_OPEN_RECEIPT_DATE))
+            if (receiptDate != null) {
                 currentTab = 1
                 pendingReceiptOpenDate = receiptDate
             } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
@@ -265,8 +265,8 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (intent == null) return
         setIntent(intent)
-        val receiptDate = intent.getStringExtra(EXTRA_OPEN_RECEIPT_DATE)
-        if (!receiptDate.isNullOrBlank()) {
+        val receiptDate = Ui.safeDateKey(intent.getStringExtra(EXTRA_OPEN_RECEIPT_DATE))
+        if (receiptDate != null) {
             currentTab = 1
             resetStatsStack()
             updateTabStyles()

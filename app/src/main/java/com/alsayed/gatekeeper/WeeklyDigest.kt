@@ -639,7 +639,8 @@ object WeeklyDigest {
             try {
                 bmp = renderBitmap(appCtx, model, darkTicket)
                 val dir = File(appCtx.cacheDir, "receipts").apply { mkdirs() }
-                val file = File(dir, "awareness-weekly-${model.endDate}.png")
+                val safeDate = Ui.safeDateKey(model.endDate) ?: "week"
+                val file = File(dir, "awareness-weekly-$safeDate.png")
                 FileOutputStream(file).use { out ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                     out.flush()

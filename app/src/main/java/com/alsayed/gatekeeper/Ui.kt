@@ -49,6 +49,16 @@ import kotlin.math.roundToInt
 
 object Ui {
     /** نسخة التطبيق من packageManager — المصدر الوحيد لرقم النسخة في الواجهة والتذاكر. */
+    /**
+     * تاريخ بصيغة YYYY-MM-DD بالظبط، أو null لو أي حاجة تانية.
+     * أي Intent من بره التطبيق ممكن يجيب تاريخ مزيّف، فبنفلتره قبل ما يستخدم في مسار ملف.
+     */
+    private val DATE_KEY_RE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    fun safeDateKey(raw: String?): String? {
+        val v = raw?.trim() ?: return null
+        return if (DATE_KEY_RE.matches(v)) v else null
+    }
+
     fun appVersionName(ctx: Context): String = try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
     } catch (_: Exception) {

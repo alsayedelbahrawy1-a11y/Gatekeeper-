@@ -792,7 +792,8 @@ object DailyReceipt {
             try {
                 bmp = renderBitmap(appCtx, model, includeExcuses, showStamps, darkTicket)
                 val dir = File(appCtx.cacheDir, "receipts").apply { mkdirs() }
-                val file = File(dir, "awareness-receipt-${model.date}.png")
+                val safeDate = Ui.safeDateKey(model.date) ?: "receipt"
+                val file = File(dir, "awareness-receipt-$safeDate.png")
                 FileOutputStream(file).use { out ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                     out.flush()

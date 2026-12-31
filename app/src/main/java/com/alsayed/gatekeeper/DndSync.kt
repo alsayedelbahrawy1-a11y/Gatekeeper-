@@ -46,16 +46,33 @@ object DndSync {
     fun restoreIfNeeded(context: Context) {
         val app = context.applicationContext
         if (!Prefs.isDndSetByApp(app)) return
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val granted = try {
+            manager.isNotificationPolicyAccessGranted
+        } catch (_: Throwable) {
+            false
+        }
+        // الإذن مش موجود: بنسيب العلامة زي ما هي، عشان الاسترجاع يتم لما الإذن يرجع مش يضيع.
+        if (!granted) return
+        val current = try {
+            manager.currentInterruptionFilter
+        } catch (_: Throwable) {
+            -1
+        }
+        // لو المستخدم غيّر الوضع بإيده في نص الجلسة، قراره هو اللي يمشي ومش بنرجّع حاجة.
+        if (current != NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+            Prefs.clearDndApplied(app)
+            return
+        }
         val prev = Prefs.getDndPrevFilter(app).let {
             if (it == -1) NotificationManager.INTERRUPTION_FILTER_ALL else it
         }
-        Prefs.clearDndApplied(app)
-        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        try {
-            if (manager.isNotificationPolicyAccessGranted) {
-                manager.setInterruptionFilter(prev)
-            }
+        val restored = try {
+            manager.setInterruptionFilter(prev)
+            true
         } catch (_: Throwable) {
+            false
         }
+        if (restored) Prefs.clearDndApplied(app)
     }
 }

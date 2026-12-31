@@ -52,6 +52,8 @@ object SessionSound {
     private var isPausedByUser = false
     private var pausedByFocusLoss = false
     private var isDucked = false
+    /** إحنا في نص الإيقاف التدريجي: ممنوع نرفع الصوت تاني أو نلغي الإيقاف. */
+    private var isStopping = false
 
     private var currentKey: String = OFF
     private var currentCustomUri: String = ""
@@ -114,6 +116,8 @@ object SessionSound {
                     }
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
+                    // لو الجلسة خلصت والصوت بيقفل، رجوع التركيز الصوتي ميرجّعش الصوت يشتغل تاني.
+                    if (isStopping) return@OnAudioFocusChangeListener
                     isDucked = false
                     if (pausedByFocusLoss && !isPausedByUser) {
                         pausedByFocusLoss = false
@@ -621,6 +625,7 @@ object SessionSound {
     fun stop(immediate: Boolean) {
         stopMonitor()
         cancelCrossfade(keepActiveOnly = true)
+        isStopping = true
         val mp = activePlayer()
         if (immediate || mp == null) {
             releaseAllPlayers()
@@ -657,6 +662,7 @@ object SessionSound {
     }
 
     private fun releaseAllPlayers() {
+        isStopping = false
         engineToken++
         cancelFade()
         cancelCrossfade(keepActiveOnly = false)

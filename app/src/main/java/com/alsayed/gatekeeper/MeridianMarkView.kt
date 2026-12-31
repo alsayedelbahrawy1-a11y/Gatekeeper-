@@ -137,6 +137,23 @@ class MeridianMarkView(
         super.onDetachedFromWindow()
     }
 
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val size = min(width, height).toFloat()
+        if (size <= 0f) return
+        val ox = (width - size) * 0.5f
+        val oy = (height - size) * 0.5f
+        val resolvedMode = when (colorMode) {
+            MeridianColorMode.AUTO -> if (Ui.isLight) MeridianColorMode.LIGHT else MeridianColorMode.DARK
+            else -> colorMode
+        }
+        canvas.save()
+        canvas.translate(ox, oy)
+        drawMark(canvas, size, progress, simTime, state, resolvedMode)
+        canvas.restore()
+    }
+
+    companion object {
     /**
      * كاش للتدرّجات الثابتة (الشعار مرسوم بإحداثيات ثابتة والتكبير على الكانفس)،
      * بدل ما نبني كائن جديد كل فريم.
@@ -159,23 +176,6 @@ class MeridianMarkView(
         return g
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val size = min(width, height).toFloat()
-        if (size <= 0f) return
-        val ox = (width - size) * 0.5f
-        val oy = (height - size) * 0.5f
-        val resolvedMode = when (colorMode) {
-            MeridianColorMode.AUTO -> if (Ui.isLight) MeridianColorMode.LIGHT else MeridianColorMode.DARK
-            else -> colorMode
-        }
-        canvas.save()
-        canvas.translate(ox, oy)
-        drawMark(canvas, size, progress, simTime, state, resolvedMode)
-        canvas.restore()
-    }
-
-    companion object {
         private val leftPath = Path().apply {
             moveTo(42.0f, 76.5f)
             cubicTo(16.5f, 62.0f, 16.5f, 30.0f, 42.0f, 15.5f)

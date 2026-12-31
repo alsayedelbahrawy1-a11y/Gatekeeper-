@@ -64,7 +64,6 @@ class MainActivity : Activity() {
     private var skipNextAppRefresh = false
     private var exportIncludeApiKey = false
     private var pendingReceiptModel: ReceiptModel? = null
-    private var pendingReceiptIncludeExcuses = false
     private var pendingReceiptShowStamps = true
     private var pendingReceiptDarkTicket = false
     private var pendingHadithEntry: Hadith.HadithEntry? = null
@@ -373,9 +372,8 @@ class MainActivity : Activity() {
                         Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
                     }
                 }
-            ) { model, includeExcuses, showStamps, darkTicket ->
+            ) { model, showStamps, darkTicket ->
                 pendingReceiptModel = model
-                pendingReceiptIncludeExcuses = includeExcuses
                 pendingReceiptShowStamps = showStamps
                 pendingReceiptDarkTicket = darkTicket
                 val safeDate = Ui.safeFileToken(model.date, "receipt")
@@ -437,12 +435,11 @@ class MainActivity : Activity() {
 
     private fun handleReceiptSave(uri: Uri) {
         val model = pendingReceiptModel ?: return
-        val incEx = pendingReceiptIncludeExcuses
         val shSt = pendingReceiptShowStamps
         val dkTicket = pendingReceiptDarkTicket
         val appCtx = applicationContext
         Thread {
-            val res = DailyReceipt.savePngToUri(appCtx, uri, model, incEx, shSt, dkTicket)
+            val res = DailyReceipt.savePngToUri(appCtx, uri, model, shSt, dkTicket)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 res.onSuccess {

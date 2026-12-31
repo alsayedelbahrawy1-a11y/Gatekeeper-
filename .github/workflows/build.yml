@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='46' versionName='5.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='47' versionName='5.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -113,7 +113,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "Include excuses" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -146,11 +146,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.6.0
-          name: Awareness 5.6.0
+          tag_name: v5.7.0
+          name: Awareness 5.7.0
           body: |
-            نسخة 5.6: منبه الاستراحة بقى مستمر لحد ما تقفله، والشاشة مش بتطفي في البريك، وأنيميشن البداية بقى يظهر في كل فتح.
-            - **منبه الاستراحة:** خدمة أمامية بصوت منبه حقيقي واهتزاز مستمر وإشعار فيه `Stop alarm` و`Start next session`، وزرار `Stop alarm` جوه شاشة البريك، وحد أمان بيقف لوحده بعد ١٠ دقايق.
-            - **الشاشة:** البريك وشاشة انتهاء البريك بيفضلوا صاحيين لحد ما تقفل المنبه أو تبدأ الجلسة اللي بعدها.
-            - **البداية:** أنيميشن السبلاش بيظهر في كل فتح جديد من الأيقونة، مش مرة واحدة كل عملية، ومش بيتكرر لما ترجع من الخلفية.
+            نسخة 5.7: خط عربي حقيقي للأحاديث، صور أوضح عند الحفظ والمشاركة، والأعذار اتشالت من الإيصالات.
+            - **الخط:** خط أميري بقى مرفق في التطبيق، ونص الحديث ومصدره في شاشة الحجب وفي تذكرة الحديث بقوا بيه.
+            - **جودة الصور:** المعاينة جوه التطبيق زي ما هي، لكن الحفظ والمشاركة بيترسموا بدقة ٥x (عرض ١٨٠٠ بكسل) بخطوط حادة.
+            - **الخصوصية:** الأعذار مبقاش تظهر في الإيصال اليومي ولا في الملخص الأسبوعي، وزرار `Include excuses` اتشال. سجل الأعذار فضل في Stats عندك إنت بس.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -695,10 +695,10 @@ class BlockActivity : Activity() {
         }
         inner.addView(TextView(this).apply {
             text = bodyText
-            typeface = Ui.SERIF
-            textSize = 15f
+            typeface = Ui.ARABIC_SERIF
+            textSize = 16f
             setTextColor(Ui.TEXT)
-            setLineSpacing(Ui.dpf(this@BlockActivity, 4f), 1.25f)
+            setLineSpacing(Ui.dpf(this@BlockActivity, 4f), 1.3f)
             textDirection = View.TEXT_DIRECTION_RTL
             gravity = Gravity.END
         })
@@ -708,8 +708,8 @@ class BlockActivity : Activity() {
             inner.addView(Ui.divider(this, 9))
             inner.addView(TextView(this).apply {
                 text = src
-                typeface = Ui.SANS
-                textSize = 11.5f
+                typeface = Ui.ARABIC_SERIF
+                textSize = 12f
                 setTextColor(Ui.MUTED)
                 textDirection = View.TEXT_DIRECTION_RTL
                 gravity = Gravity.END

@@ -11,10 +11,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextDirectionHeuristics
-import android.text.TextPaint
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -227,23 +223,8 @@ object WeeklyDigest {
         val topAppLabel = topAppEntry?.label ?: "None"
         val topAppCount = topAppEntry?.count ?: 0
 
-        // Most frequent normalized check-in reason
-        data class ReasonAcc(var display: String, var count: Int = 0, var latestTs: Long = 0L)
-        val reasonCounts = HashMap<String, ReasonAcc>()
-        for (c in checkIns) {
-            if (c.decision == "BLOCK" || c.emergency || c.reason.isBlank()) continue
-            val norm = HistoryStore.normalizeReasonKey(c.reason)
-            if (norm.length < 2) continue
-            val acc = reasonCounts.getOrPut(norm) { ReasonAcc(c.reason.trim(), 0, c.timestamp) }
-            acc.count++
-            if (c.timestamp >= acc.latestTs) {
-                acc.latestTs = c.timestamp
-                acc.display = c.reason.trim()
-            }
-        }
-        val topReasonEntry = reasonCounts.values.maxWithOrNull(compareBy<ReasonAcc> { it.count }.thenBy { it.latestTs })
-        val topReasonText = topReasonEntry?.display ?: "None recorded"
-        val topReasonCount = topReasonEntry?.count ?: 0
+        val topReasonText = ""
+        val topReasonCount = 0
 
         val (weekStampLabel, stampTone) = when {
             currFocusTotal == 0 && finalHeld == 0 && finalPasses == 0 -> "QUIET WEEK" to "QUIET"
@@ -293,25 +274,18 @@ object WeeklyDigest {
         canvas.restore()
     }
 
-    private fun buildReasonLayout(text: String, widthPx: Int, paint: TextPaint): StaticLayout {
-        val clean = if (text == "None recorded") text else "\u201C${text.take(140)}\u201D"
-        return StaticLayout.Builder
-            .obtain(clean, 0, clean.length, paint, widthPx.coerceAtLeast(40))
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
-            .setIncludePad(false)
-            .setLineSpacing(2f, 1.15f)
-            .build()
-    }
+    private const val PREVIEW_SCALE = 3.5f
+    private const val EXPORT_SCALE = 5.0f
 
     fun renderBitmap(
         context: Context,
         model: WeeklyDigestModel,
-        darkTicket: Boolean = Ui.isLight
+        darkTicket: Boolean = Ui.isLight,
+        forExport: Boolean = false
     ): Bitmap {
         Ui.initFonts(context)
         val pal = paletteFor(darkTicket)
-        val scale = 3.5f
+        val scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
         val logW = 360f
         val px = 14f * scale
         val py = 14f * scale
@@ -319,18 +293,10 @@ object WeeklyDigest {
         val innerPad = 18f * scale
         val contentLeft = px + innerPad
         val contentRight = px + pw - innerPad
-        val contentWidth = (contentRight - contentLeft).roundToInt()
-
-        val reasonPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            color = pal.boxTxt
-            textSize = 11.2f * scale
-            typeface = Ui.SANS
-        }
-        val reasonLayout = buildReasonLayout(model.topReason, contentWidth - (18f * scale).roundToInt(), reasonPaint)
 
         val headerH = 98f * scale
         val heroAndBarsH = 128f * scale
-        val insightsH = 92f * scale + reasonLayout.height + 24f * scale
+        val insightsH = 65f * scale
         val notchY = py + headerH + heroAndBarsH + insightsH
         val stubH = 144f * scale
         val paperBottom = notchY + stubH
@@ -378,7 +344,7 @@ object WeeklyDigest {
 
         drawMark(canvas, totalW * 0.5f, py + 24f * scale, 1.0f * scale, pal.ink)
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.div
             strokeWidth = 1f * scale
@@ -485,29 +451,6 @@ object WeeklyDigest {
         textPaint.color = pal.terra
         canvas.drawText(if (model.topTemptedCount > 0) "${model.topTemptedCount} tries" else "-", contentRight, y, textPaint)
 
-        // Most frequent check-in reason
-        y += 24f * scale
-        textPaint.textAlign = Paint.Align.LEFT
-        textPaint.typeface = Typeface.MONOSPACE
-        textPaint.textSize = 9.4f * scale
-        textPaint.color = pal.muted
-        canvas.drawText("MOST FREQUENT CHECK-IN REASON", contentLeft, y, textPaint)
-        if (model.topReasonCount > 0) {
-            textPaint.textAlign = Paint.Align.RIGHT
-            textPaint.color = pal.muted
-            canvas.drawText("x${model.topReasonCount}", contentRight, y, textPaint)
-        }
-
-        y += 8f * scale
-        val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.boxBg }
-        val boxRect = RectF(contentLeft, y, contentRight, y + reasonLayout.height + 14f * scale)
-        canvas.drawRoundRect(boxRect, 7f * scale, 7f * scale, boxPaint)
-        canvas.save()
-        canvas.translate(contentLeft + 9f * scale, y + 7f * scale)
-        reasonLayout.draw(canvas)
-        canvas.restore()
-
-        // Perforation line
         canvas.drawLine(px + notchR + 6f * scale, notchY, px + pw - notchR - 6f * scale, notchY, dashPaint)
 
         y = notchY + 26f * scale
@@ -587,7 +530,7 @@ object WeeklyDigest {
         model: WeeklyDigestModel,
         darkTicket: Boolean = Ui.isLight
     ): Result<Unit> = TicketShare.savePngToUri(context, uri, "Could not save weekly digest.") {
-        renderBitmap(context, model, darkTicket)
+        renderBitmap(context, model, darkTicket, forExport = true)
     }
 
     fun shareDigest(
@@ -602,6 +545,6 @@ object WeeklyDigest {
             clipLabel = "Awareness Weekly Digest",
             chooserTitle = "Share Weekly Digest",
             errorFallback = "Could not share weekly digest"
-        ) { ctx -> renderBitmap(ctx, model, darkTicket) }
+        ) { ctx -> renderBitmap(ctx, model, darkTicket, forExport = true) }
     }
 }

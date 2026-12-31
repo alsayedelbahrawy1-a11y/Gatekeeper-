@@ -14,10 +14,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextDirectionHeuristics
-import android.text.TextPaint
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -234,7 +230,7 @@ object DailyReceipt {
                         valueText = "${c.minutes}m",
                         subText = subTxt,
                         outcome = if (c.emergency) "" else c.outcome,
-                        excuse = if (c.emergency) "" else c.reason.trim()
+                        excuse = ""
                     )
                 )
             } else {
@@ -247,7 +243,7 @@ object DailyReceipt {
                         kind = "DENIED",
                         label = c.appLabel.uppercase(Locale.US).take(18),
                         valueText = "DENIED",
-                        excuse = c.reason.trim()
+                        excuse = ""
                     )
                 )
             }
@@ -291,17 +287,6 @@ object DailyReceipt {
             lines = lines,
             timeline = timeline
         )
-    }
-
-    private fun buildExcuseLayout(text: String, widthPx: Int, paint: TextPaint): StaticLayout {
-        val clean = "\u201C${text.trim().take(180)}\u201D"
-        return StaticLayout.Builder
-            .obtain(clean, 0, clean.length, paint, widthPx.coerceAtLeast(40))
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
-            .setIncludePad(false)
-            .setLineSpacing(2f, 1.15f)
-            .build()
     }
 
     private fun drawReceiptMark(canvas: Canvas, cx: Float, cy: Float, scale: Float, ink: Int) {
@@ -423,29 +408,31 @@ object DailyReceipt {
         return y
     }
 
-    private const val BASE_SCALE = 3.5f
-    private const val MAX_BITMAP_HEIGHT_PX = 4096
+    private const val PREVIEW_SCALE = 3.5f
+    private const val EXPORT_SCALE = 5.0f
+    private const val MAX_PREVIEW_HEIGHT_PX = 4096
+    private const val MAX_EXPORT_HEIGHT_PX = 10000
 
     fun renderBitmap(
         context: Context,
         model: ReceiptModel,
-        includeExcuses: Boolean,
         showStamps: Boolean,
-        darkTicket: Boolean = Ui.isLight
+        darkTicket: Boolean = Ui.isLight,
+        forExport: Boolean = false
     ): Bitmap {
         Ui.initFonts(context)
         val pal = paletteFor(darkTicket)
         val logW = 360f
+        val maxH = if (forExport) MAX_EXPORT_HEIGHT_PX else MAX_PREVIEW_HEIGHT_PX
         val hasStampTotals = showStamps && (model.doneCount + model.cutoffCount + model.driftedCount > 0)
 
-        var scale = BASE_SCALE
+        var scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
         var px = 0f
         var py = 0f
         var pw = 0f
         var contentLeft = 0f
         var contentRight = 0f
         var labelLeft = 0f
-        var excuseLayouts = ArrayList<StaticLayout?>(model.lines.size)
         var timelineBlockHeight = 0f
         var notchY = 0f
         var paperBottom = 0f
@@ -461,15 +448,7 @@ object DailyReceipt {
             contentRight = px + pw - innerPad
             val timeColW = 42f * scale
             labelLeft = contentLeft + timeColW
-            val excuseWidth = (contentRight - labelLeft - 14f * scale).roundToInt()
 
-            val excusePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-                color = pal.excuseTxt
-                textSize = 11.2f * scale
-                typeface = Ui.SANS
-            }
-
-            excuseLayouts = ArrayList<StaticLayout?>(model.lines.size)
             var linesHeight = 0f
             if (model.lines.isEmpty()) {
                 linesHeight = 46f * scale
@@ -478,13 +457,6 @@ object DailyReceipt {
                     var rowH = 22f * scale
                     val hasSub = item.subText.isNotBlank() || (showStamps && item.outcome.isNotBlank())
                     if (hasSub) rowH += 14f * scale
-                    if (includeExcuses && item.excuse.isNotBlank()) {
-                        val lay = buildExcuseLayout(item.excuse, excuseWidth, excusePaint)
-                        excuseLayouts.add(lay)
-                        rowH += lay.height + 16f * scale
-                    } else {
-                        excuseLayouts.add(null)
-                    }
                     rowH += 7f * scale
                     linesHeight += rowH
                 }
@@ -499,11 +471,11 @@ object DailyReceipt {
             totalW = (logW * scale).roundToInt().coerceAtLeast(1)
             totalH = (paperBottom + bottomMargin).roundToInt().coerceAtLeast(1)
 
-            if (totalH <= MAX_BITMAP_HEIGHT_PX || scale <= 0.5f) break
-            val shrink = (MAX_BITMAP_HEIGHT_PX * 0.96f) / totalH.toFloat()
-            scale = (scale * shrink).coerceAtLeast(0.5f)
+            if (totalH <= maxH || scale <= 0.6f) break
+            val shrink = (maxH * 0.96f) / totalH.toFloat()
+            scale = (scale * shrink).coerceAtLeast(0.6f)
         }
-        totalH = totalH.coerceAtMost(MAX_BITMAP_HEIGHT_PX)
+        totalH = totalH.coerceAtMost(maxH)
 
         val bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -545,7 +517,7 @@ object DailyReceipt {
 
         drawReceiptMark(canvas, totalW * 0.5f, py + 24f * scale, 1.0f * scale, pal.ink)
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.div
             strokeWidth = 1f * scale
@@ -583,9 +555,7 @@ object DailyReceipt {
             textPaint.color = pal.muted
             canvas.drawText("No activity recorded on this day.", totalW * 0.5f, y + 8f * scale, textPaint)
         } else {
-            val rect = RectF()
-            val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.excuseBg }
-            model.lines.forEachIndexed { idx, item ->
+            for (item in model.lines) {
                 textPaint.textAlign = Paint.Align.LEFT
                 textPaint.typeface = Typeface.MONOSPACE
                 textPaint.textSize = 10f * scale
@@ -628,18 +598,6 @@ object DailyReceipt {
                         }
                         canvas.drawText("[${item.outcome}]", contentRight, y, textPaint)
                     }
-                }
-
-                val lay = excuseLayouts.getOrNull(idx)
-                if (lay != null) {
-                    y += 7f * scale
-                    rect.set(labelLeft, y, contentRight, y + lay.height + 10f * scale)
-                    canvas.drawRoundRect(rect, 6f * scale, 6f * scale, boxPaint)
-                    canvas.save()
-                    canvas.translate(labelLeft + 7f * scale, y + 5f * scale)
-                    lay.draw(canvas)
-                    canvas.restore()
-                    y += lay.height + 11f * scale
                 }
 
                 y += 22f * scale
@@ -733,17 +691,15 @@ object DailyReceipt {
         context: Context,
         uri: Uri,
         model: ReceiptModel,
-        includeExcuses: Boolean,
         showStamps: Boolean,
         darkTicket: Boolean = Ui.isLight
     ): Result<Unit> = TicketShare.savePngToUri(context, uri, "Could not save receipt.") {
-        renderBitmap(context, model, includeExcuses, showStamps, darkTicket)
+        renderBitmap(context, model, showStamps, darkTicket, forExport = true)
     }
 
     fun shareReceipt(
         activity: Activity,
         model: ReceiptModel,
-        includeExcuses: Boolean,
         showStamps: Boolean,
         darkTicket: Boolean = Ui.isLight
     ) {
@@ -754,7 +710,7 @@ object DailyReceipt {
             clipLabel = "Awareness Receipt",
             chooserTitle = "Share Daily Receipt",
             errorFallback = "Could not share receipt"
-        ) { ctx -> renderBitmap(ctx, model, includeExcuses, showStamps, darkTicket) }
+        ) { ctx -> renderBitmap(ctx, model, showStamps, darkTicket, forExport = true) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -762,14 +718,13 @@ object DailyReceipt {
         activity: Activity,
         date: String,
         onRequestSaveWeekly: ((WeeklyDigestModel, Boolean) -> Unit)? = null,
-        onRequestSave: (ReceiptModel, Boolean, Boolean, Boolean) -> Unit
+        onRequestSave: (ReceiptModel, Boolean, Boolean) -> Unit
     ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
         val darkTicket = Ui.isLight
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         var currentDate = if (Ui.isValidDateKey(date) && date <= todayKey) date else todayKey
-        var includeExcuses = false
         var showStamps = true
         var loadedModel: ReceiptModel? = null
         var dailyLoading = false
@@ -882,11 +837,10 @@ object DailyReceipt {
         fun rerender(slideDir: Int = 0) {
             val m = loadedModel ?: return
             val token = ++renderToken
-            val incEx = includeExcuses
             val shSt = showStamps
             Thread {
                 val bmp = try {
-                    renderBitmap(appCtx, m, incEx, shSt, darkTicket)
+                    renderBitmap(appCtx, m, shSt, darkTicket, forExport = false)
                 } catch (_: Throwable) {
                     null
                 } ?: return@Thread
@@ -952,24 +906,6 @@ object DailyReceipt {
             orientation = LinearLayout.VERTICAL
             setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6))
         }
-        val excuseRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
-        }
-        val excuseLbl = TextView(activity).apply {
-            text = "Include excuses"
-            typeface = Ui.SANS
-            textSize = 12.5f
-            setTextColor(Ui.MUTED)
-        }
-        excuseRow.addView(excuseLbl, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        excuseRow.addView(Ui.toggleSwitch(activity, includeExcuses) { checked ->
-            includeExcuses = checked
-            rerender()
-        })
-        toggles.addView(excuseRow)
-
         val stampRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -994,7 +930,7 @@ object DailyReceipt {
             val token = ++renderToken
             Thread {
                 val bmp = try {
-                    WeeklyDigest.renderBitmap(appCtx, wm, darkTicket)
+                    WeeklyDigest.renderBitmap(appCtx, wm, darkTicket, forExport = false)
                 } catch (_: Throwable) {
                     null
                 } ?: return@Thread
@@ -1144,7 +1080,7 @@ object DailyReceipt {
                 }
             } else {
                 val m = loadedModel ?: return@pillAction
-                onRequestSave(m, includeExcuses, showStamps, darkTicket)
+                onRequestSave(m, showStamps, darkTicket)
             }
         }
         saveBtnRef = saveBtn
@@ -1155,7 +1091,7 @@ object DailyReceipt {
                 WeeklyDigest.shareDigest(activity, wm, darkTicket)
             } else {
                 val m = loadedModel ?: return@pillAction
-                shareReceipt(activity, m, includeExcuses, showStamps, darkTicket)
+                shareReceipt(activity, m, showStamps, darkTicket)
             }
         }
         shareBtnRef = shareBtn

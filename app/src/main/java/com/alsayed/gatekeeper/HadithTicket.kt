@@ -115,36 +115,26 @@ object HadithTicket {
             .build()
     }
 
+    private const val PREVIEW_SCALE = 3.5f
+    private const val EXPORT_SCALE = 5.0f
+    private const val MAX_PREVIEW_HEIGHT_PX = 4096
+    private const val MAX_EXPORT_HEIGHT_PX = 10000
+
     fun renderBitmap(
         context: Context,
         entry: Hadith.HadithEntry,
-        darkTicket: Boolean = Ui.isLight
+        darkTicket: Boolean = Ui.isLight,
+        forExport: Boolean = false
     ): Bitmap {
         Ui.initFonts(context)
         val pal = paletteFor(darkTicket)
-        val scale = 3.5f
         val logW = 360f
-        val px = 14f * scale
-        val py = 14f * scale
-        val pw = (logW - 28f) * scale
-        val innerPad = 20f * scale
-        val contentLeft = px + innerPad
-        val contentRight = px + pw - innerPad
-        val contentW = (contentRight - contentLeft).roundToInt()
-
+        val maxH = if (forExport) MAX_EXPORT_HEIGHT_PX else MAX_PREVIEW_HEIGHT_PX
         val quoteText = if (entry.arabic.isNotBlank()) {
             "\u00AB${entry.arabic.trim()}\u00BB"
         } else {
             entry.display.trim()
         }
-
-        val hadithPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            color = pal.ink
-            textSize = (if (quoteText.length > 180) 17.5f else 21f) * scale
-            typeface = Ui.ARABIC_SERIF
-        }
-        val quoteLayout = buildCenteredArabicLayout(quoteText, contentW, hadithPaint, 1.38f)
-
         val narratorStr = if (entry.narrator.isNotBlank()) "عن ${entry.narrator.trim()}" else ""
         val sourceParts = ArrayList<String>(3)
         if (entry.attribution.isNotBlank()) {
@@ -156,28 +146,62 @@ object HadithTicket {
         if (entry.grade.isNotBlank()) sourceParts.add(entry.grade)
         val sourceStr = sourceParts.joinToString(" \u00B7 ")
 
-        val narratorPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            color = pal.ink
-            textSize = 13.5f * scale
-            typeface = Ui.ARABIC_SERIF
-        }
-        val sourcePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            color = pal.muted
-            textSize = 10.5f * scale
-            typeface = Ui.SANS
-        }
-        val narratorLayout = if (narratorStr.isNotEmpty()) buildCenteredArabicLayout(narratorStr, contentW, narratorPaint, 1.25f) else null
-        val sourceLayout = if (sourceStr.isNotEmpty()) buildCenteredArabicLayout(sourceStr, contentW, sourcePaint, 1.25f) else null
+        var scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
+        var px = 0f
+        var py = 0f
+        var pw = 0f
+        var contentLeft = 0f
+        var contentRight = 0f
+        var quoteLayout: StaticLayout? = null
+        var narratorLayout: StaticLayout? = null
+        var sourceLayout: StaticLayout? = null
+        var notchY = 0f
+        var paperBottom = 0f
+        var totalW = 1
+        var totalH = 1
 
-        val headerH = 122f * scale
-        val notchY = py + headerH + quoteLayout.height + 24f * scale
-        val stubMetaH = (narratorLayout?.height ?: 0) + (sourceLayout?.height ?: 0) + 22f * scale
-        val stubH = stubMetaH + 64f * scale
-        val paperBottom = notchY + stubH
-        val bottomMargin = 16f * scale
+        for (attempt in 0 until 4) {
+            px = 14f * scale
+            py = 14f * scale
+            pw = (logW - 28f) * scale
+            val innerPad = 20f * scale
+            contentLeft = px + innerPad
+            contentRight = px + pw - innerPad
+            val contentW = (contentRight - contentLeft).roundToInt()
 
-        val totalW = (logW * scale).roundToInt()
-        val totalH = (paperBottom + bottomMargin).roundToInt()
+            val hadithPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+                color = pal.ink
+                textSize = (if (quoteText.length > 180) 17.5f else 21f) * scale
+                typeface = Ui.ARABIC_SERIF
+            }
+            quoteLayout = buildCenteredArabicLayout(quoteText, contentW, hadithPaint, 1.38f)
+
+            val narratorPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+                color = pal.ink
+                textSize = 13.5f * scale
+                typeface = Ui.ARABIC_SERIF
+            }
+            val sourcePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+                color = pal.muted
+                textSize = 11f * scale
+                typeface = Ui.ARABIC_SERIF
+            }
+            narratorLayout = if (narratorStr.isNotEmpty()) buildCenteredArabicLayout(narratorStr, contentW, narratorPaint, 1.25f) else null
+            sourceLayout = if (sourceStr.isNotEmpty()) buildCenteredArabicLayout(sourceStr, contentW, sourcePaint, 1.25f) else null
+
+            val headerH = 122f * scale
+            notchY = py + headerH + quoteLayout.height + 24f * scale
+            val stubMetaH = (narratorLayout?.height ?: 0) + (sourceLayout?.height ?: 0) + 22f * scale
+            val stubH = stubMetaH + 64f * scale
+            paperBottom = notchY + stubH
+            val bottomMargin = 16f * scale
+
+            totalW = (logW * scale).roundToInt().coerceAtLeast(1)
+            totalH = (paperBottom + bottomMargin).roundToInt().coerceAtLeast(1)
+            if (totalH <= maxH || scale <= 0.75f) break
+            scale = (scale * (maxH * 0.96f) / totalH.toFloat()).coerceAtLeast(0.75f)
+        }
+        totalH = totalH.coerceAtMost(maxH)
         val bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(pal.desk)
@@ -218,7 +242,7 @@ object HadithTicket {
 
         drawGoldShield(canvas, totalW * 0.5f, py + 32f * scale, 46f * scale, pal)
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.div
             strokeWidth = 1f * scale
@@ -259,7 +283,7 @@ object HadithTicket {
         y += 10f * scale
         canvas.save()
         canvas.translate(contentLeft, y)
-        quoteLayout.draw(canvas)
+        quoteLayout?.draw(canvas)
         canvas.restore()
 
         canvas.drawLine(px + notchR + 6f * scale, notchY, px + pw - notchR - 6f * scale, notchY, dashPaint)
@@ -324,7 +348,7 @@ object HadithTicket {
         entry: Hadith.HadithEntry,
         darkTicket: Boolean = Ui.isLight
     ): Result<Unit> = TicketShare.savePngToUri(context, uri, "Could not save hadith card.") {
-        renderBitmap(context, entry, darkTicket)
+        renderBitmap(context, entry, darkTicket, forExport = true)
     }
 
     fun shareCard(
@@ -339,7 +363,7 @@ object HadithTicket {
             chooserTitle = "Share Hadith Card",
             errorFallback = "Could not share card"
         ) { appCtx ->
-            renderBitmap(appCtx, entry, darkTicket)
+            renderBitmap(appCtx, entry, darkTicket, forExport = true)
         }
     }
 
@@ -464,7 +488,7 @@ object HadithTicket {
 
         Thread {
             val bmp = try {
-                renderBitmap(appCtx, entry, darkTicket)
+                renderBitmap(appCtx, entry, darkTicket, forExport = false)
             } catch (_: Throwable) {
                 null
             } ?: return@Thread

@@ -134,9 +134,11 @@ class BlockActivity : Activity() {
     private fun completeExpiredSessionIfNeeded(): Boolean {
         val endedAt = Prefs.getSessionEnd(this)
         if (endedAt in 1L..System.currentTimeMillis()) {
-            SessionEndDispatch.alertIfDue(this)
-            SessionAlarm.cancel(this)
-            Prefs.completeSessionPendingBreak(this)
+            // alertIfDue بياخد الجلسة ويتعامل معاها بشكل ذري، فمش بنكمّل بعده تاني.
+            if (!SessionEndDispatch.alertIfDue(this)) {
+                SessionAlarm.cancel(this)
+                Prefs.completeSessionPendingBreak(this)
+            }
             return true
         }
         return false
@@ -2052,6 +2054,11 @@ class BlockActivity : Activity() {
     }
 
     private fun launchUnlockedApp() {
+        // التصريح ممكن يكون خلص، أو جلسة تركيز بدأت وإحنا في نص التمزيق: مش بنفتح التطبيق ساعتها.
+        if (Prefs.getExpiry(this, targetPkg) <= System.currentTimeMillis() || Prefs.isAnySessionLive(this)) {
+            buildScreen()
+            return
+        }
         val launch = packageManager.getLaunchIntentForPackage(targetPkg)
         if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

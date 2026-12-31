@@ -15,8 +15,8 @@ android {
         applicationId = "com.alsayed.gatekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 51
-        versionName = "5.11"
+        versionCode = 52
+        versionName = "5.12"
     }
 
     signingConfigs {
@@ -54,4 +54,5 @@ android {
 dependencies {
     // NotificationManagerCompat.areNotificationsEnabled() لقراءة حالة إذن الإشعارات.
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
 }

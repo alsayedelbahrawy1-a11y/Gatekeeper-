@@ -123,6 +123,12 @@ class BlockActivity : Activity() {
 
     private fun lockScreenIsDark(): Boolean = !Ui.isLight || Prefs.isKeepFocusDarkEnabled(this)
 
+    private fun applyBarsForContent(dark: Boolean) {
+        val nav = if (dark) Color.parseColor("#131C16") else Ui.BG
+        val bg = if (dark) Color.parseColor("#0F1714") else Ui.BG
+        Ui.applyWindowBars(this, dark = dark, navColor = nav, bgColor = bg)
+    }
+
     private fun disabledSendBg(): Int =
         if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#353B31")
 
@@ -266,7 +272,7 @@ class BlockActivity : Activity() {
             finish()
             return
         }
-        Ui.applyDarkWindow(this)
+        Ui.applyTheme(this)
         val restoreMatches = savedInstanceState != null &&
             savedInstanceState.getString(STATE_PKG, "") == incomingPkg
         resetAndRead(intent, runBreath = !restoreMatches)
@@ -284,6 +290,7 @@ class BlockActivity : Activity() {
         outState.putStringArrayList(STATE_CHAT_TEXT, ArrayList(chatMessages.map { it.text }))
         outState.putBooleanArray(STATE_TURN_FROM, BooleanArray(conversationTurns.size) { conversationTurns[it].fromUser })
         outState.putStringArrayList(STATE_TURN_TEXT, ArrayList(conversationTurns.map { it.text }))
+        outState.putStringArrayList(STATE_TURN_PARTS, ArrayList(conversationTurns.map { it.rawPartsJson ?: "" }))
         outState.putBoolean(STATE_CLARIFY_USED, clarificationUsed)
         outState.putString(STATE_DRAFT, draftReason)
         outState.putString(STATE_ERROR, lastError)
@@ -312,11 +319,13 @@ class BlockActivity : Activity() {
         }
         val turnFrom = state.getBooleanArray(STATE_TURN_FROM)
         val turnText = state.getStringArrayList(STATE_TURN_TEXT)
+        val turnParts = state.getStringArrayList(STATE_TURN_PARTS)
         if (turnFrom != null && turnText != null) {
             conversationTurns.clear()
             val count = minOf(turnFrom.size, turnText.size)
             for (i in 0 until count) {
-                conversationTurns.add(GeminiClient.Turn(turnFrom[i], turnText[i] ?: ""))
+                val rawParts = turnParts?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                conversationTurns.add(GeminiClient.Turn(turnFrom[i], turnText[i] ?: "", rawParts))
             }
         }
         clarificationUsed = state.getBoolean(STATE_CLARIFY_USED, false)
@@ -940,6 +949,7 @@ class BlockActivity : Activity() {
         outer.addView(buildDisabledComposer("Stamp previous pass to continue"))
 
         setContentView(outer)
+        applyBarsForContent(!Ui.isLight)
         Ui.applyStatusBarInset(outer)
     }
 
@@ -1083,6 +1093,7 @@ class BlockActivity : Activity() {
         root.addView(buildLockHomeButton(dark))
 
         setContentView(root)
+        applyBarsForContent(dark)
         Ui.applyStatusBarInset(root)
         handler.post(sessionTick)
     }
@@ -1163,6 +1174,7 @@ class BlockActivity : Activity() {
         })
 
         setContentView(root)
+        applyBarsForContent(dark)
         Ui.applyStatusBarInset(root)
         handler.post(breakTick)
     }
@@ -1365,6 +1377,7 @@ class BlockActivity : Activity() {
         outer.addView(composer)
 
         setContentView(outer)
+        applyBarsForContent(!Ui.isLight)
         Ui.applyStatusBarInset(outer)
         Ui.applyImeBottomPadding(composer)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
@@ -1849,6 +1862,7 @@ class BlockActivity : Activity() {
         outer.addView(buildDisabledComposer("Check-in complete \u00B7 Pull pass to open"))
 
         setContentView(outer)
+        applyBarsForContent(!Ui.isLight)
         Ui.applyStatusBarInset(outer)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -2039,6 +2053,7 @@ class BlockActivity : Activity() {
         outer.addView(buildDisabledComposer("Hold active \u00B7 try again in ${Ui.formatClockShort(holdLeftMs)}", trackHold = true))
 
         setContentView(outer)
+        applyBarsForContent(!Ui.isLight)
         Ui.applyStatusBarInset(outer)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         handler.postDelayed(holdTick, 1000L)
@@ -2129,7 +2144,7 @@ class BlockActivity : Activity() {
                 res.onSuccess { verdict ->
                     conversationTurns.add(GeminiClient.Turn(true, reason))
                     chatMessages.add(ChatBubble(true, reason))
-                    conversationTurns.add(GeminiClient.Turn(false, verdict.raw))
+                    conversationTurns.add(GeminiClient.Turn(false, verdict.raw, verdict.rawPartsJson))
                     chatMessages.add(ChatBubble(false, verdict.reply))
                     draftReason = ""
 
@@ -2242,6 +2257,7 @@ class BlockActivity : Activity() {
         private const val STATE_CHAT_TEXT = "blk_chat_text"
         private const val STATE_TURN_FROM = "blk_turn_from"
         private const val STATE_TURN_TEXT = "blk_turn_text"
+        private const val STATE_TURN_PARTS = "blk_turn_parts"
         private const val STATE_CLARIFY_USED = "blk_clarify"
         private const val STATE_DRAFT = "blk_draft"
         private const val STATE_ERROR = "blk_error"

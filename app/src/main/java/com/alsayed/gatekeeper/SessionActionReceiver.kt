@@ -38,11 +38,11 @@ class SessionActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_ADD_5M -> {
+                val wasActive = Prefs.isSessionActive(app)
                 val newEnd = Prefs.addSessionMinutes(app, 5)
                 if (newEnd > System.currentTimeMillis()) {
                     SessionAlarm.schedule(app, newEnd)
-                } else {
-                    // الجلسة خلصت فعلاً: بنطلّق نهايتها بدل ما نسيب إشعار قديم على الشاشة.
+                } else if (wasActive) {
                     SessionEndDispatch.alertIfDue(app)
                 }
             }

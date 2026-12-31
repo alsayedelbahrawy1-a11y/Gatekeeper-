@@ -124,6 +124,15 @@ class DailyRhythmWaveView(
         typeface = Ui.MONO
         textSize = Ui.dpf(context, 9.5f)
     }
+    private val legendPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = Ui.SANS_MEDIUM
+        textSize = Ui.dpf(context, 10.5f)
+    }
+    private val legendMonoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = Ui.MONO
+        textSize = Ui.dpf(context, 9.0f)
+        textAlign = Paint.Align.RIGHT
+    }
     private val strokePath = Path()
     private val fillPath = Path()
 
@@ -143,7 +152,7 @@ class DailyRhythmWaveView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(w, Ui.dp(context, 118))
+        setMeasuredDimension(w, Ui.dp(context, 130))
     }
 
     private fun drawSmoothWave(
@@ -213,7 +222,26 @@ class DailyRhythmWaveView(
 
         val padL = Ui.dpf(context, 4f)
         val padR = Ui.dpf(context, 4f)
-        val top = Ui.dpf(context, 14f)
+        val legendBaseline = Ui.dpf(context, 12f)
+        val dotR = Ui.dpf(context, 3.2f)
+        val dotCy = legendBaseline - Ui.dpf(context, 3.3f)
+
+        legendPaint.color = Ui.MUTED
+        legendPaint.textAlign = Paint.Align.LEFT
+        dotPaint.color = Ui.SAGE
+        canvas.drawCircle(padL + dotR, dotCy, dotR, dotPaint)
+        val focusLabelX = padL + dotR * 2f + Ui.dpf(context, 5f)
+        canvas.drawText("Focus", focusLabelX, legendBaseline, legendPaint)
+
+        val driftDotX = focusLabelX + legendPaint.measureText("Focus") + Ui.dpf(context, 14f)
+        dotPaint.color = Ui.RED
+        canvas.drawCircle(driftDotX + dotR, dotCy, dotR, dotPaint)
+        canvas.drawText("Drift", driftDotX + dotR * 2f + Ui.dpf(context, 5f), legendBaseline, legendPaint)
+
+        legendMonoPaint.color = Ui.DIM
+        canvas.drawText("24h rhythm", w - padR, legendBaseline, legendMonoPaint)
+
+        val top = Ui.dpf(context, 26f)
         val bottom = h - Ui.dpf(context, 24f)
 
         gridPaint.color = Ui.LINE_STRONG
@@ -222,7 +250,7 @@ class DailyRhythmWaveView(
         val midY = top + (bottom - top) * 0.5f
         canvas.drawLine(padL, midY, w - padR, midY, gridPaint)
 
-        val axisLabels = listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18", 23 to "24")
+        val axisLabels = listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18", 23 to "23")
         axisPaint.color = Ui.DIM
         for ((idx, label) in axisLabels) {
             val x = padL + (idx / 23f) * (w - padL - padR)
@@ -238,11 +266,11 @@ class DailyRhythmWaveView(
         }
 
         if (hasFocus) {
-            val maxFocus = (focusSeries.maxOrNull() ?: 1f).coerceAtLeast(1f)
+            val maxFocus = (focusSeries.maxOrNull() ?: 1f).coerceAtLeast(30f)
             drawSmoothWave(canvas, focusSeries, maxFocus, padL, w - padR, top, bottom, Ui.SAGE, focusLinePaint, true)
         }
         if (hasDrift) {
-            val maxDrift = (driftSeries.maxOrNull() ?: 1f).coerceAtLeast(1f)
+            val maxDrift = (driftSeries.maxOrNull() ?: 1f).coerceAtLeast(4f)
             drawSmoothWave(canvas, driftSeries, maxDrift, padL, w - padR, top, bottom, Ui.RED, driftLinePaint, true)
         }
         if (!hasFocus && !hasDrift) {
@@ -586,6 +614,7 @@ object StatsSubViews {
         ctx: Context,
         app: AppSummary,
         icon: Drawable?,
+        maxHeldRatio: Float = -1f,
         onClick: () -> Unit
     ): LinearLayout {
         // الحجب والرفض مش حاجتين منفصلتين نجمعهما؛ كل محاولة بتتحسب مرة واحدة.
@@ -620,6 +649,31 @@ object StatsSubViews {
                     textSize = 11.5f
                     setTextColor(Ui.MUTED)
                 }))
+                if (maxHeldRatio >= 0f) {
+                    val ratio = maxHeldRatio.coerceIn(0f, 1f)
+                    val track = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(ctx, 2f))
+                        clipToOutline = true
+                        if (ratio > 0f) {
+                            addView(
+                                View(ctx).apply {
+                                    setBackgroundColor(Color.argb(185, Color.red(Ui.RED), Color.green(Ui.RED), Color.blue(Ui.RED)))
+                                },
+                                LinearLayout.LayoutParams(0, Ui.dp(ctx, 3), ratio)
+                            )
+                        }
+                        if (ratio < 1f) {
+                            addView(
+                                View(ctx),
+                                LinearLayout.LayoutParams(0, Ui.dp(ctx, 3), 1f - ratio)
+                            )
+                        }
+                    }
+                    addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 3)).apply {
+                        topMargin = Ui.dp(ctx, 5)
+                    })
+                }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = Ui.dp(ctx, 8)
             })

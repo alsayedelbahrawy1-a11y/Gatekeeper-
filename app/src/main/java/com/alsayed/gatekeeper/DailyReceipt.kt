@@ -736,7 +736,9 @@ object DailyReceipt {
         var renderToken = 0
         var showingWeekly = false
         var loadedWeeklyModel: WeeklyDigestModel? = null
+        var loadedWeeklyAnchor: String? = null
         var weeklyLoading = false
+        var weeklyToken = 0
         var saveBtnRef: View? = null
         var shareBtnRef: View? = null
 
@@ -1092,12 +1094,15 @@ object DailyReceipt {
             toggles.visibility = View.GONE
             priorityCard.visibility = View.GONE
             refreshActionAvailability()
-            if (loadedWeeklyModel != null) {
+            val anchor = currentDate
+            if (loadedWeeklyModel != null && loadedWeeklyAnchor == anchor) {
                 renderWeekly()
-            } else if (!weeklyLoading) {
+            } else {
+                loadedWeeklyModel = null
+                loadedWeeklyAnchor = null
                 weeklyLoading = true
+                val myWeeklyToken = ++weeklyToken
                 refreshActionAvailability()
-                val anchor = currentDate
                 Thread {
                     val wm = try {
                         WeeklyDigest.buildModel(appCtx, anchor)
@@ -1105,9 +1110,11 @@ object DailyReceipt {
                         null
                     }
                     activity.runOnUiThread {
+                        if (myWeeklyToken != weeklyToken) return@runOnUiThread
                         weeklyLoading = false
                         if (wm != null) {
                             loadedWeeklyModel = wm
+                            loadedWeeklyAnchor = anchor
                         } else if (dialog.isShowing && showingWeekly) {
                             Toast.makeText(activity, "Could not load weekly digest", Toast.LENGTH_SHORT).show()
                         }

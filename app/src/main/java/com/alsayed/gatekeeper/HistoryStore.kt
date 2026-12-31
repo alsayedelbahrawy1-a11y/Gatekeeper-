@@ -7,6 +7,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class CheckInEntry(
     val id: String,
@@ -225,6 +226,30 @@ object HistoryStore {
                         put("b", b)
                         put("p", p)
                         put("pm", pm)
+                    }
+                    days.put(date, obj)
+                    writeAtomic(daysFile(app), days.toString())
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    /** Adds focus minutes directly to a specific historical date (used when a session ends right across midnight). */
+    fun addFocusToDay(context: Context, date: String, deltaMinutes: Int) {
+        if (date.isBlank() || deltaMinutes <= 0) return
+        val app = context.applicationContext
+        dayWriter.execute {
+            synchronized(lock) {
+                try {
+                    ensureSeededLocked(app)
+                    val days = readDaysLocked(app)
+                    val prev = days.optJSONObject(date)
+                    val obj = JSONObject().apply {
+                        put("f", (prev?.optInt("f", 0) ?: 0) + deltaMinutes)
+                        put("b", prev?.optInt("b", 0) ?: 0)
+                        put("p", prev?.optInt("p", 0) ?: 0)
+                        put("pm", prev?.optInt("pm", 0) ?: 0)
                     }
                     days.put(date, obj)
                     writeAtomic(daysFile(app), days.toString())
@@ -1151,6 +1176,11 @@ object HistoryStore {
         sessionsArr: JSONArray,
         checkInsArr: JSONArray
     ) {
+        // Flush any queued syncDay/addFocusToDay writes outside lock so they cannot overwrite restored data.
+        try {
+            dayWriter.submit {}.get(2L, TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+        }
         synchronized(lock) {
             writeAtomic(daysFile(context), daysObj.toString())
 

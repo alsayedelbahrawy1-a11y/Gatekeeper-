@@ -43,6 +43,7 @@ class GatekeeperService : AccessibilityService() {
     private var ambientKey: String = SessionSound.OFF
     private var ambientCustomUri: String = ""
     private var ambientVolume: Float = 0.6f
+    private var lastSoundSessionId: String = ""
     private var countdownShown = false
     private var countdownPaused = false
     private var countdownText: String = ""
@@ -215,6 +216,33 @@ class GatekeeperService : AccessibilityService() {
 
     private val syncRunnable = Runnable { syncSessionState() }
 
+    private fun syncAmbientSound(running: Boolean, wantKey: String, wantCustomUri: String) {
+        val wantVol = Prefs.soundVolume(this)
+        if (wantVol != ambientVolume) {
+            ambientVolume = wantVol
+            SessionSound.setTargetVolume(wantVol)
+        }
+        val curSid = if (running) Prefs.sessionId(this) else ""
+        if (!running || wantKey == SessionSound.OFF) {
+            if (ambientKey != SessionSound.OFF) {
+                SessionSound.stop(immediate = false)
+            }
+            ambientKey = SessionSound.OFF
+            ambientCustomUri = ""
+            lastSoundSessionId = ""
+            return
+        }
+        val sessionChanged = curSid.isNotBlank() && curSid != lastSoundSessionId
+        val changed = wantKey != ambientKey || wantCustomUri != ambientCustomUri
+        val needsErrorRecovery = !SessionSound.isActiveFor(wantKey, wantCustomUri) && SessionSound.wasLostByError()
+        if (changed || sessionChanged || needsErrorRecovery) {
+            SessionSound.start(this, wantKey)
+            ambientKey = wantKey
+            ambientCustomUri = wantCustomUri
+            lastSoundSessionId = curSid
+        }
+    }
+
     private fun syncSessionState() {
         val flowRunning = Prefs.isFlowActive(this) && !Prefs.isBreakActive(this)
         val flowPaused = Prefs.isFlowPaused(this)
@@ -224,26 +252,11 @@ class GatekeeperService : AccessibilityService() {
         // جلسة Flow: إشعار تصاعدي هادي (Pause أثناء التشغيل، Resume/Finish عند الإيقاف).
         if (flowRunning || flowPaused) {
             val elapsed = Prefs.flowElapsedMs(this)
-            // الدقايق بس وقت التشغيل، عشان الإشعار ميتحدّثش كل ثانية على الفاضي.
             val flowText = if (flowPaused) "flow:${elapsed / 1000L}:p" else "flow:${elapsed / 60_000L}"
             DndSync.sync(this, shouldBeActive = flowRunning)
-            // مستوى الصوت بيتطبّق في وضع Flow كمان، مش في العدّاد بس.
-            val wantVolFlow = Prefs.soundVolume(this)
-            if (wantVolFlow != ambientVolume) {
-                ambientVolume = wantVolFlow
-                SessionSound.setTargetVolume(wantVolFlow)
-            }
             val wantKeyFlow = if (flowRunning) Prefs.sessionSound(this) else SessionSound.OFF
             val wantCustomFlow = if (wantKeyFlow == SessionSound.CUSTOM) Prefs.soundCustomUri(this) else ""
-            if (wantKeyFlow != ambientKey || wantCustomFlow != ambientCustomUri) {
-                if (wantKeyFlow == SessionSound.OFF) {
-                    SessionSound.stop(immediate = false)
-                } else {
-                    SessionSound.start(this, wantKeyFlow)
-                }
-                ambientKey = wantKeyFlow
-                ambientCustomUri = wantCustomFlow
-            }
+            syncAmbientSound(flowRunning, wantKeyFlow, wantCustomFlow)
             if (!countdownShown || countdownPaused != flowPaused || flowText != countdownText) {
                 SessionCountdownNotifier.updateFlow(this, elapsed, paused = flowPaused)
                 countdownShown = true
@@ -258,22 +271,7 @@ class GatekeeperService : AccessibilityService() {
 
         val wantKey = if (running) Prefs.sessionSound(this) else SessionSound.OFF
         val wantCustomUri = if (wantKey == SessionSound.CUSTOM) Prefs.soundCustomUri(this) else ""
-        val wantVol = Prefs.soundVolume(this)
-
-        if (wantVol != ambientVolume) {
-            ambientVolume = wantVol
-            SessionSound.setTargetVolume(wantVol)
-        }
-
-        if (wantKey != ambientKey || wantCustomUri != ambientCustomUri) {
-            if (wantKey == SessionSound.OFF) {
-                SessionSound.stop(immediate = false)
-            } else {
-                SessionSound.start(this, wantKey)
-            }
-            ambientKey = wantKey
-            ambientCustomUri = wantCustomUri
-        }
+        syncAmbientSound(running, wantKey, wantCustomUri)
 
         val total = Prefs.getSessionMinutes(this).coerceAtLeast(1)
         if (running) {
@@ -643,6 +641,7 @@ class GatekeeperService : AccessibilityService() {
         SessionSound.stop(immediate = true)
         ambientKey = SessionSound.OFF
         ambientCustomUri = ""
+        lastSoundSessionId = ""
         SessionCountdownNotifier.cancel(this)
         countdownShown = false
         countdownPaused = false

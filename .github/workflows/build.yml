@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='51' versionName='5.11'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='52' versionName='5.12'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -113,7 +113,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Lifetime & Daily Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -146,10 +146,16 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.11.0
-          name: Awareness 5.11.0
+          tag_name: v5.12.0
+          name: Awareness 5.12.0
           body: |
-            نسخة 5.11: بادج حالة التصاريح اتشال من هيدر الإعدادات.
-            - **الإعدادات:** البادج اللي كان بيقول `5/5 Ready` جنب كلمة Settings اتشال خالص، مش اتغيّر شكله.
-            - **اللي فضل زي ما هو:** كارت التنبيه اللي بيظهر لما يكون فيه تصاريح ناقصة، وبادج كارت التصاريح، وبادجات كل صف جوه قائمة التصاريح.
+            نسخة 5.12:
+            - **تاب التطبيقات:** اتبنى من جديد على RecyclerView، فالقوايم الطويلة بقت بتتحرك بسلاسة، والبحث و«Most tempted» شغالين زي ما هما، والسهم لسه بيفتح تفاصيل التطبيق.
+            - **الإحصائيات:** اتقسّمت ٤ مناطق: كارت الأسبوع (الرسم + أفضل يوم بالذهبي + بيان الهدف + Focus/Allowed/Held/Passes)، كروت الإيصالات وسجل النشاط جنب بعض، الأنماط بموجة الـ24 ساعة، وأعلى التطبيقات.
+            - **شاشة الحجب:** الـcheck-in بقى يقدر يسأل سؤال متابعة بدل رد واحد ثابت.
+            - **+5 دقايق:** بيشتغل والجلسة متوقفة مؤقتًا.
+            - **منبه الاستراحة:** عارف لو الاستراحة قصيرة ولا طويلة، وبيوقف من الإشعار، ومن الزرار على الشاشة، ومن الجلسة اللي بعدها، ومن «Skip break»، ومن مؤقّت الأمان (١٠ دقايق)، والـwake lock بيتم إطلاقه في كل الحالات.
+            - **الاستيراد:** لو الاستيراد هيشيل تطبيقات محجوبة، بيطلب تحدي فك الحجب قبلها.
+            - **شاشة القفل:** بقت مقروءة في الوضع الغامق والتطبيق على الثيم الفاتح.
+            - **جلسة تعدّي نص الليل:** بتتقسّم على اليومين بدل ما تتحسب كلها على يوم واحد.
           files: app/build/outputs/apk/debug/app-debug.apk

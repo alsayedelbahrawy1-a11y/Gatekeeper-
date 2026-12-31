@@ -15,6 +15,8 @@ class BreakAlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
     private var currentBreakMinutes: Int = 5
+    private var currentIsLongBreak: Boolean = false
+    private var foregroundActive: Boolean = false
 
     private val autoStopRunnable = Runnable {
         stopSelfInternal(repostQuiet = true)
@@ -28,8 +30,7 @@ class BreakAlarmService : Service() {
             return START_NOT_STICKY
         }
 
-        if (ringing) {
-            // المنبه شغّال بالفعل: بنجدّد مؤقّت الأمان بس، مش بنبدأ نسخة تانية فوقه.
+        if (foregroundActive) {
             handler.removeCallbacks(autoStopRunnable)
             handler.postDelayed(autoStopRunnable, MAX_ALARM_DURATION_MS)
             return START_NOT_STICKY
@@ -41,6 +42,8 @@ class BreakAlarmService : Service() {
             Prefs.breakAlarmMinutes(this) > 0 -> Prefs.breakAlarmMinutes(this)
             else -> 5
         }
+        currentIsLongBreak = intent?.getBooleanExtra(EXTRA_BREAK_IS_LONG, Prefs.isBreakAlarmLong(this))
+            ?: Prefs.isBreakAlarmLong(this)
 
         val notification = SessionEndNotifier.buildBreakAlarmNotification(this, currentBreakMinutes)
         try {
@@ -54,15 +57,26 @@ class BreakAlarmService : Service() {
                 startForeground(SessionEndNotifier.BREAK_NOTIFICATION_ID, notification)
             }
         } catch (_: Throwable) {
-            SessionEndNotifier.postBreakAlarmFallback(this, currentBreakMinutes)
-            SessionEndAlert.startBreakAlarmLoop(this)
+            if (ringing && Prefs.isBreakAlarmRinging(this)) {
+                SessionEndNotifier.postBreakAlarmFallback(this, currentBreakMinutes)
+                SessionEndAlert.startBreakAlarmLoop(this)
+            }
             stopSelf()
             return START_NOT_STICKY
         }
 
+        if (!ringing || !Prefs.isBreakAlarmRinging(this)) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Throwable) {
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        foregroundActive = true
         acquireWakeLock()
-        ringing = true
-        Prefs.setBreakAlarmRinging(this, true, currentBreakMinutes)
+        Prefs.setBreakAlarmRinging(this, true, currentBreakMinutes, currentIsLongBreak)
         SessionEndAlert.startBreakAlarmLoop(this)
 
         handler.removeCallbacks(autoStopRunnable)
@@ -94,6 +108,7 @@ class BreakAlarmService : Service() {
 
     private fun stopSelfInternal(repostQuiet: Boolean) {
         handler.removeCallbacks(autoStopRunnable)
+        foregroundActive = false
         ringing = false
         Prefs.setBreakAlarmRinging(this, false)
         SessionEndAlert.stopBreakAlarmLoop()
@@ -112,6 +127,7 @@ class BreakAlarmService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(autoStopRunnable)
+        foregroundActive = false
         ringing = false
         SessionEndAlert.stopBreakAlarmLoop()
         releaseWakeLock()
@@ -122,6 +138,7 @@ class BreakAlarmService : Service() {
         const val ACTION_START = "com.alsayed.gatekeeper.BREAK_ALARM_START"
         const val ACTION_STOP = "com.alsayed.gatekeeper.BREAK_ALARM_STOP"
         const val EXTRA_BREAK_MINUTES = "extra_break_minutes"
+        const val EXTRA_BREAK_IS_LONG = "extra_break_is_long"
         private const val MAX_ALARM_DURATION_MS = 10L * 60_000L
 
         @Volatile
@@ -129,7 +146,12 @@ class BreakAlarmService : Service() {
 
         fun isRinging(): Boolean = ringing
 
-        fun start(context: Context, breakMinutes: Int, allowForegroundService: Boolean = true) {
+        fun start(
+            context: Context,
+            breakMinutes: Int,
+            allowForegroundService: Boolean = true,
+            isLongBreak: Boolean = false
+        ) {
             val app = context.applicationContext
             val safeMinutes = breakMinutes.coerceAtLeast(1)
             if (!allowForegroundService) {
@@ -141,10 +163,11 @@ class BreakAlarmService : Service() {
             }
 
             ringing = true
-            Prefs.setBreakAlarmRinging(app, true, safeMinutes)
+            Prefs.setBreakAlarmRinging(app, true, safeMinutes, isLongBreak)
             val intent = Intent(app, BreakAlarmService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_BREAK_MINUTES, safeMinutes)
+                putExtra(EXTRA_BREAK_IS_LONG, isLongBreak)
             }
             try {
                 app.startForegroundService(intent)

@@ -31,9 +31,9 @@ object SessionEndDispatch {
         onComplete: (() -> Unit)?,
         allowForegroundService: Boolean
     ): Boolean {
-        val breakMinutes = Prefs.claimAndEndBreak(context) ?: return false
+        val (breakMinutes, isLong) = Prefs.claimAndEndBreakPlan(context) ?: return false
         SessionAlarm.cancelBreak(context)
-        BreakAlarmService.start(context, breakMinutes, allowForegroundService)
+        BreakAlarmService.start(context, breakMinutes, allowForegroundService, isLong)
         onComplete?.invoke()
         return true
     }

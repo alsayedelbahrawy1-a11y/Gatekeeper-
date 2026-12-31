@@ -32,8 +32,6 @@ data class WeeklyDigestModel(
     val passMinutes: Int,
     val topTemptedApp: String,
     val topTemptedCount: Int,
-    val topReason: String,
-    val topReasonCount: Int,
     val dailyFocus: List<Pair<String, Int>>,
     val stampLabel: String,
     val stampTone: String // "CLEAN" | "STEADY" | "QUIET" | "HEAVY"
@@ -58,6 +56,7 @@ object WeeklyDigest {
         val boxTxt: Int,
         val barEmpty: Int,
         val green: Int,
+        val gold: Int,
         val steady: Int,
         val quiet: Int,
         val terra: Int
@@ -77,6 +76,7 @@ object WeeklyDigest {
             boxTxt = Color.parseColor("#D5D2C6"),
             barEmpty = Color.parseColor("#2E342A"),
             green = Color.parseColor("#9AD47E"),
+            gold = Color.parseColor("#E2BE78"),
             steady = Color.parseColor("#E8BF6E"),
             quiet = Color.parseColor("#94B4CC"),
             terra = Color.parseColor("#EA897F")
@@ -95,6 +95,7 @@ object WeeklyDigest {
             boxTxt = Color.parseColor("#544F42"),
             barEmpty = Color.parseColor("#DDD6C2"),
             green = Color.parseColor("#2F6B28"),
+            gold = Color.parseColor("#C99D3E"),
             steady = Color.parseColor("#9A6B1A"),
             quiet = Color.parseColor("#4A677D"),
             terra = Color.parseColor("#B5443A")
@@ -223,9 +224,6 @@ object WeeklyDigest {
         val topAppLabel = topAppEntry?.label ?: "None"
         val topAppCount = topAppEntry?.count ?: 0
 
-        val topReasonText = ""
-        val topReasonCount = 0
-
         val (weekStampLabel, stampTone) = when {
             currFocusTotal == 0 && finalHeld == 0 && finalPasses == 0 -> "QUIET WEEK" to "QUIET"
             currFocusTotal >= goalMin * 4 && currFocusTotal >= finalPassMin * 2 -> "CLEAN WEEK" to "CLEAN"
@@ -246,8 +244,6 @@ object WeeklyDigest {
             passMinutes = finalPassMin,
             topTemptedApp = topAppLabel,
             topTemptedCount = topAppCount,
-            topReason = topReasonText,
-            topReasonCount = topReasonCount,
             dailyFocus = dailyFocus,
             stampLabel = weekStampLabel,
             stampTone = stampTone
@@ -407,23 +403,30 @@ object WeeklyDigest {
 
         // 7-day mini sparkline bars
         y += 18f * scale
-        val maxDayMin = (model.dailyFocus.maxOfOrNull { it.second } ?: 0).coerceAtLeast(30)
+        val bestDayVal = model.dailyFocus.maxOfOrNull { it.second } ?: 0
+        val bestDayIdx = if (bestDayVal > 0) model.dailyFocus.indexOfFirst { it.second == bestDayVal } else -1
+        val maxDayMin = bestDayVal.coerceAtLeast(30)
         val barAreaH = 42f * scale
         val colW = (contentRight - contentLeft) / 7f
         val barW = colW * 0.48f
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val barRect = RectF()
         model.dailyFocus.forEachIndexed { idx, (lbl, mins) ->
+            val isBest = idx == bestDayIdx
             val cx = contentLeft + colW * idx + colW * 0.5f
             val h = if (mins > 0) ((mins.toFloat() / maxDayMin.toFloat()) * barAreaH).coerceAtLeast(4f * scale) else 3f * scale
-            barPaint.color = if (mins > 0) pal.green else pal.barEmpty
+            barPaint.color = when {
+                isBest -> pal.gold
+                mins > 0 -> pal.green
+                else -> pal.barEmpty
+            }
             barRect.set(cx - barW * 0.5f, y + barAreaH - h, cx + barW * 0.5f, y + barAreaH)
             canvas.drawRoundRect(barRect, 3f * scale, 3f * scale, barPaint)
 
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.typeface = Ui.MONO
             textPaint.textSize = 8.8f * scale
-            textPaint.color = pal.muted
+            textPaint.color = if (isBest) pal.gold else pal.muted
             canvas.drawText(lbl, cx, y + barAreaH + 12f * scale, textPaint)
         }
 

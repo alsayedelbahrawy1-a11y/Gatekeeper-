@@ -57,15 +57,18 @@ object GeminiClient {
         val isLateNight: Boolean = false
     )
 
+    private data class ModelReply(val text: String, val rawPartsJson: String)
+
     /** سطر واحد في المحادثة: رسالة من المستخدم، أو رد من الحارس. */
-    data class Turn(val fromUser: Boolean, val text: String)
+    data class Turn(val fromUser: Boolean, val text: String, val rawPartsJson: String? = null)
 
     /** القرار + الرد المعروض + الرد الخام زي ما الموديل رجّعه (بيتبعت تاني في المحادثة). */
     data class Verdict(
         val decision: String, // "YES" | "NO" | "ASK"
         val minutes: Int,
         val reply: String,
-        val raw: String
+        val raw: String,
+        val rawPartsJson: String? = null
     )
 
     /** خطأ راجع من Gemini نفسه: كود الـHTTP + رسالة الـAPI زي ما هي. */
@@ -110,7 +113,7 @@ object GeminiClient {
                 return Result.failure(IllegalStateException("Cancelled"))
             }
             try {
-                val reply = call(model, apiKey, contents)
+                val modelReply = call(model, apiKey, contents)
                 deadModelUntil.remove(model.id)
                 val quickPasses1h = contextInfo?.memory?.quickPasses1h ?: 0
                 val rewardEligible = contextInfo != null &&
@@ -119,7 +122,10 @@ object GeminiClient {
                     !contextInfo.isLateNight &&
                     contextInfo.totalPassMinutesToday < 60
                 return Result.success(
-                    enforceAntiLoop(parse(reply, allowClarify, rewardEligible), quickPasses1h)
+                    enforceAntiLoop(
+                        parse(modelReply.text, allowClarify, rewardEligible, modelReply.rawPartsJson),
+                        quickPasses1h
+                    )
                 )
             } catch (e: ApiError) {
                 lastError = e.readable()
@@ -375,6 +381,20 @@ object GeminiClient {
         contents.put(entry("user", buildPrompt(appLabel, first.text, contextInfo, allowClarify, isMultiTurn)))
         for ((idx, turn) in messages.drop(1).withIndex()) {
             val isLast = idx == messages.size - 2
+            if (!turn.fromUser && !turn.rawPartsJson.isNullOrBlank()) {
+                val rawParts = try {
+                    JSONArray(turn.rawPartsJson)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (rawParts != null && rawParts.length() > 0) {
+                    contents.put(JSONObject().apply {
+                        put("role", "model")
+                        put("parts", rawParts)
+                    })
+                    continue
+                }
+            }
             val text = if (turn.fromUser) {
                 val safeUserText = cleanSnippet(turn.text, 260)
                 if (isLast && !allowClarify) {
@@ -397,14 +417,17 @@ object GeminiClient {
         }
     }
 
-    private fun call(model: Model, apiKey: String, contents: JSONArray): String {
+    private fun call(model: Model, apiKey: String, contents: JSONArray): ModelReply {
+        val maxTokens = if (model.thinkingLevel == "LOW") 1536 else 1024
         val body = JSONObject().apply {
             put("contents", contents)
             put(
                 "generationConfig",
                 JSONObject().apply {
-                    put("temperature", 0.4)
-                    put("maxOutputTokens", 1024)
+                    if (model.id != "gemini-4-hydrogen") {
+                        put("temperature", 0.4)
+                    }
+                    put("maxOutputTokens", maxTokens)
                     put(
                         "thinkingConfig",
                         JSONObject().put("thinkingLevel", model.thinkingLevel)
@@ -460,7 +483,7 @@ object GeminiClient {
             }
             val textOut = answer.toString().trim()
             if (textOut.isEmpty()) throw IllegalStateException("Gemini returned an empty response")
-            return textOut
+            return ModelReply(textOut, parts.toString())
         } finally {
             conn.disconnect()
         }
@@ -520,7 +543,12 @@ object GeminiClient {
         return verdict
     }
 
-    private fun parse(answer: String, allowClarify: Boolean, rewardEligible: Boolean = false): Verdict {
+    private fun parse(
+        answer: String,
+        allowClarify: Boolean,
+        rewardEligible: Boolean = false,
+        rawPartsJson: String? = null
+    ): Verdict {
         val rawDecision = parseDecision(answer, allowClarify)
         val parsedMinutes = parseMinutesLine(answer)
         val maxAllowed = if (rewardEligible) 30 else 15
@@ -538,6 +566,6 @@ object GeminiClient {
         val replyMatch = Regex("REPLY\\s*:?\\s*(.+)", RegexOption.DOT_MATCHES_ALL).find(answer)
         val reply = replyMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: answer.trim()
-        return Verdict(decision, minutes, reply, answer.trim())
+        return Verdict(decision, minutes, reply, answer.trim(), rawPartsJson)
     }
 }

@@ -17,6 +17,15 @@ data class ImportReport(
     val apiKeyImported: Boolean
 )
 
+data class GuardDowngrade(
+    val removedPackages: List<String>,
+    val disablesBreathPause: Boolean,
+    val lowersBaseHold: Boolean
+) {
+    val hasAny: Boolean
+        get() = removedPackages.isNotEmpty() || disablesBreathPause || lowersBaseHold
+}
+
 /**
  * تصدير واستيراد نسخة احتياطية محلية بصيغة JSON عبر SAF
  * (مفيش أي إذن تخزين ومفيش أي سيرفر).
@@ -63,7 +72,7 @@ object BackupManager {
         }
     }
 
-    fun importFromUri(context: Context, uri: Uri): Result<ImportReport> {
+    private fun readAndValidateBackup(context: Context, uri: Uri): Result<JSONObject> {
         return try {
             val declaredSize = try {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
@@ -103,6 +112,46 @@ object BackupManager {
             if (version !in 1..FORMAT_VERSION) {
                 return Result.failure(IllegalStateException("Unsupported backup version ($version)."))
             }
+            if (root.optJSONObject("prefs") == null) {
+                return Result.failure(IllegalStateException("Backup is missing settings data."))
+            }
+            Result.success(root)
+        } catch (e: Throwable) {
+            Result.failure(IllegalStateException(e.message ?: "Could not read backup file."))
+        }
+    }
+
+    fun inspectGuardDowngrade(context: Context, uri: Uri): Result<GuardDowngrade> {
+        val root = readAndValidateBackup(context, uri).getOrElse { return Result.failure(it) }
+        val prefsObj = root.optJSONObject("prefs") ?: return Result.failure(
+            IllegalStateException("Backup is missing settings data.")
+        )
+        val currentBlocked = Prefs.getBlockedPackages(context)
+        val removed = if (prefsObj.has("blocked_packages")) {
+            val arr = prefsObj.optJSONArray("blocked_packages")
+            val incoming = HashSet<String>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val p = arr.optString(i, "").trim()
+                    if (p.isNotEmpty()) incoming.add(p)
+                }
+            }
+            (currentBlocked - incoming).sorted()
+        } else {
+            emptyList()
+        }
+        val disablesBreath = prefsObj.has("breath_pause_enabled") &&
+            Prefs.isBreathPauseEnabled(context) &&
+            !prefsObj.optBoolean("breath_pause_enabled", true)
+        val lowersHold = prefsObj.has("base_hold_minutes") &&
+            prefsObj.optInt("base_hold_minutes", Prefs.baseHoldMinutes(context)).coerceIn(1, 15) <
+            Prefs.baseHoldMinutes(context)
+        return Result.success(GuardDowngrade(removed, disablesBreath, lowersHold))
+    }
+
+    fun importFromUri(context: Context, uri: Uri): Result<ImportReport> {
+        return try {
+            val root = readAndValidateBackup(context, uri).getOrElse { return Result.failure(it) }
             val prefsObj = root.optJSONObject("prefs")
                 ?: return Result.failure(IllegalStateException("Backup is missing settings data."))
             val daysObj = root.optJSONObject("days") ?: JSONObject()

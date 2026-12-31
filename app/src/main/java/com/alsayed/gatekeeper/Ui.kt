@@ -93,6 +93,9 @@ object Ui {
     var GREEN: Int = Color.parseColor("#8FB56A")
     var ALLOW: Int = Color.parseColor("#D99B66")
     var AMBER: Int = Color.parseColor("#DDB06A")
+    var GOLD: Int = Color.parseColor("#E2BE78")
+    var GOLD_SOFT: Int = Color.parseColor("#24E2BE78")
+    var GOLD_BORDER: Int = Color.parseColor("#6BE2BE78")
     var RED: Int = Color.parseColor("#D9756B")
     var ERROR_BG: Int = Color.parseColor("#251715")
     var ERROR_LINE: Int = Color.parseColor("#4D2B27")
@@ -180,6 +183,9 @@ object Ui {
             GREEN = Color.parseColor("#4C7534")
             ALLOW = Color.parseColor("#B0652E")
             AMBER = Color.parseColor("#94661B")
+            GOLD = Color.parseColor("#B08120")
+            GOLD_SOFT = Color.parseColor("#1FB08120")
+            GOLD_BORDER = Color.parseColor("#5CB08120")
             RED = Color.parseColor("#B5544A")
             ERROR_BG = Color.parseColor("#F4E4E1")
             ERROR_LINE = Color.parseColor("#DFBDB6")
@@ -216,6 +222,9 @@ object Ui {
             GREEN = Color.parseColor("#8FB56A")
             ALLOW = Color.parseColor("#D99B66")
             AMBER = Color.parseColor("#DDB06A")
+            GOLD = Color.parseColor("#E2BE78")
+            GOLD_SOFT = Color.parseColor("#24E2BE78")
+            GOLD_BORDER = Color.parseColor("#6BE2BE78")
             RED = Color.parseColor("#D9756B")
             ERROR_BG = Color.parseColor("#251715")
             ERROR_LINE = Color.parseColor("#4D2B27")
@@ -1792,11 +1801,18 @@ class GroupedWeekChartView(
     private val days: List<DayStats>,
     private val goalMinutes: Int,
     private val selectedIndex: Int,
+    private val highlightBestDayGold: Boolean = false,
     private val onSelect: (Int) -> Unit
 ) : FrameLayout(context) {
 
     init {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
+        val bestFocusVal = days.maxOfOrNull { it.focusMinutes } ?: 0
+        val bestDayIdx = if (highlightBestDayGold && bestFocusVal > 0) {
+            days.indexOfFirst { it.focusMinutes == bestFocusVal }
+        } else {
+            -1
+        }
         val avgMinutes = if (days.isNotEmpty()) {
             (days.sumOf { it.focusMinutes }.toFloat() / days.size.toFloat()).roundToInt()
         } else {
@@ -1904,15 +1920,20 @@ class GroupedWeekChartView(
                 ((d.passMinutes.toFloat() / maxScale.toFloat()) * maxBarPx).roundToInt().coerceAtLeast(Ui.dp(context, 6))
             } else Ui.dp(context, 4)
 
+            val isBestDay = idx == bestDayIdx
             val focusBar = View(context).apply {
-                background = if (d.focusMinutes > 0) {
-                    Ui.gradientRect(
+                background = when {
+                    isBestDay -> Ui.gradientRect(
+                        if (Ui.isLight) intArrayOf(Color.parseColor("#E5BE66"), Color.parseColor("#A87A1D"))
+                        else intArrayOf(Color.parseColor("#F4DC9A"), Color.parseColor("#C99D3E")),
+                        Ui.dpf(context, 4f)
+                    )
+                    d.focusMinutes > 0 -> Ui.gradientRect(
                         if (Ui.isLight) intArrayOf(Color.parseColor("#8AB068"), Color.parseColor("#4C7534"))
                         else intArrayOf(Color.parseColor("#E2EBD4"), Ui.GREEN),
                         Ui.dpf(context, 4f)
                     )
-                } else {
-                    Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
+                    else -> Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#2D332A"), Ui.dpf(context, 3f))
                 }
             }
             val allowBar = View(context).apply {
@@ -1932,11 +1953,19 @@ class GroupedWeekChartView(
 
             val lbl = TextView(context).apply {
                 text = Ui.dayShortLabel(d.date)
-                typeface = if (idx == selectedIndex) Ui.SANS_MEDIUM else Ui.SANS
+                typeface = if (idx == selectedIndex || isBestDay) Ui.SANS_MEDIUM else Ui.SANS
                 textSize = 11f
-                setTextColor(if (idx == selectedIndex) Ui.TEXT else Ui.DIM)
+                setTextColor(
+                    when {
+                        isBestDay -> Ui.GOLD
+                        idx == selectedIndex -> Ui.TEXT
+                        else -> Ui.DIM
+                    }
+                )
                 gravity = Gravity.CENTER
             }
+
+CONTINUEMODIFIED app/src/main/java/com/alsayed/gatekeeper/MainActivity.kt
 
             col.addView(pairRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxBarPx))
             col.addView(lbl, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, labelZonePx))

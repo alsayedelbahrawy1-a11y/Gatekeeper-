@@ -54,9 +54,23 @@ object SessionSound {
     private var isDucked = false
     /** إحنا في نص الإيقاف التدريجي: ممنوع نرفع الصوت تاني أو نلغي الإيقاف. */
     private var isStopping = false
+    private var requestedKey: String = OFF
+    private var requestedCustomUri: String = ""
+    @Volatile
+    private var lastStoppedByFocusLoss = false
+    @Volatile
+    private var lastStoppedByError = false
 
-    fun isActiveFor(key: String, customUri: String): Boolean =
-        activePlayer() != null && currentKey == key && currentCustomUri == customUri && !isStopping
+    fun isActiveFor(key: String, customUri: String): Boolean {
+        val activeMatch = activePlayer() != null && currentKey == key && currentCustomUri == customUri
+        val preparingMatch = preparingSlot == activeSlot && requestedKey == key && requestedCustomUri == customUri
+        return (activeMatch || preparingMatch) && !isStopping
+    }
+
+    fun wasLostByFocus(): Boolean = lastStoppedByFocusLoss
+
+    fun wasLostByError(): Boolean = lastStoppedByError
+
     private var currentKey: String = OFF
     private var currentCustomUri: String = ""
     private var targetVolume: Float = 0.6f
@@ -90,9 +104,8 @@ object SessionSound {
         try {
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
-                    // تطبيق تاني خد الصوت نهائي: بنصفّر المحرك كله، فالخدمة تقدر تبدأ الصوت من جديد
-                    // بدل ما يفضل ميت لآخر الجلسة.
                     releaseAllPlayers()
+                    lastStoppedByFocusLoss = true
                     abandonFocus()
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
@@ -559,6 +572,10 @@ object SessionSound {
             mp.setVolume(0f, 0f)
             // التجهيز في الخلفية: ملف مخصص كبير على مساحة بطيئة كان بيجمّد الواجهة (ANR).
             val player = mp ?: return
+            requestedKey = key
+            requestedCustomUri = customUriStr
+            lastStoppedByFocusLoss = false
+            lastStoppedByError = false
             activeSlot = 0
             setSlotPlayer(0, player)
             setSlotPlayer(1, null)
@@ -567,6 +584,7 @@ object SessionSound {
             player.setOnErrorListener { errMp, _, _ ->
                 if (activePlayer() === errMp && myToken == engineToken) {
                     releaseAllPlayers()
+                    lastStoppedByError = true
                 }
                 true
             }
@@ -658,6 +676,10 @@ object SessionSound {
         activeDurationMs = 0
         currentKey = OFF
         currentCustomUri = ""
+        requestedKey = OFF
+        requestedCustomUri = ""
+        lastStoppedByFocusLoss = false
+        lastStoppedByError = false
         appliedVolume = 0f
         isDucked = false
         isStopping = false

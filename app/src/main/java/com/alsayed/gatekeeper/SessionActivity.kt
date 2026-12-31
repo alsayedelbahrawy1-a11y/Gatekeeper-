@@ -762,13 +762,20 @@ class SessionActivity : Activity() {
             addView(label, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             setOnClickListener {
                 IconAnim.tapBounce(this)
+                val wasActive = Prefs.isSessionActive(this@SessionActivity)
+                val wasPaused = Prefs.isSessionPaused(this@SessionActivity)
                 val newEnd = Prefs.addSessionMinutes(this@SessionActivity, 5)
-                if (newEnd <= System.currentTimeMillis()) {
-                    // الوقت كان خلص فعلاً: بنكمّل لشاشة الإتمام بدل ما نقف على 00:00.
+                if (wasActive && newEnd <= System.currentTimeMillis()) {
                     completeSessionAndBreak(alert = true)
                     return@setOnClickListener
                 }
-                SessionAlarm.schedule(this@SessionActivity, newEnd)
+                if (!wasActive && !wasPaused) {
+                    refreshScreen()
+                    return@setOnClickListener
+                }
+                if (newEnd > System.currentTimeMillis()) {
+                    SessionAlarm.schedule(this@SessionActivity, newEnd)
+                }
                 val totalMin = Prefs.getSessionMinutes(this@SessionActivity).coerceAtLeast(1)
                 sceneView?.setSessionDurationMs(totalMin * 60_000L)
                 val active = Prefs.isSessionActive(this@SessionActivity)
@@ -1791,7 +1798,7 @@ class SessionActivity : Activity() {
         val view = BreakView(
             this,
             breakMinutes.coerceAtLeast(1),
-            false,
+            Prefs.isBreakAlarmLong(this),
             onSkip = { finishBreak() },
             nextSessionMinutes = nextMins,
             onStartNext = {

@@ -52,6 +52,7 @@ object Prefs {
     private const val KEY_ALERTED_BREAK_END = "alerted_break_end_at"
     private const val KEY_BREAK_ALARM_RINGING = "break_alarm_ringing"
     private const val KEY_BREAK_ALARM_MIN = "break_alarm_ringing_minutes"
+    private const val KEY_BREAK_ALARM_LONG = "break_alarm_ringing_is_long"
 
     /** عدّاد الجلسات الكاملة في اليوم، عشان استراحة كل ٤ جلسات. */
     private const val KEY_SESSIONS_DAY = "sessions_day"
@@ -299,6 +300,7 @@ object Prefs {
             .remove(KEY_PENDING_BREAK_FROM_FLOW)
             .remove(KEY_BREAK_ALARM_RINGING)
             .remove(KEY_BREAK_ALARM_MIN)
+            .remove(KEY_BREAK_ALARM_LONG)
             .remove(KEY_SESSION_EXT_BASE_MINUTES).remove(KEY_SESSION_EXT_DONE_COUNT).remove(KEY_SESSION_EXT_TASK_DONE)
             .remove(KEY_SESSION_EXT_ORIG_DAY)
             .putBoolean(KEY_SESSION_FLOW, true)
@@ -624,6 +626,7 @@ object Prefs {
         editor.remove(KEY_PENDING_BREAK_FROM_FLOW)
         editor.remove(KEY_BREAK_ALARM_RINGING)
         editor.remove(KEY_BREAK_ALARM_MIN)
+        editor.remove(KEY_BREAK_ALARM_LONG)
         editor.remove(KEY_SESSION_EXT_BASE_MINUTES)
         editor.remove(KEY_SESSION_EXT_DONE_COUNT)
         editor.remove(KEY_SESSION_EXT_TASK_DONE)
@@ -739,12 +742,27 @@ object Prefs {
             val extraElapsed = ((pendingMin * 60_000L - left).coerceAtLeast(0L) / 60_000L)
                 .toInt()
                 .coerceIn(0, pendingMin)
+            val baseDay = s.getString(KEY_EXT_BASE_DAY, "") ?: ""
+            val today = dayKey()
             setPendingMinutes(c, extraElapsed)
             endSession(c)
             settleSession(c)
             if (extraElapsed >= 1) {
-                val updated = extBase + extraElapsed
-                HistoryStore.extendSession(c, sid, updated, updated, partial = false)
+                if (baseDay.isNotBlank() && baseDay != today) {
+                    HistoryStore.recordSession(
+                        c,
+                        id = "${sid}_x$now",
+                        timestamp = now,
+                        minutes = extraElapsed,
+                        plannedMinutes = extraElapsed,
+                        partial = true,
+                        task = task,
+                        taskDone = false
+                    )
+                } else {
+                    val updated = extBase + extraElapsed
+                    HistoryStore.extendSession(c, sid, updated, updated, partial = false)
+                }
             }
             return extraElapsed
         }
@@ -833,6 +851,7 @@ object Prefs {
             .remove(KEY_ALERTED_BREAK_END)
             .remove(KEY_BREAK_ALARM_RINGING)
             .remove(KEY_BREAK_ALARM_MIN)
+            .remove(KEY_BREAK_ALARM_LONG)
             .apply()
         if (isLong) resetCompletedSessions(c)
         return end
@@ -850,14 +869,18 @@ object Prefs {
 
     fun breakAlarmMinutes(c: Context): Int = sp(c).getInt(KEY_BREAK_ALARM_MIN, 0)
 
-    fun setBreakAlarmRinging(c: Context, ringing: Boolean, minutes: Int = 0) {
+    fun isBreakAlarmLong(c: Context): Boolean = sp(c).getBoolean(KEY_BREAK_ALARM_LONG, false)
+
+    fun setBreakAlarmRinging(c: Context, ringing: Boolean, minutes: Int = 0, isLong: Boolean = false) {
         val editor = sp(c).edit()
         if (ringing) {
             editor.putBoolean(KEY_BREAK_ALARM_RINGING, true)
+            editor.putBoolean(KEY_BREAK_ALARM_LONG, isLong)
             if (minutes > 0) editor.putInt(KEY_BREAK_ALARM_MIN, minutes.coerceAtLeast(1))
         } else {
             editor.remove(KEY_BREAK_ALARM_RINGING)
             editor.remove(KEY_BREAK_ALARM_MIN)
+            editor.remove(KEY_BREAK_ALARM_LONG)
         }
         editor.apply()
     }
@@ -884,19 +907,24 @@ object Prefs {
 
     /** يحجز إطلاق تنبيه نهاية الاستراحة بشكل ذري ويقفل الاستراحة. */
     @Synchronized
-    fun claimAndEndBreak(c: Context): Int? {
+    fun claimAndEndBreakPlan(c: Context): Pair<Int, Boolean>? {
         val end = getBreakEnd(c)
         if (end <= 0L || System.currentTimeMillis() < end) return null
         if (alertedBreakEnd(c) == end) return null
         val mins = breakMinutes(c).coerceAtLeast(1)
+        val isLong = isLongBreak(c)
         sp(c).edit()
             .putLong(KEY_ALERTED_BREAK_END, end)
+            .putBoolean(KEY_BREAK_ALARM_LONG, isLong)
             .remove(KEY_BREAK_END)
             .remove(KEY_BREAK_MINUTES)
             .remove(KEY_BREAK_LONG)
             .apply()
-        return mins
+        return mins to isLong
     }
+
+    @Synchronized
+    fun claimAndEndBreak(c: Context): Int? = claimAndEndBreakPlan(c)?.first
 
     fun completeSessionPendingBreak(c: Context): BreakPlan? {
         val length = getSessionMinutes(c)
@@ -988,16 +1016,27 @@ object Prefs {
                 }
             }
         }
+        val endDay = dayKeyFor(end)
+        val creditToday = endDay == today
         val curFocus = if (sameStatDay) s.getInt(KEY_STAT_FOCUS, 0) else 0
         val curBlocks = if (sameStatDay) s.getInt(KEY_STAT_BLOCKS, 0) else 0
         val curPasses = if (sameStatDay) s.getInt(KEY_STAT_PASSES, 0) else 0
         val curPassMin = if (sameStatDay) s.getInt(KEY_STAT_PASS_MINUTES, 0) else 0
-        val newFocus = curFocus + pendingMinutes
+        val newTodayFocus = if (creditToday) curFocus + pendingMinutes else curFocus
         if (pendingMinutes > 0) {
-            editor
-                .putInt(KEY_STAT_FOCUS, newFocus)
-                .putInt(dayStatKey(today, DAY_FOCUS), newFocus)
-            applyStreakToEditorIfQualified(s, editor, today, newFocus)
+            if (creditToday) {
+                editor
+                    .putInt(KEY_STAT_FOCUS, newTodayFocus)
+                    .putInt(dayStatKey(today, DAY_FOCUS), newTodayFocus)
+                applyStreakToEditorIfQualified(s, editor, today, newTodayFocus)
+            } else {
+                val endDayNewFocus = s.getInt(dayStatKey(endDay, DAY_FOCUS), 0) + pendingMinutes
+                editor.putInt(dayStatKey(endDay, DAY_FOCUS), endDayNewFocus)
+                val lastStreakDay = s.getString(KEY_STREAK_LAST, "") ?: ""
+                if (endDayNewFocus >= STREAK_MIN_MINUTES && (lastStreakDay.isBlank() || lastStreakDay < endDay)) {
+                    applyStreakToEditorIfQualified(s, editor, endDay, endDayNewFocus)
+                }
+            }
         }
 
         editor
@@ -1032,12 +1071,14 @@ object Prefs {
         }
         editor.apply()
 
-        HistoryStore.syncDay(c, today, newFocus, curBlocks, curPasses, curPassMin)
+        if (creditToday) {
+            HistoryStore.syncDay(c, today, newTodayFocus, curBlocks, curPasses, curPassMin)
+        } else if (pendingMinutes > 0) {
+            HistoryStore.addFocusToDay(c, endDay, pendingMinutes)
+        }
         if (isExtension) {
-            // التمديد عدّى نص الليل: سجل اليوم القديم بيفضل زي ما هو، والدقايق الإضافية
-            // بتتسجّل كسجل جديد في اليوم الجديد، فمجموع كل يوم بيطابق سجلّه.
             val baseDay = s.getString(KEY_EXT_BASE_DAY, "") ?: ""
-            if (baseDay.isNotBlank() && baseDay != today && pendingMinutes > 0) {
+            if (baseDay.isNotBlank() && baseDay != endDay && pendingMinutes > 0) {
                 HistoryStore.recordSession(
                     c, "${sid}_x$end", end, pendingMinutes, pendingMinutes,
                     partial = false, task = task, taskDone = extTaskDone
@@ -1047,7 +1088,7 @@ object Prefs {
             }
         } else {
             HistoryStore.recordSession(c, sid, end, loggedMinutes, loggedMinutes, partial = false, task = task, taskDone = false)
-            s.edit().putString(KEY_EXT_BASE_DAY, dayKeyFor(end)).apply()
+            s.edit().putString(KEY_EXT_BASE_DAY, endDay).apply()
         }
 
         return BreakPlan(breakLength, isLong, loggedMinutes, done)

@@ -2,6 +2,15 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.0 "Obsidian" - 2026-12-31
+- The night sky is gone. In its place the Obsidian Archive: 39 public-domain plates from The Met (CC0) to collect.
+- A completed session earns a Sealed Dispatch, at most three a day; longer sessions earn more.
+- Tear a dispatch open: it cracks with sound and haptics and reveals a plate or one of the hundred hadith cards.
+- An early exit logs a Draft Sketch instead, with no dispatch.
+- Shield Bounty: holding back from the home screen fills a brass seal, five holds to five of five.
+- Focus Passport: what you collected and how the archive has grown.
+- The archive card sits on Today and opens the shelves; backup carries the archive with it.
+
 ## 6.0 "Orion" - 2026-12-31
 - A night sky fills with stars: every completed focus session lights one golden star, and the sky keeps them with their date and place.
 - The star is born the moment the session ends, with a golden pulse, a sparkle and a light haptic on the completion screen.

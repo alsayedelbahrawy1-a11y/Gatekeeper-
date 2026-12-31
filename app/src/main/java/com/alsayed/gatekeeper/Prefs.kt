@@ -60,6 +60,11 @@ object Prefs {
     private const val KEY_SKY_LAST_GAIN = "sky_last_gain"
     private const val KEY_SKY_LAST_GAIN_AT = "sky_last_gain_at"
     private const val KEY_SKY_LAST_LEVEL = "sky_last_level_seen"
+    private const val KEY_SKY_OWNED = "sky_owned"
+    private const val KEY_SKY_ACTIVE = "sky_active"
+    private const val KEY_SKY_PROGRESS = "sky_progress"
+    private const val KEY_SKY_COMPLETED = "sky_completed"
+    private const val KEY_SKY_LAST_CONSTELLATION = "sky_last_constellation"
 
     /** عدّاد الجلسات الكاملة في اليوم، عشان استراحة كل ٤ جلسات. */
     private const val KEY_SESSIONS_DAY = "sessions_day"
@@ -1105,6 +1110,10 @@ object Prefs {
             val starMinutes = if (isExtension) pendingMinutes else loggedMinutes
             if (starMinutes > 0) {
                 SkyStore.awardForSession(c, starId, starMinutes, sessionWasClean(c, end, starMinutes))
+                val progress = SkyStore.advanceActiveConstellation(c)
+                if (progress != null && progress.completed) {
+                    setSkyLastConstellationId(c, progress.def.id)
+                }
             }
         } catch (_: Throwable) {
         }
@@ -1748,6 +1757,37 @@ object Prefs {
         sp(c).edit().putInt(KEY_SKY_LAST_LEVEL, level.coerceAtLeast(0)).apply()
     }
 
+    fun skyOwnedRaw(c: Context): String = sp(c).getString(KEY_SKY_OWNED, "") ?: ""
+
+    fun setSkyOwnedRaw(c: Context, raw: String) {
+        sp(c).edit().putString(KEY_SKY_OWNED, raw).apply()
+    }
+
+    fun skyActiveId(c: Context): String = sp(c).getString(KEY_SKY_ACTIVE, "") ?: ""
+
+    fun setSkyActiveId(c: Context, id: String) {
+        sp(c).edit().putString(KEY_SKY_ACTIVE, id).apply()
+    }
+
+    fun skyProgressRaw(c: Context): String = sp(c).getString(KEY_SKY_PROGRESS, "") ?: ""
+
+    fun setSkyProgressRaw(c: Context, raw: String) {
+        sp(c).edit().putString(KEY_SKY_PROGRESS, raw).apply()
+    }
+
+    fun skyCompletedRaw(c: Context): String = sp(c).getString(KEY_SKY_COMPLETED, "") ?: ""
+
+    fun setSkyCompletedRaw(c: Context, raw: String) {
+        sp(c).edit().putString(KEY_SKY_COMPLETED, raw).apply()
+    }
+
+    /** آخر كوكبة خلصت، عشان شاشة نهاية الجلسة تحتفل بيها مرة واحدة. */
+    fun skyLastConstellationId(c: Context): String = sp(c).getString(KEY_SKY_LAST_CONSTELLATION, "") ?: ""
+
+    fun setSkyLastConstellationId(c: Context, id: String) {
+        sp(c).edit().putString(KEY_SKY_LAST_CONSTELLATION, id).apply()
+    }
+
     fun exportPrefsJson(c: Context, includeApiKey: Boolean): JSONObject {
         val s = sp(c)
         val blockedArr = JSONArray()
@@ -1789,6 +1829,10 @@ object Prefs {
             put(KEY_SKY_STARS, skyStarsRaw(c))
             put(KEY_SKY_STARDUST, skyStardust(c))
             put(KEY_SKY_LAST_LEVEL, skyLastLevelSeen(c))
+            put(KEY_SKY_OWNED, skyOwnedRaw(c))
+            put(KEY_SKY_ACTIVE, skyActiveId(c))
+            put(KEY_SKY_PROGRESS, skyProgressRaw(c))
+            put(KEY_SKY_COMPLETED, skyCompletedRaw(c))
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))
             }
@@ -1869,6 +1913,10 @@ object Prefs {
         if (obj.has(KEY_SKY_LAST_LEVEL)) {
             editor.putInt(KEY_SKY_LAST_LEVEL, obj.optInt(KEY_SKY_LAST_LEVEL, 0).coerceAtLeast(0))
         }
+        if (obj.has(KEY_SKY_OWNED)) editor.putString(KEY_SKY_OWNED, obj.optString(KEY_SKY_OWNED, ""))
+        if (obj.has(KEY_SKY_ACTIVE)) editor.putString(KEY_SKY_ACTIVE, obj.optString(KEY_SKY_ACTIVE, ""))
+        if (obj.has(KEY_SKY_PROGRESS)) editor.putString(KEY_SKY_PROGRESS, obj.optString(KEY_SKY_PROGRESS, ""))
+        if (obj.has(KEY_SKY_COMPLETED)) editor.putString(KEY_SKY_COMPLETED, obj.optString(KEY_SKY_COMPLETED, ""))
         if (obj.has(KEY_TEMPLATES)) {
             val rawTpl = obj.optString(KEY_TEMPLATES, "[]")
             try {

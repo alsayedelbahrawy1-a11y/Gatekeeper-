@@ -2,6 +2,13 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 6.1 - 2026-12-31
+- Twelve constellations drawn as geometry: Orion, Cassiopeia, Cygnus, Lyra, Scorpius, Ursa Major, Leo, Taurus, Gemini, Aquila, Perseus and Andromeda.
+- A shop lists them with their stardust price and the level that unlocks them; reach the level, or buy early with stardust.
+- Pick an active constellation and every finished session fills one of its stars, in order. When the shape is complete it stays in the sky and plays its celebration once.
+- The sky draws finished constellations with their lines and the active one filling up; the 6.0 stars stay where they are.
+- The gamification text is English throughout, and the titles are Stargazer, Watcher, Seeker, Keeper, Navigator, Sage, Meridian.
+
 ## 6.0 "Orion" - 2026-12-31
 - A night sky fills with stars: every completed focus session lights one golden star, and the sky keeps them with their date and place.
 - The star is born the moment the session ends, with a golden pulse, a sparkle and a light haptic on the completion screen.

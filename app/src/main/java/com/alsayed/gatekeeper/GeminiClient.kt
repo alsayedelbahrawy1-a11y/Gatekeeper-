@@ -90,7 +90,9 @@ object GeminiClient {
         appLabel: String,
         messages: List<Turn>,
         contextInfo: ContextInfo?,
-        allowClarify: Boolean
+        allowClarify: Boolean,
+        /** بيتنده قبل كل محاولة موديل؛ لما الشاشة تتقفل بنبطّل بدل ما نجرّب الخمسة ورا بعض. */
+        cancelled: (() -> Boolean)? = null
     ): Result<Verdict> {
         if (apiKey.isBlank()) {
             return Result.failure(
@@ -104,6 +106,9 @@ object GeminiClient {
             .ifEmpty { MODELS }
         var lastError = "No response from any model"
         for (model in activeModels) {
+            if (cancelled?.invoke() == true) {
+                return Result.failure(IllegalStateException("Cancelled"))
+            }
             try {
                 val reply = call(model, apiKey, contents)
                 deadModelUntil.remove(model.id)

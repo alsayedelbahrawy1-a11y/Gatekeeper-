@@ -1972,7 +1972,10 @@ class BlockActivity : Activity() {
                 seasonNote = Prefs.seasonNote(appCtx),
                 isLateNight = isLateNightNow()
             )
-            val res = GeminiClient.ask(apiKey, label, sentTurns, ctxInfo, allowClarify)
+            val res = GeminiClient.ask(
+                apiKey, label, sentTurns, ctxInfo, allowClarify,
+                cancelled = { isFinishing || isDestroyed }
+            )
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != requestToken) return@runOnUiThread
                 isSending = false

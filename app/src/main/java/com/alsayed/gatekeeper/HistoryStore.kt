@@ -28,9 +28,8 @@ data class AppMemoryStats(
     val cutoffCount30d: Int,
     val driftedCount30d: Int,
     val emergencyCount14d: Int,
-    val last3StampedOutcomes: List<String>, // الأحدث أولًا
-    val lastOutcome: String,
-    val quickRetryCount14d: Int, // تصاريح تلاها طلب جديد خلال 30 دقيقة من انتهاء التصريح
+    val last3StampedOutcomes: List<String>,
+    val quickRetryCount14d: Int,
     val medianGapMinutes14d: Int, // 0 لو مفيش بيانات كافية
     val repeatedReasonCount7d: Int,
     val repeatedDone7d: Int,
@@ -82,7 +81,6 @@ data class CrossAppContext(
 )
 
 data class TaskSummary(
-    val date: String,
     val task: String,
     val totalMinutes: Int,
     val sessionCount: Int,
@@ -564,7 +562,6 @@ object HistoryStore {
 
             val stamped30d = regular30d.filter { it.outcome.isNotBlank() }
             val last3 = stamped30d.take(3).map { it.outcome }
-            val lastOutcome = stamped30d.firstOrNull()?.outcome ?: ""
             var cutoffStreak = 0
             for (e in stamped30d) {
                 if (e.outcome == OUTCOME_CUTOFF) cutoffStreak++ else break
@@ -624,7 +621,6 @@ object HistoryStore {
                 driftedCount30d = drifted30d,
                 emergencyCount14d = emergency14d,
                 last3StampedOutcomes = last3,
-                lastOutcome = lastOutcome,
                 quickRetryCount14d = quickRetries,
                 medianGapMinutes14d = medianGap,
                 repeatedReasonCount7d = repCount,
@@ -938,28 +934,6 @@ object HistoryStore {
         }
     }
 
-    /** كل الأيام المخزّنة مرتّبة من الأقدم للأحدث. */
-    fun allDays(context: Context): List<DayStats> {
-        synchronized(lock) {
-            ensureSeededLocked(context)
-            val days = readDaysLocked(context)
-            val keys = ArrayList<String>()
-            val iter = days.keys()
-            while (iter.hasNext()) keys.add(iter.next())
-            keys.sort()
-            return keys.map { date ->
-                val obj = days.optJSONObject(date)
-                DayStats(
-                    date = date,
-                    focusMinutes = obj?.optInt("f", 0) ?: 0,
-                    blocks = obj?.optInt("b", 0) ?: 0,
-                    passes = obj?.optInt("p", 0) ?: 0,
-                    passMinutes = obj?.optInt("pm", 0) ?: 0
-                )
-            }
-        }
-    }
-
     /** آخر N يوم للخريطة الحرارية (من الأقدم للأحدث، بما فيهم الأيام الفاضية). */
     fun recentDaysGrid(context: Context, count: Int = 90): List<DayStats> {
         val safeCount = count.coerceIn(7, 365)
@@ -1035,7 +1009,6 @@ object HistoryStore {
         }
         return groups.values.map { acc ->
             TaskSummary(
-                date = date,
                 task = acc.display,
                 totalMinutes = acc.totalMin,
                 sessionCount = acc.count,

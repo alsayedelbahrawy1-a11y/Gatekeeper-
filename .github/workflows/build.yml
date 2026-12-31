@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='44' versionName='5.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='45' versionName='5.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -91,7 +91,7 @@ jobs:
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel previewBreak createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment todayEntry toggleFavoriteHadith isRestShieldReady playFiberTick playPaperRip renderBitmap savePngToUri shareReceipt shareCard startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts extendSession extendCompletedSession fireBreakEnd tomorrowPriority consumeTomorrowPriorityIfDue checkInsForDates sessionsForDates shareDigest; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment todayEntry toggleFavoriteHadith isRestShieldReady playFiberTick playPaperRip renderBitmap savePngToUri shareReceipt shareCard startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts extendSession extendCompletedSession fireBreakEnd tomorrowPriority consumeTomorrowPriorityIfDue checkInsForDates sessionsForDates shareDigest; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -146,15 +146,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.4.0
-          name: Awareness 5.4.0
+          tag_name: v5.5.0
+          name: Awareness 5.5.0
           body: |
-            نسخة 5.4: الأمان ومنطق الخلفية · التحقق من التواريخ، حارس منع التكرار، الاستراحة من شاشة الحجب، والاستعادة والنسخ الاحتياطي.
-            - **التواريخ:** أي تاريخ جاي من Intent بيتفلتر بصيغة `YYYY-MM-DD` قبل ما يستخدم، وأسماء ملفات التذاكر بتتنضف.
-            - **حارس منع التكرار:** بيمنع أي تصريح جديد بعد ٣ في الساعة، مش التصاريح القصيرة بس، والدقايق بتتقرأ من سطرها هي.
-            - **الاستراحة:** لما تخلص وإنت على شاشة الحجب بتطلّق نغمة ونهاية استراحة، و`Skip break` بيلغي المنبّه والإشعار.
-            - **النسخ الاحتياطي:** استرجاع النسخة بيعيد بناء مفاتيح آخر ٧ أيام، فرسم الأسبوع بيظهر.
-            - **عدم الإزعاج:** الاسترجاع مبيلمسش وضع غيّرته بإيدك في نص الجلسة.
-            - **الأداء:** تدرّجات مشهد Flow والدرع بقت متكاشة، وشريط التصريح بيرسم نفسه بدل إعادة تخطيط كل ثانية، والصوت بيتجهّز في الخلفية.
-            - **الأمان:** منع النقل المباشر للبيانات بين الأجهزة، والتحقق من رقم الإصدار من `packageManager` في مكان واحد.
+            نسخة 5.5: تنظيف الكود القديم والمكرر · نفس الشكل والسلاسة، كود أقل.
+            - **رسم الدرع في مكان واحد:** `ShieldPaths` بقى مصدر مسارات الشعار لكل التذاكر والشاشات.
+            - **حفظ ومشاركة التذاكر في مكان واحد:** `TicketShare` بدل نفس الكود مكرر في ثلاث ملفات.
+            - **شاشة البداية بتتبع الوضع:** خلفية السبلاش بقت فاتحة في الوضع الفاتح وغامقة في الغامق، فمفيش ومضة سودة.
+            - **حذف كود ميت:** كلاسات ودوال وموارد ملهاش أي استخدام اتشالت، وقوائم فحص البيلد اتحدّثت معاها.
           files: app/build/outputs/apk/debug/app-debug.apk

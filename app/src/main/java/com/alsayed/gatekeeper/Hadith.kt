@@ -42,22 +42,10 @@ object Hadith {
     @Volatile
     private var cachedEntries: List<HadithEntry>? = null
 
-    @Volatile
-    private var cached: List<String>? = null
-
-    /** كل العناصر الكاملة بترتيبها في الملف. */
     fun entries(context: Context): List<HadithEntry> {
         cachedEntries?.let { return it }
         val loaded = loadEntries(context)
         cachedEntries = loaded
-        return loaded
-    }
-
-    /** كل النصوص بترتيبها في الملف (متوافق مع تاب النهاردة). */
-    fun all(context: Context): List<String> {
-        cached?.let { return it }
-        val loaded = entries(context).mapNotNull { it.display.takeIf { d -> d.isNotEmpty() } }
-        cached = loaded
         return loaded
     }
 
@@ -67,9 +55,6 @@ object Hadith {
         val index = Math.floorMod(dayNumber(), list.size.toLong()).toInt()
         return list[index]
     }
-
-    /** حديث النهاردة، أو نص فاضي لو الملف مش مقروء. */
-    fun today(context: Context): String = todayEntry(context)?.display ?: ""
 
     /**
      * يختار حديث مناسب للموقف (فضل الوقت / العلم / الجد في العمل / الصبر وضبط النفس)

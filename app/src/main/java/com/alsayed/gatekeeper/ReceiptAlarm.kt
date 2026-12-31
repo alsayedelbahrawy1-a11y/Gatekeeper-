@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.text.SimpleDateFormat
@@ -42,7 +41,6 @@ object ReceiptAlarm {
     }
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         try {
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
@@ -152,12 +150,7 @@ object ReceiptAlarm {
         )
 
         try {
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(app, CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(app).setPriority(Notification.PRIORITY_DEFAULT)
-            }
+            val builder = Notification.Builder(app, CHANNEL_ID)
             val notification = builder
                 .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle(title)

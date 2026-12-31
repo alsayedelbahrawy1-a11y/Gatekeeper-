@@ -6,11 +6,9 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -58,80 +56,6 @@ object IconAnim {
             interpolator = OvershootInterpolator(1.5f)
             start()
         }
-    }
-}
-
-class HourglassMarkView(context: Context) : View(context) {
-    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        color = Ui.SAGE
-    }
-    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Ui.CREAM
-    }
-    private val sandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Ui.SAGE
-    }
-    private val topArc = Path()
-    private val botArc = Path()
-    private val sand = Path()
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val size = w.coerceAtMost(h)
-        if (size <= 0f) return
-
-        val s = size / 100f
-        val ox = (w - size) * 0.5f
-        val oy = (h - size) * 0.5f
-
-        canvas.save()
-        canvas.translate(ox, oy)
-        canvas.scale(s, s)
-
-        arcPaint.shader = LinearGradient(
-            25f, 14f, 75f, 86f,
-            intArrayOf(Ui.CREAM, Ui.GREEN),
-            null,
-            Shader.TileMode.CLAMP
-        )
-
-        barPaint.strokeWidth = 5.2f
-        canvas.drawLine(24f, 18f, 76f, 18f, barPaint)
-        canvas.drawLine(24f, 82f, 76f, 82f, barPaint)
-
-        arcPaint.strokeWidth = 4.8f
-        topArc.reset()
-        topArc.moveTo(30f, 20f)
-        topArc.cubicTo(30f, 40f, 43f, 44f, 50f, 50f)
-        topArc.cubicTo(57f, 44f, 70f, 40f, 70f, 20f)
-        canvas.drawPath(topArc, arcPaint)
-
-        botArc.reset()
-        botArc.moveTo(30f, 80f)
-        botArc.cubicTo(30f, 60f, 43f, 56f, 50f, 50f)
-        botArc.cubicTo(57f, 56f, 70f, 60f, 70f, 80f)
-        canvas.drawPath(botArc, arcPaint)
-
-        canvas.drawCircle(50f, 50f, 5f, dotPaint)
-
-        sand.reset()
-        sand.moveTo(40f, 78f)
-        sand.cubicTo(43f, 70f, 57f, 70f, 60f, 78f)
-        sand.close()
-        canvas.drawPath(sand, sandPaint)
-
-        canvas.restore()
     }
 }
 

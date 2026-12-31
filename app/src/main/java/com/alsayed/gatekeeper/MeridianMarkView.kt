@@ -45,8 +45,7 @@ class MeridianMarkView(
     context: Context,
     private var state: MeridianState = MeridianState.IDLE,
     private var progress: Float = 0.72f,
-    private var colorMode: MeridianColorMode = MeridianColorMode.AUTO,
-    private var cutoutColorOverride: Int? = null
+    private var colorMode: MeridianColorMode = MeridianColorMode.AUTO
 ) : View(context) {
 
     private var simTime = 0f
@@ -107,9 +106,8 @@ class MeridianMarkView(
         invalidate()
     }
 
-    fun setColorMode(mode: MeridianColorMode, cutoutOverride: Int? = cutoutColorOverride) {
+    fun setColorMode(mode: MeridianColorMode) {
         colorMode = mode
-        cutoutColorOverride = cutoutOverride
         invalidate()
     }
 
@@ -176,24 +174,9 @@ class MeridianMarkView(
         return g
     }
 
-        private val leftPath = Path().apply {
-            moveTo(42.0f, 76.5f)
-            cubicTo(16.5f, 62.0f, 16.5f, 30.0f, 42.0f, 15.5f)
-            cubicTo(26.5f, 31.5f, 26.5f, 60.5f, 42.0f, 76.5f)
-            close()
-        }
-        private val rightPath = Path().apply {
-            moveTo(58.0f, 76.5f)
-            cubicTo(83.5f, 62.0f, 83.5f, 30.0f, 58.0f, 15.5f)
-            cubicTo(73.5f, 31.5f, 73.5f, 60.5f, 58.0f, 76.5f)
-            close()
-        }
-        private val torsoPath = Path().apply {
-            moveTo(50f, 43.0f)
-            cubicTo(57.4f, 46.2f, 56.6f, 61.0f, 50f, 77.0f)
-            cubicTo(43.4f, 61.0f, 42.6f, 46.2f, 50f, 43.0f)
-            close()
-        }
+        private val leftPath = ShieldPaths.createLeftBlade()
+        private val rightPath = ShieldPaths.createRightBlade()
+        private val torsoPath = ShieldPaths.createTorso()
 
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -291,24 +274,13 @@ class MeridianMarkView(
             }
         }
 
-        fun drawStatic(
-            canvas: Canvas,
-            sizePx: Float,
-            progress: Float,
-            mode: MeridianColorMode,
-            @Suppress("UNUSED_PARAMETER") cutoutColor: Int = Color.TRANSPARENT
-        ) {
-            drawMark(canvas, sizePx, progress, 0f, MeridianState.IDLE, mode)
-        }
-
         fun drawMark(
             canvas: Canvas,
             sizePx: Float,
             progress: Float,
             simTime: Float,
             state: MeridianState,
-            mode: MeridianColorMode,
-            @Suppress("UNUSED_PARAMETER") cutoutColor: Int = Color.TRANSPARENT
+            mode: MeridianColorMode
         ) {
             val pal = palette(state, mode)
             val s = sizePx / 100f

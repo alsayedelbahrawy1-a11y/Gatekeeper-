@@ -1,9 +1,7 @@
 package com.alsayed.gatekeeper
 
 import android.app.Activity
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -17,10 +15,6 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
-import android.widget.Toast
-import androidx.core.content.FileProvider
-import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -251,18 +245,11 @@ object WeeklyDigest {
         val topReasonText = topReasonEntry?.display ?: "None recorded"
         val topReasonCount = topReasonEntry?.count ?: 0
 
-        val (stampLabel, stampTone) = when {
-            currFocusTotal == 0 && finalHeld == 0 && finalPasses == 0 -> "QUIET DAY" to "QUIET"
-            currFocusTotal >= goalMin * 4 && currFocusTotal >= finalPassMin * 2 -> "CLEAN DAY" to "CLEAN"
-            currFocusTotal >= 120 && currFocusTotal >= finalPassMin -> "STEADY DAY" to "STEADY"
-            else -> "HEAVY DAY" to "HEAVY"
-        }
-
-        val weekStampLabel = when (stampTone) {
-            "CLEAN" -> "CLEAN WEEK"
-            "STEADY" -> "STEADY WEEK"
-            "QUIET" -> "QUIET WEEK"
-            else -> "HEAVY WEEK"
+        val (weekStampLabel, stampTone) = when {
+            currFocusTotal == 0 && finalHeld == 0 && finalPasses == 0 -> "QUIET WEEK" to "QUIET"
+            currFocusTotal >= goalMin * 4 && currFocusTotal >= finalPassMin * 2 -> "CLEAN WEEK" to "CLEAN"
+            currFocusTotal >= 120 && currFocusTotal >= finalPassMin -> "STEADY WEEK" to "STEADY"
+            else -> "HEAVY WEEK" to "HEAVY"
         }
 
         return WeeklyDigestModel(
@@ -292,24 +279,9 @@ object WeeklyDigest {
             color = ink
         }
         val ms = 0.28f * scale
-        val left = Path().apply {
-            moveTo(42.0f, 76.5f)
-            cubicTo(16.5f, 62.0f, 16.5f, 30.0f, 42.0f, 15.5f)
-            cubicTo(26.5f, 31.5f, 26.5f, 60.5f, 42.0f, 76.5f)
-            close()
-        }
-        val right = Path().apply {
-            moveTo(58.0f, 76.5f)
-            cubicTo(83.5f, 62.0f, 83.5f, 30.0f, 58.0f, 15.5f)
-            cubicTo(73.5f, 31.5f, 73.5f, 60.5f, 58.0f, 76.5f)
-            close()
-        }
-        val torso = Path().apply {
-            moveTo(50f, 43.0f)
-            cubicTo(57.4f, 46.2f, 56.6f, 61.0f, 50f, 77.0f)
-            cubicTo(43.4f, 61.0f, 42.6f, 46.2f, 50f, 43.0f)
-            close()
-        }
+        val left = ShieldPaths.createLeftBlade()
+        val right = ShieldPaths.createRightBlade()
+        val torso = ShieldPaths.createTorso()
         canvas.save()
         canvas.translate(cx, cy)
         canvas.scale(ms, ms)
@@ -614,26 +586,8 @@ object WeeklyDigest {
         uri: Uri,
         model: WeeklyDigestModel,
         darkTicket: Boolean = Ui.isLight
-    ): Result<Unit> {
-        var bmp: Bitmap? = null
-        return try {
-            bmp = renderBitmap(context, model, darkTicket)
-            val cr = context.contentResolver
-            val stream = try {
-                cr.openOutputStream(uri, "wt")
-            } catch (_: Throwable) {
-                cr.openOutputStream(uri)
-            } ?: return Result.failure(IllegalStateException("Could not open file for writing."))
-            stream.use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                out.flush()
-            }
-            Result.success(Unit)
-        } catch (e: Throwable) {
-            Result.failure(IllegalStateException(e.message ?: "Could not save weekly digest."))
-        } finally {
-            if (bmp != null && !bmp.isRecycled) bmp.recycle()
-        }
+    ): Result<Unit> = TicketShare.savePngToUri(context, uri, "Could not save weekly digest.") {
+        renderBitmap(context, model, darkTicket)
     }
 
     fun shareDigest(

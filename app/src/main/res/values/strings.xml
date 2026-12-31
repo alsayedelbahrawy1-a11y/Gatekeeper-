@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Awareness</string>
-    <string name="tagline">Guard your focus</string>
     <string name="accessibility_desc">Awareness uses Accessibility to detect when a blocked app opens and lock it until you check in, or close it again when your pass timer ends.</string>
-    <string name="accessibility_description">Awareness uses Accessibility to detect when a blocked app opens and lock it until you check in, or close it again when your pass timer ends.</string>
 </resources>

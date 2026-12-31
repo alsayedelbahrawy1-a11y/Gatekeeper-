@@ -1,7 +1,6 @@
 package com.alsayed.gatekeeper
 
 import android.animation.ValueAnimator
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -27,7 +26,6 @@ import android.text.Layout
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -88,7 +86,6 @@ object Ui {
     var MUTED: Int = Color.parseColor("#A8AEA2")
     var DIM: Int = Color.parseColor("#82897D")
     val CREAM: Int = Color.parseColor("#F3EFE2")
-    val CREAM_2: Int = Color.parseColor("#E7E1CF")
     val INK: Int = Color.parseColor("#16180F")
     var SAGE: Int = Color.parseColor("#C6D5B0")
     var GREEN: Int = Color.parseColor("#8FB56A")
@@ -120,7 +117,6 @@ object Ui {
     var SAGE_BORDER: Int = Color.parseColor("#33442F")
 
     var SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
-    var SERIF_ITALIC: Typeface = Typeface.create("serif", Typeface.ITALIC)
     var ARABIC_SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
     var SANS: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     var SANS_MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -142,11 +138,7 @@ object Ui {
                 null
             }
         }
-        loadByName("lora_regular")?.let {
-            SERIF = it
-            SERIF_ITALIC = Typeface.create(it, Typeface.ITALIC)
-        }
-        loadByName("lora_italic")?.let { SERIF_ITALIC = it }
+        loadByName("lora_regular")?.let { SERIF = it }
         loadByName("amiri_regular")?.let { ARABIC_SERIF = it }
         loadByName("dm_sans_regular")?.let { SANS = it }
         loadByName("dm_sans_medium")?.let { SANS_MEDIUM = it }
@@ -278,28 +270,16 @@ object Ui {
     }
 
     @Suppress("DEPRECATION")
-    fun applyDarkWindow(activity: Activity, navColor: Int = BG) {
-        applyTheme(activity)
+    fun applyWindowBars(activity: Activity, dark: Boolean, navColor: Int, bgColor: Int = navColor) {
         val w = activity.window
-        val nav = if (navColor == BG) BG else navColor
         w.statusBarColor = Color.TRANSPARENT
-        w.navigationBarColor = nav
+        w.navigationBarColor = navColor
+        w.setBackgroundDrawable(ColorDrawable(bgColor))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             w.setDecorFitsSystemWindows(false)
-        } else {
-            w.decorView.systemUiVisibility =
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            w.isNavigationBarContrastEnforced = false
-        }
-        // أيقونات شريط النظام: داكنة على الخلفية الفاتحة، فاتحة على الغامقة.
-        // مهم: Window.getInsetsController() بيرمي NPE لو الـDecorView لسه مااتعملش،
-        // فبنسأل الـdecorView نفسه (اللي بينشئ الـdecor) وبنجرّب تاني بعد ما يتمسك بالشاشة.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            val desired = if (isLight) mask else 0
+            val desired = if (dark) 0 else mask
             val decor = w.decorView
             decor.windowInsetsController?.setSystemBarsAppearance(desired, mask)
             decor.post {
@@ -307,12 +287,20 @@ object Ui {
             }
         } else {
             var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            if (isLight) {
+            if (!dark) {
                 flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             }
             w.decorView.systemUiVisibility = flags
         }
-        w.setBackgroundDrawable(ColorDrawable(BG))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            w.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    fun applyDarkWindow(activity: Activity, navColor: Int = BG) {
+        applyTheme(activity)
+        val nav = if (navColor == BG) BG else navColor
+        applyWindowBars(activity, dark = !isLight, navColor = nav, bgColor = BG)
     }
 
     /**
@@ -1393,75 +1381,27 @@ class SessionBackdropDrawable : Drawable() {
 class TicketBackgroundDrawable(
     ctx: Context,
     private val fillColor: Int = Ui.CREAM,
-    private val showPerforation: Boolean = true,
-    private val splitFraction: Float = 0.72f,
-    borderColor: Int = Ui.TICKET_DIV,
-    dashColor: Int = if (Ui.isLight) Color.parseColor("#4D5347") else Color.parseColor("#C2BAA4")
+    borderColor: Int = Ui.TICKET_DIV
 ) : Drawable() {
 
     private val radius = Ui.dpf(ctx, 20f)
-    private val notchRadius = Ui.dpf(ctx, 8f)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = Ui.dpf(ctx, 0.85f)
         color = borderColor
     }
-    private val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = Ui.dpf(ctx, 1.3f)
-        color = dashColor
-        pathEffect = DashPathEffect(floatArrayOf(Ui.dpf(ctx, 4f), Ui.dpf(ctx, 4f)), 0f)
-    }
     private val path = Path()
     private val rect = RectF()
 
     override fun draw(canvas: Canvas) {
         val b = bounds
-        val w = b.width().toFloat()
-        val h = b.height().toFloat()
-        if (w <= 0f || h <= 0f) return
-
-        val left = b.left.toFloat()
-        val top = b.top.toFloat()
-        val right = b.right.toFloat()
-        val bottom = b.bottom.toFloat()
-        val midY = top + h * 0.5f
-        val leftNotchR = notchRadius * 0.72f
-        val arcRect = RectF()
+        if (b.width() <= 0 || b.height() <= 0) return
         path.reset()
-        path.fillType = Path.FillType.WINDING
-
-        if (showPerforation) {
-            val splitX = left + w * splitFraction
-            path.moveTo(left + radius, top)
-            path.lineTo(splitX - notchRadius, top)
-            arcRect.set(splitX - notchRadius, top - notchRadius, splitX + notchRadius, top + notchRadius)
-            path.arcTo(arcRect, 180f, -180f, false)
-            path.lineTo(right - radius, top)
-            path.quadTo(right, top, right, top + radius)
-            path.lineTo(right, bottom - radius)
-            path.quadTo(right, bottom, right - radius, bottom)
-            path.lineTo(splitX + notchRadius, bottom)
-            arcRect.set(splitX - notchRadius, bottom - notchRadius, splitX + notchRadius, bottom + notchRadius)
-            path.arcTo(arcRect, 0f, -180f, false)
-            path.lineTo(left + radius, bottom)
-            path.quadTo(left, bottom, left, bottom - radius)
-            path.lineTo(left, midY + leftNotchR)
-            arcRect.set(left - leftNotchR, midY - leftNotchR, left + leftNotchR, midY + leftNotchR)
-            path.arcTo(arcRect, 90f, -180f, false)
-            path.lineTo(left, top + radius)
-            path.quadTo(left, top, left + radius, top)
-            path.close()
-            canvas.drawPath(path, fillPaint)
-            canvas.drawPath(path, strokePaint)
-            canvas.drawLine(splitX, top + notchRadius + 6f, splitX, bottom - notchRadius - 6f, dashPaint)
-        } else {
-            rect.set(left, top, right, bottom)
-            path.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            canvas.drawPath(path, fillPaint)
-            canvas.drawPath(path, strokePaint)
-        }
+        rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        canvas.drawPath(path, fillPaint)
+        canvas.drawPath(path, strokePaint)
     }
 
     override fun setAlpha(alpha: Int) {
@@ -1689,113 +1629,6 @@ class PillToggleView(
             (Color.green(a) * inv + Color.green(b) * t).roundToInt(),
             (Color.blue(a) * inv + Color.blue(b) * t).roundToInt()
         )
-    }
-}
-
-class RulerSliderView(
-    context: Context,
-    initialHours: Float = 5f,
-    private val minHours: Float = 1f,
-    private val maxHours: Float = 10f,
-    private val onChange: (Float) -> Unit
-) : View(context) {
-
-    var hours: Float = initialHours.coerceIn(minHours, maxHours)
-        private set
-
-    private var lastTouchX = 0f
-    private val minorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (Ui.isLight) Color.parseColor("#C2BCAE") else Color.parseColor("#3B4237")
-        strokeWidth = Ui.dpf(context, 1.5f)
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val majorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.MUTED
-        strokeWidth = Ui.dpf(context, 2f)
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.AMBER
-        strokeWidth = Ui.dpf(context, 3.5f)
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.DIM
-        textSize = Ui.dpf(context, 11f)
-        typeface = Ui.SANS_MEDIUM
-        textAlign = Paint.Align.CENTER
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), Ui.dp(context, 78))
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val pxPerHour = Ui.dpf(context, 62f)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
-                lastTouchX = event.x
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val dx = event.x - lastTouchX
-                lastTouchX = event.x
-                val updated = (hours - dx / pxPerHour).coerceIn(minHours, maxHours)
-                hours = updated
-                onChange((updated * 4f).roundToInt() / 4f)
-                invalidate()
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                hours = (hours * 4f).roundToInt() / 4f
-                onChange(hours)
-                invalidate()
-                parent?.requestDisallowInterceptTouchEvent(false)
-                return true
-            }
-        }
-        return super.onTouchEvent(event)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val cx = w * 0.5f
-        val baseY = Ui.dpf(context, 48f)
-        val pxPerStep = Ui.dpf(context, 15.5f)
-
-        val totalSteps = ((maxHours - minHours) * 4f).roundToInt()
-        val currentStep = (hours - minHours) * 4f
-
-        for (i in 0..totalSteps) {
-            val x = cx + (i - currentStep) * pxPerStep
-            if (x < -20f || x > w + 20f) continue
-
-            val distRatio = (1f - (abs(x - cx) / (w * 0.52f))).coerceIn(0f, 1f)
-            val alpha = (distRatio * 255f).roundToInt()
-            val isHour = i % 4 == 0
-            val isHalf = i % 2 == 0
-
-            val topY = when {
-                isHour -> baseY - Ui.dpf(context, 32f)
-                isHalf -> baseY - Ui.dpf(context, 20f)
-                else -> baseY - Ui.dpf(context, 12f)
-            }
-
-            if (isHour) {
-                majorPaint.alpha = alpha
-                canvas.drawLine(x, topY, x, baseY, majorPaint)
-                labelPaint.alpha = (distRatio * 220f).roundToInt()
-                val hr = (minHours + i / 4f).roundToInt()
-                canvas.drawText("${hr}h", x, baseY + Ui.dpf(context, 18f), labelPaint)
-            } else {
-                minorPaint.alpha = alpha
-                canvas.drawLine(x, topY, x, baseY, minorPaint)
-            }
-        }
-
-        canvas.drawLine(cx, baseY - Ui.dpf(context, 38f), cx, baseY + Ui.dpf(context, 2f), activePaint)
     }
 }
 

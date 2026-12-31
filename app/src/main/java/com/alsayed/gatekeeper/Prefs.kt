@@ -874,24 +874,6 @@ object Prefs {
         return mins
     }
 
-    fun completeSession(c: Context): BreakPlan? {
-        val length = getSessionMinutes(c)
-        if (length <= 0 && getSessionEnd(c) <= 0L && pausedLeftMs(c) <= 0L) return null
-        val minutes = length.coerceAtLeast(1)
-        val task = sessionTask(c)
-        val sid = sessionId(c).ifBlank { "s_${System.currentTimeMillis()}" }
-        val now = System.currentTimeMillis()
-        endSession(c)
-        settleSession(c)
-        HistoryStore.recordSession(c, sid, now, minutes, minutes, partial = false, task = task, taskDone = false)
-        if (task.isNotBlank()) setContinueTask(c, task)
-        val done = noteCompletedSession(c)
-        val isLong = done % SESSIONS_PER_LONG_BREAK == 0
-        val breakLength = if (isLong) longBreakMinutesFor(minutes) else breakMinutesFor(minutes)
-        startBreak(c, breakLength, isLong)
-        return BreakPlan(breakLength, isLong, minutes, done)
-    }
-
     fun completeSessionPendingBreak(c: Context): BreakPlan? {
         val length = getSessionMinutes(c)
         if (length <= 0 && getSessionEnd(c) <= 0L && pausedLeftMs(c) <= 0L) return null

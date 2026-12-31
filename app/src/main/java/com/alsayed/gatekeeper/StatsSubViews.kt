@@ -467,7 +467,6 @@ object StatsSubViews {
     /** المستوى 3: شاشة التطبيق الواحد بكل أرقامه وملخّص الختم وسجل الأعذار والردود كاملًا. */
     fun buildSingleAppDetailView(
         ctx: Context,
-        pkg: String,
         appLabel: String,
         icon: Drawable?,
         summary: AppSummary?,

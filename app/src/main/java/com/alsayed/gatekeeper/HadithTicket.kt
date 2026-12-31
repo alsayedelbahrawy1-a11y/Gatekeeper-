@@ -2,9 +2,7 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.app.Dialog
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -31,9 +29,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.FileProvider
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -86,24 +81,9 @@ object HadithTicket {
     }
 
     private fun drawGoldShield(canvas: Canvas, cx: Float, cy: Float, sizePx: Float, pal: TicketPalette) {
-        val left = Path().apply {
-            moveTo(42.0f, 76.5f)
-            cubicTo(16.5f, 62.0f, 16.5f, 30.0f, 42.0f, 15.5f)
-            cubicTo(26.5f, 31.5f, 26.5f, 60.5f, 42.0f, 76.5f)
-            close()
-        }
-        val right = Path().apply {
-            moveTo(58.0f, 76.5f)
-            cubicTo(83.5f, 62.0f, 83.5f, 30.0f, 58.0f, 15.5f)
-            cubicTo(73.5f, 31.5f, 73.5f, 60.5f, 58.0f, 76.5f)
-            close()
-        }
-        val torso = Path().apply {
-            moveTo(50f, 43.0f)
-            cubicTo(57.4f, 46.2f, 56.6f, 61.0f, 50f, 77.0f)
-            cubicTo(43.4f, 61.0f, 42.6f, 46.2f, 50f, 43.0f)
-            close()
-        }
+        val left = ShieldPaths.createLeftBlade()
+        val right = ShieldPaths.createRightBlade()
+        val torso = ShieldPaths.createTorso()
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             shader = LinearGradient(
@@ -343,26 +323,8 @@ object HadithTicket {
         uri: Uri,
         entry: Hadith.HadithEntry,
         darkTicket: Boolean = Ui.isLight
-    ): Result<Unit> {
-        var bmp: Bitmap? = null
-        return try {
-            bmp = renderBitmap(context, entry, darkTicket)
-            val cr = context.contentResolver
-            val stream = try {
-                cr.openOutputStream(uri, "wt")
-            } catch (_: Throwable) {
-                cr.openOutputStream(uri)
-            } ?: return Result.failure(IllegalStateException("Could not open file for writing."))
-            stream.use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                out.flush()
-            }
-            Result.success(Unit)
-        } catch (e: Throwable) {
-            Result.failure(IllegalStateException(e.message ?: "Could not save hadith card."))
-        } finally {
-            if (bmp != null && !bmp.isRecycled) bmp.recycle()
-        }
+    ): Result<Unit> = TicketShare.savePngToUri(context, uri, "Could not save hadith card.") {
+        renderBitmap(context, entry, darkTicket)
     }
 
     fun shareCard(
@@ -370,41 +332,15 @@ object HadithTicket {
         entry: Hadith.HadithEntry,
         darkTicket: Boolean = Ui.isLight
     ) {
-        val appCtx = activity.applicationContext
-        Thread {
-            var bmp: Bitmap? = null
-            try {
-                bmp = renderBitmap(appCtx, entry, darkTicket)
-                val dir = File(appCtx.cacheDir, "receipts").apply { mkdirs() }
-                val file = File(dir, "awareness-hadith-${entry.id}.png")
-                FileOutputStream(file).use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    out.flush()
-                }
-                val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", file)
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        clipData = ClipData.newRawUri("Awareness Hadith Card", uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    try {
-                        activity.startActivity(Intent.createChooser(shareIntent, "Share Hadith Card"))
-                    } catch (_: Throwable) {
-                        Toast.makeText(activity, "No app available to share image", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Throwable) {
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    Toast.makeText(activity, e.message ?: "Could not share card", Toast.LENGTH_SHORT).show()
-                }
-            } finally {
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-            }
-        }.start()
+        TicketShare.sharePng(
+            activity = activity,
+            fileName = "awareness-hadith-${entry.id}.png",
+            clipLabel = "Awareness Hadith Card",
+            chooserTitle = "Share Hadith Card",
+            errorFallback = "Could not share card"
+        ) { appCtx ->
+            renderBitmap(appCtx, entry, darkTicket)
+        }
     }
 
     fun showReadingDialog(

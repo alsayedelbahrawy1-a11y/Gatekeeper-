@@ -3,7 +3,6 @@ package com.alsayed.gatekeeper
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,33 +14,21 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
 class SessionActivity : Activity() {
 
-    private var chosenMinutes = 25
-    private var showCustomInput = false
-    private var customInputText = ""
-    private var taskDraft = ""
-    private var customInputView: EditText? = null
-    private var taskInputView: EditText? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var countdownTv: TextView? = null
@@ -54,10 +41,7 @@ class SessionActivity : Activity() {
     private var breakOverlay: BreakView? = null
     private var breakFinishedUiShown = false
     private var sceneView: SessionSceneView? = null
-    private var topSpacerLp: LinearLayout.LayoutParams? = null
-    private var exactAlarmNoticeShown = false
     private var permissionsDialog: Dialog? = null
-    private var saveTemplateDialog: Dialog? = null
     private var pendingPermissionsRecap = false
 
     // ضغطة مطوّلة 5 ثوانٍ على زر End early.
@@ -197,14 +181,7 @@ class SessionActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        chosenMinutes = Prefs.lastSessionMinutes(this)
-        taskDraft = Prefs.continueTask(this)
         if (savedInstanceState != null) {
-            val savedMinutes = savedInstanceState.getInt(STATE_MINUTES, chosenMinutes)
-            if (savedMinutes in 1..600) chosenMinutes = savedMinutes
-            showCustomInput = savedInstanceState.getBoolean(STATE_CUSTOM, showCustomInput)
-            customInputText = savedInstanceState.getString(STATE_CUSTOM_TEXT, customInputText) ?: ""
-            taskDraft = savedInstanceState.getString(STATE_TASK_DRAFT, taskDraft) ?: ""
             focusMode = savedInstanceState.getBoolean(STATE_FOCUS, focusMode)
         }
         Ui.applyTheme(this)
@@ -217,11 +194,6 @@ class SessionActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        captureDraftInputs()
-        outState.putInt(STATE_MINUTES, chosenMinutes)
-        outState.putBoolean(STATE_CUSTOM, showCustomInput)
-        outState.putString(STATE_CUSTOM_TEXT, customInputText)
-        outState.putString(STATE_TASK_DRAFT, taskDraft)
         outState.putBoolean(STATE_FOCUS, focusMode)
     }
 
@@ -380,7 +352,6 @@ class SessionActivity : Activity() {
                 }
             }
             countdownTv != null -> renderSetup()
-            exactAlarmNoticeShown != !SessionAlarm.canScheduleExact(this) -> renderSetup()
             else -> {
                 sceneView?.startAnimating()
                 sceneView?.setPaused(false)
@@ -404,21 +375,10 @@ class SessionActivity : Activity() {
         super.onPause()
     }
 
-    private fun captureDraftInputs() {
-        customInputView?.let { customInputText = it.text.toString() }
-        taskInputView?.let { taskDraft = it.text.toString() }
-    }
-
-    private fun setupHeroDuration(rawCustom: String): String {
-        val parsed = if (showCustomInput) rawCustom.trim().toIntOrNull() else null
-        return Ui.formatDuration(if (parsed != null && parsed in 1..600) parsed else chosenMinutes)
-    }
-
     private fun renderSetup() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         cancelHoldToEnd()
-        captureDraftInputs()
         keepScreenOn(false)
         breakOverlay = null
         breakFinishedUiShown = false
@@ -429,7 +389,6 @@ class SessionActivity : Activity() {
         pauseIconRef = null
         sessionMarkRef = null
         barFill = null
-        topSpacerLp = null
         exitFocusMode()
         returnToFocusTab()
     }
@@ -505,8 +464,6 @@ class SessionActivity : Activity() {
 
     private fun renderActive() {
         barTotalWidthPx = Ui.dp(this, 168)
-        customInputView = null
-        taskInputView = null
         keepScreenOn(true)
         breakOverlay = null
         breakFinishedUiShown = false
@@ -590,9 +547,7 @@ class SessionActivity : Activity() {
         root.addView(header)
         chromeViews.add(header)
 
-        val topSpace = LinearLayout.LayoutParams(1, 0, topSpaceWeight(scene.getStyle()))
-        topSpacerLp = topSpace
-        root.addView(View(this), topSpace)
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.30f))
 
         val mark = MeridianMarkView(
             this,
@@ -822,35 +777,10 @@ class SessionActivity : Activity() {
         }
     }
 
-    /** خلفية الشاشة وشريط النظام حسب ثيم الجلسة. */
-    @Suppress("DEPRECATION")
     private fun applySessionWindow() {
         val dark = sessionIsDark()
         val bg = if (dark) Color.parseColor("#0B0D0A") else Color.parseColor("#E9EEE2")
-        val w = window
-        w.statusBarColor = Color.TRANSPARENT
-        w.navigationBarColor = bg
-        w.setBackgroundDrawable(ColorDrawable(bg))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            w.setDecorFitsSystemWindows(false)
-            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            val desired = if (dark) 0 else mask
-            val decor = w.decorView
-            decor.windowInsetsController?.setSystemBarsAppearance(desired, mask)
-            decor.post {
-                decor.windowInsetsController?.setSystemBarsAppearance(desired, mask)
-            }
-        } else {
-            var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            if (!dark) {
-                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-            }
-            w.decorView.systemUiVisibility = flags
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            w.isNavigationBarContrastEnforced = false
-        }
+        Ui.applyWindowBars(this, dark = dark, navColor = bg)
     }
 
     private fun flowChromeBg(): Int =
@@ -1145,8 +1075,6 @@ class SessionActivity : Activity() {
 
     private fun renderFlowActive() {
         barTotalWidthPx = Ui.dp(this, 168)
-        customInputView = null
-        taskInputView = null
         keepScreenOn(true)
         breakOverlay = null
         breakFinishedUiShown = false
@@ -1182,7 +1110,7 @@ class SessionActivity : Activity() {
         }
     }
 
-    private fun presentScene(content: View, scene: SessionSceneView, padForIme: Boolean = false) {
+    private fun presentScene(content: View, scene: SessionSceneView) {
         flowSceneRef?.stopAnimating()
         flowSceneRef = null
         sceneView = scene
@@ -1198,7 +1126,6 @@ class SessionActivity : Activity() {
         )
         setContentView(host)
         Ui.applyStatusBarInset(content)
-        if (padForIme) Ui.applyImeBottomPadding(content)
         if (Prefs.isSessionPaused(this)) scene.setPaused(true)
     }
 
@@ -1240,8 +1167,6 @@ class SessionActivity : Activity() {
         }
     }
 
-    private fun topSpaceWeight(style: SessionSceneStyle): Float = 0.30f
-
     private fun buildStyleChip(scene: SessionSceneView): TextView {
         return Ui.noBreak(TextView(this).apply {
             text = scene.getStyle().label
@@ -1263,10 +1188,6 @@ class SessionActivity : Activity() {
                 IconAnim.tapBounce(this)
                 scene.setStyle(scene.getStyle().next())
                 text = scene.getStyle().label
-                topSpacerLp?.let { lp ->
-                    lp.weight = topSpaceWeight(scene.getStyle())
-                    requestLayout()
-                }
             }
         })
     }
@@ -1377,8 +1298,6 @@ class SessionActivity : Activity() {
     override fun onDestroy() {
         permissionsDialog?.dismiss()
         permissionsDialog = null
-        saveTemplateDialog?.dismiss()
-        saveTemplateDialog = null
         cancelHoldToEnd()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
@@ -1463,7 +1382,6 @@ class SessionActivity : Activity() {
             Ui.noBreak(this)
         }
 
-        topSpacerLp = null
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 54)).apply {
             bottomMargin = Ui.dp(this@SessionActivity, 6)
@@ -1580,9 +1498,6 @@ class SessionActivity : Activity() {
         sessionLengthSubtitleRef = null
         pauseIconRef = null
         barFill = null
-        topSpacerLp = null
-        customInputView = null
-        taskInputView = null
         exitFocusMode()
         donePromptVisible = true
         var handled = false
@@ -1613,7 +1528,6 @@ class SessionActivity : Activity() {
                 if (handled) return@SessionDoneView
                 handled = true
                 Prefs.clearPendingBreak(this)
-                taskDraft = Prefs.continueTask(this)
                 renderSetup()
             },
             sessionTask = sessionTask,
@@ -1668,9 +1582,6 @@ class SessionActivity : Activity() {
         sessionLengthSubtitleRef = null
         pauseIconRef = null
         barFill = null
-        topSpacerLp = null
-        customInputView = null
-        taskInputView = null
         exitFocusMode()
         sceneView?.stopAnimating()
         sceneView = null
@@ -1720,7 +1631,6 @@ class SessionActivity : Activity() {
         breakOverlay?.let { view -> (view.parent as? ViewGroup)?.removeView(view) }
         breakOverlay = null
         breakFinishedUiShown = false
-        taskDraft = Prefs.continueTask(this)
         renderSetup()
     }
 
@@ -1770,10 +1680,6 @@ class SessionActivity : Activity() {
         const val EXTRA_START_FLOW = "extra_start_flow"
         private const val HOLD_TO_END_MS = 5_000L
         private const val REQ_NOTIFICATIONS = 4201
-        private const val STATE_MINUTES = "session_chosen_minutes"
-        private const val STATE_CUSTOM = "session_custom_open"
-        private const val STATE_CUSTOM_TEXT = "session_custom_text"
-        private const val STATE_TASK_DRAFT = "session_task_draft"
         private const val STATE_FOCUS = "session_focus_mode"
     }
 }

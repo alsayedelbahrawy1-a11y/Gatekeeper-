@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 
 /**
  * إشعار نهاية جلسة التركيز وإشعار نهاية الاستراحة.
@@ -23,7 +22,6 @@ object SessionEndNotifier {
     private const val REQ_START_NEXT = 4230
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         try {
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
@@ -53,14 +51,6 @@ object SessionEndNotifier {
             LEGACY_CHANNEL_IDS.forEach { manager.deleteNotificationChannel(it) }
         } catch (_: Throwable) {
         }
-    }
-
-    fun previewBreak(context: Context): Pair<Int, Boolean> {
-        val minutes = Prefs.getSessionMinutes(context).coerceAtLeast(1)
-        val completed = Prefs.completedSessionsToday(context) + 1
-        val isLong = completed % Prefs.SESSIONS_PER_LONG_BREAK == 0
-        val length = if (isLong) Prefs.longBreakMinutesFor(minutes) else Prefs.breakMinutesFor(minutes)
-        return length to isLong
     }
 
     fun copy(context: Context, breakMinutes: Int, isLong: Boolean): Pair<String, String> {
@@ -93,12 +83,7 @@ object SessionEndNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val texts = copy(context, breakMinutes, isLong)
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
-            }
+            val builder = Notification.Builder(context, CHANNEL_ID)
             val notification = builder
                 .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle(texts.first)
@@ -146,12 +131,7 @@ object SessionEndNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, BREAK_CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
-            }
+            val builder = Notification.Builder(context, BREAK_CHANNEL_ID)
             val nextAction = Notification.Action.Builder(
                 0,
                 "Start next session (${Ui.formatDuration(nextMins)})",

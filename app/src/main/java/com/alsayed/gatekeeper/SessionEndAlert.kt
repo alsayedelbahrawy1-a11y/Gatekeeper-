@@ -1,6 +1,5 @@
 package com.alsayed.gatekeeper
 
-import android.app.Activity
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -14,7 +13,6 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.view.HapticFeedbackConstants
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -37,23 +35,9 @@ object SessionEndAlert {
             .build()
     }
 
-    fun fire(context: Context) {
-        fire(context, null)
-    }
-
     fun fire(context: Context, onComplete: (() -> Unit)?) {
         vibrateFocusEnd(context)
         soundFocusEnd(context, onComplete)
-    }
-
-    fun fire(activity: Activity) {
-        val vibrated = vibrateFocusEnd(activity)
-        soundFocusEnd(activity, null)
-        if (!vibrated) haptic(activity)
-    }
-
-    fun fireBreakEnd(context: Context) {
-        fireBreakEnd(context, null)
     }
 
     fun fireBreakEnd(context: Context, onComplete: (() -> Unit)?) {
@@ -82,15 +66,10 @@ object SessionEndAlert {
             if (!vibrator.hasVibrator()) {
                 false
             } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    try {
-                        vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), alarmAttributes)
-                    } catch (_: Throwable) {
-                        vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(pattern, -1)
+                try {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), alarmAttributes)
+                } catch (_: Throwable) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
                 }
                 true
             }
@@ -107,32 +86,20 @@ object SessionEndAlert {
             if (!vibrator.hasVibrator()) {
                 false
             } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val effect = if (vibrator.hasAmplitudeControl()) {
-                        VibrationEffect.createWaveform(timings, amplitudes, -1)
-                    } else {
-                        VibrationEffect.createWaveform(timings, -1)
-                    }
-                    try {
-                        vibrator.vibrate(effect, alarmAttributes)
-                    } catch (_: Throwable) {
-                        vibrator.vibrate(effect)
-                    }
+                val effect = if (vibrator.hasAmplitudeControl()) {
+                    VibrationEffect.createWaveform(timings, amplitudes, -1)
                 } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(timings, -1)
+                    VibrationEffect.createWaveform(timings, -1)
+                }
+                try {
+                    vibrator.vibrate(effect, alarmAttributes)
+                } catch (_: Throwable) {
+                    vibrator.vibrate(effect)
                 }
                 true
             }
         } catch (_: Throwable) {
             false
-        }
-    }
-
-    private fun haptic(activity: Activity) {
-        try {
-            activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        } catch (_: Throwable) {
         }
     }
 

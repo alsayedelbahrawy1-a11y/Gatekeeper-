@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 
 /**
  * عدّاد الجلسة الهادئ في شريط الإشعارات: زرارين بس، وبدون عرض اسم التاسك.
@@ -25,7 +24,6 @@ object SessionCountdownNotifier {
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = notifyManager(context) ?: return
         try {
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
@@ -98,12 +96,7 @@ object SessionCountdownNotifier {
         val manager = notifyManager(context) ?: return
         ensureChannel(context)
         try {
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
-            }
+            val builder = Notification.Builder(context, CHANNEL_ID)
             builder
                 .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle("Flow session")
@@ -153,12 +146,7 @@ object SessionCountdownNotifier {
         val manager = notifyManager(context) ?: return
         ensureChannel(context)
         try {
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
-            }
+            val builder = Notification.Builder(context, CHANNEL_ID)
 
             builder
                 .setSmallIcon(R.drawable.ic_stat_meridian)

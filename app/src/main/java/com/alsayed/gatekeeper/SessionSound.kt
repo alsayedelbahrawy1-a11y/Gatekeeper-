@@ -144,8 +144,6 @@ object SessionSound {
         }
     }
 
-    fun next(key: String): String = next(key, hasCustom = false)
-
     fun next(key: String, hasCustom: Boolean): String = when (key) {
         OFF -> RAIN
         RAIN -> MORNING
@@ -604,63 +602,6 @@ object SessionSound {
             releaseAllPlayers()
         }
     }
-
-    fun pause() {
-        isPausedByUser = true
-        pausedByFocusLoss = false
-        stopMonitor()
-        cancelCrossfade(keepActiveOnly = true)
-        val mp = activePlayer() ?: run {
-            abandonFocus()
-            return
-        }
-        try {
-            if (mp.isPlaying) {
-                fadeTo(0f, FADE_DURATION_MS) {
-                    try {
-                        if (activePlayer() === mp && isPausedByUser && mp.isPlaying) {
-                            mp.pause()
-                        }
-                    } catch (_: Throwable) {
-                    }
-                    abandonFocus()
-                }
-                return
-            }
-        } catch (_: Throwable) {
-        }
-        abandonFocus()
-    }
-
-    fun resume() {
-        val manager = audioManager
-        val req = focusRequest
-        if (manager != null && req != null) {
-            val granted = try {
-                manager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            } catch (_: Throwable) {
-                true
-            }
-            if (!granted) return
-        }
-        isStopping = false
-        isPausedByUser = false
-        pausedByFocusLoss = false
-        isDucked = false
-        val mp = activePlayer() ?: return
-        try {
-            if (!mp.isPlaying) {
-                appliedVolume = 0f
-                mp.setVolume(0f, 0f)
-                mp.start()
-            }
-            fadeTo(desiredVolume(), FADE_DURATION_MS)
-            startMonitor()
-        } catch (_: Throwable) {
-        }
-    }
-
-    fun stop() = stop(immediate = false)
 
     fun stop(immediate: Boolean) {
         stopMonitor()

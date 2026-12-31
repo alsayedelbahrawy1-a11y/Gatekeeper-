@@ -1842,7 +1842,7 @@ class BlockActivity : Activity() {
 
         val ticket = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = TicketBackgroundDrawable(this@BlockActivity, Ui.TICKET_BG, showPerforation = false)
+            background = TicketBackgroundDrawable(this@BlockActivity, Ui.TICKET_BG)
             setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 18))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = Ui.dp(this@BlockActivity, 10)

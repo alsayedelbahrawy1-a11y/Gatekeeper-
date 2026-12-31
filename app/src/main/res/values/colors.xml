@@ -1,10 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_bg">#FF0B0D0A</color>
-    <color name="ic_bg_glow">#FF263723</color>
-    <color name="ic_bg_mid">#FF0F140E</color>
-    <color name="ic_bg_edge">#FF070907</color>
-    <color name="ic_cream">#FFF3EFE2</color>
-    <color name="ic_sage">#FFC6D5B0</color>
-    <color name="ic_green">#FF8FB56A</color>
+    <color name="splash_bg">#FFEFEBE0</color>
 </resources>

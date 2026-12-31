@@ -23,7 +23,7 @@ class SessionDoneView(
     sessionTask: String = "",
     initialTaskDone: Boolean = false,
     onTaskDoneChange: ((Boolean) -> Unit)? = null,
-    private var darkMode: Boolean = true,
+    private val darkMode: Boolean = true,
     onExtendFocus: (() -> Unit)? = null
 ) : FrameLayout(activity) {
 
@@ -411,12 +411,5 @@ class SessionDoneView(
 
         addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         Ui.applyStatusBarInset(root)
-    }
-
-    fun setDarkMode(dark: Boolean) {
-        if (darkMode == dark) return
-        darkMode = dark
-        backdrop.setDarkMode(dark)
-        markView.setColorMode(if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT)
     }
 }

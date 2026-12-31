@@ -455,7 +455,7 @@ class BreakView(
     onSkip: () -> Unit,
     private val nextSessionMinutes: Int = 25,
     private val onStartNext: (() -> Unit)? = null,
-    private var darkMode: Boolean = true
+    private val darkMode: Boolean = true
 ) : FrameLayout(activity) {
 
     private val safeMinutes: Int = breakMinutes.coerceAtLeast(1)
@@ -759,13 +759,6 @@ class BreakView(
             val topInRoot = btn[1] - rootLoc[1]
             backdropView.setBottomInset((root.height - topInRoot).toFloat().coerceAtLeast(0f))
         }
-    }
-
-    fun setDarkMode(dark: Boolean) {
-        if (darkMode == dark) return
-        darkMode = dark
-        backdropView.setDarkMode(dark)
-        markView.setColorMode(if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT)
     }
 
     fun setLeft(leftMs: Long) {

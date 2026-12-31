@@ -59,7 +59,6 @@ class MainActivity : Activity() {
     private val selectedPackages = mutableSetOf<String>()
     private var allApps: List<Pair<String, String>> = emptyList()
     private var searchQuery = ""
-    private var appFilterProtectedOnly = false
     private var editingApiKey = false
     private var focusDurationMin = 25
     private var skipNextAppRefresh = false
@@ -174,12 +173,10 @@ class MainActivity : Activity() {
             currentTab = savedInstanceState.getInt(STATE_TAB, currentTab).coerceIn(0, 4)
             selectedDayIdx = savedInstanceState.getInt(STATE_DAY_IDX, selectedDayIdx).coerceIn(0, 6)
             searchQuery = savedInstanceState.getString(STATE_SEARCH, searchQuery) ?: ""
-            appFilterProtectedOnly = savedInstanceState.getBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
             focusDurationMin = savedInstanceState.getInt(STATE_FOCUS_MIN, focusDurationMin).coerceIn(1, 600)
             exportIncludeApiKey = savedInstanceState.getBoolean(STATE_EXPORT_KEY, false)
             focusModeFlow = savedInstanceState.getBoolean(STATE_FOCUS_FLOW, false)
             appsFilter = savedInstanceState.getInt(STATE_APPS_FILTER, appsFilter).coerceIn(0, 2)
-            appFilterProtectedOnly = appsFilter == 1
             selectedCountdownPresetId = savedInstanceState.getString(STATE_SEL_CD_PRESET)
             selectedFlowPresetId = savedInstanceState.getString(STATE_SEL_FLOW_PRESET)
         } else {
@@ -214,7 +211,6 @@ class MainActivity : Activity() {
         outState.putInt(STATE_TAB, currentTab)
         outState.putInt(STATE_DAY_IDX, selectedDayIdx)
         outState.putString(STATE_SEARCH, searchQuery)
-        outState.putBoolean(STATE_PROTECTED_ONLY, appFilterProtectedOnly)
         outState.putInt(STATE_FOCUS_MIN, focusDurationMin)
         outState.putBoolean(STATE_EXPORT_KEY, exportIncludeApiKey)
         outState.putBoolean(STATE_FOCUS_FLOW, focusModeFlow)
@@ -1535,7 +1531,6 @@ class MainActivity : Activity() {
                         if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
                         val view = StatsSubViews.buildSingleAppDetailView(
                             this,
-                            screen.pkg,
                             summary?.appLabel ?: screen.appLabel,
                             cachedAppIcon(screen.pkg),
                             summary,
@@ -2102,7 +2097,6 @@ class MainActivity : Activity() {
             tv.setOnClickListener {
                 handler.removeCallbacks(searchDebounceRunnable)
                 appsFilter = idx
-                appFilterProtectedOnly = idx == 1
                 refreshSeg()
                 populateAppsList()
             }
@@ -2157,7 +2151,7 @@ class MainActivity : Activity() {
 
         val q = searchQuery.trim().lowercase()
         val filtered = allApps
-            .filter { !appFilterProtectedOnly || selectedPackages.contains(it.second) }
+            .filter { appsFilter != 1 || selectedPackages.contains(it.second) }
             .filter { q.isEmpty() || it.first.lowercase().contains(q) || it.second.lowercase().contains(q) }
             .let { list ->
                 if (appsFilter == 2) {
@@ -3959,7 +3953,6 @@ class MainActivity : Activity() {
         private const val STATE_TAB = "main_tab"
         private const val STATE_DAY_IDX = "main_day_idx"
         private const val STATE_SEARCH = "main_search"
-        private const val STATE_PROTECTED_ONLY = "main_protected_only"
         private const val STATE_FOCUS_MIN = "main_focus_min"
         private const val STATE_EXPORT_KEY = "main_export_include_key"
         private const val STATE_FOCUS_FLOW = "main_focus_flow"

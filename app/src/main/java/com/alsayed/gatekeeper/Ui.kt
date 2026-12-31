@@ -428,6 +428,56 @@ object Ui {
         }
     }
 
+/**
+ * شريط التصريح اللي بيتنفّد: بيرسم مستطيل بحواف مدوّرة بالكانفس مع كل تغيّر في النسبة،
+ * بدل ما نغيّر layoutParams كل ثانية (وده كان بيجبر النظام يعيد تخطيط الشاشة كلها)،
+ * وبدل scaleX اللي بيمدّد الحواف المدوّرة لما الشريط يقصر.
+ */
+class DrainBarView(ctx: Context) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var radius = 0f
+    private var colorA = Color.WHITE
+    private var colorB = Color.WHITE
+    private var shader: LinearGradient? = null
+
+    var fraction: Float = 1f
+        set(value) {
+            val v = value.coerceIn(0f, 1f)
+            if (v != field) {
+                field = v
+                invalidate()
+            }
+        }
+
+    fun setColors(a: Int, b: Int, radiusPx: Float) {
+        colorA = a
+        colorB = b
+        radius = radiusPx
+        shader = null
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        shader = null
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (fraction <= 0f) return
+        val fullW = width.toFloat()
+        if (fullW <= 0f) return
+        val w = (fullW * fraction).coerceAtLeast(0.5f)
+        val g = shader ?: LinearGradient(
+            0f, 0f, fullW, 0f, colorA, colorB, Shader.TileMode.CLAMP
+        ).also { shader = it }
+        paint.shader = g
+        val r = radius.coerceAtMost(w / 2f)
+        canvas.drawRoundRect(0f, 0f, w, height.toFloat(), r, r, paint)
+        paint.shader = null
+    }
+}
+
     fun gradientRect(
         colors: IntArray,
         radiusPx: Float,

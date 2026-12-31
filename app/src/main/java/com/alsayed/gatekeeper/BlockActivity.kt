@@ -45,6 +45,7 @@ class BlockActivity : Activity() {
     private var appLabel = "App"
     private var requestToken = 0
     private var isSending = false
+    private var sendBtnActiveState: Boolean? = null
     private var passMinutes = 0
     private var passReply: String? = null
     private var passIsEmergency = false
@@ -1280,12 +1281,18 @@ class BlockActivity : Activity() {
         sendBtnRef = sendBtn
         sendIconRef = sendIcon
 
+        // الشاشة بتتبني من جديد، فالزرار الجديد محتاج يتظبط من أول حرف.
+        sendBtnActiveState = null
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val hasText = !isSending && breathDone && !s.isNullOrBlank()
-                sendBtn.background = Ui.roundRect(if (hasText) Ui.SAGE else disabledSendBg(), Ui.dpf(this@BlockActivity, 24f))
-                sendIcon.setState(IconKind.ARROW_UP, if (hasText) (if (Ui.isLight) Ui.CREAM else Ui.INK) else Ui.DIM, false, 2.2f)
+                // الزرار بيتبني مرة واحدة عند تغيّر الحالة بس، مش مع كل حرف.
+                if (sendBtnActiveState != hasText) {
+                    sendBtnActiveState = hasText
+                    sendBtn.background = Ui.roundRect(if (hasText) Ui.SAGE else disabledSendBg(), Ui.dpf(this@BlockActivity, 24f))
+                    sendIcon.setState(IconKind.ARROW_UP, if (hasText) (if (Ui.isLight) Ui.CREAM else Ui.INK) else Ui.DIM, false, 2.2f)
+                }
             }
             override fun afterTextChanged(s: Editable?) {}
         })

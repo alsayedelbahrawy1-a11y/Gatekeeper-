@@ -629,15 +629,9 @@ class MainActivity : Activity() {
             } else {
                 tv.text = Ui.formatClock(left)
                 val windowMin = Prefs.grantedMinutes(this, pkg).let { if (it <= 0) 15 else it }
-                openWindowDrainRefs[pkg]?.let { bar ->
-                    val frac = (left.toFloat() / (windowMin * 60_000f)).coerceIn(0.03f, 1f)
-                    val lp = bar.layoutParams as? FrameLayout.LayoutParams
-                    val parentW = (bar.parent as? View)?.width ?: 0
-                    if (lp != null && parentW > 0) {
-                        lp.width = (parentW * frac).roundToInt()
-                        bar.layoutParams = lp
-                    }
-                }
+                // النسبة بتتغيّر على الفيو نفسه (invalidate بس)، فمفيش إعادة تخطيط كل ثانية.
+                (openWindowDrainRefs[pkg] as? Ui.DrainBarView)?.fraction =
+                    (left.toFloat() / (windowMin * 60_000f)).coerceIn(0f, 1f)
             }
         }
         if (needRefresh) {
@@ -1251,25 +1245,18 @@ class MainActivity : Activity() {
                 val track = FrameLayout(act).apply {
                     background = Ui.roundRect(if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21"), Ui.dpf(act, 2f))
                 }
-                val drain = View(act).apply {
-                    background = Ui.gradientRect(
-                        if (Ui.isLight) intArrayOf(Ui.GREEN, Ui.SAGE) else intArrayOf(Ui.GREEN, Ui.CREAM),
-                        Ui.dpf(act, 2f),
-                        GradientDrawable.Orientation.LEFT_RIGHT
+                val drain = Ui.DrainBarView(act).apply {
+                    setColors(
+                        Ui.GREEN,
+                        if (Ui.isLight) Ui.SAGE else Ui.CREAM,
+                        Ui.dpf(act, 2f)
                     )
                 }
                 val windowMin = Prefs.grantedMinutes(act, pkg).let { if (it <= 0) 15 else it }
                 val initialFrac = (leftMs.toFloat() / (windowMin * 60_000f)).coerceIn(0.03f, 1f)
                 openWindowDrainRefs[pkg] = drain
-                track.addView(drain, FrameLayout.LayoutParams(0, Ui.dp(act, 4)))
-                track.post {
-                    val lp = drain.layoutParams as? FrameLayout.LayoutParams
-                    val parentW = track.width
-                    if (lp != null && parentW > 0) {
-                        lp.width = (parentW * initialFrac).roundToInt()
-                        drain.layoutParams = lp
-                    }
-                }
+                drain.fraction = initialFrac
+                track.addView(drain, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 4)))
                 unlockCard.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 4)).apply {
                     topMargin = Ui.dp(act, 10)
                 })

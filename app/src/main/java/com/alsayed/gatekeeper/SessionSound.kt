@@ -531,32 +531,41 @@ object SessionSound {
                 return
             }
             mp.setVolume(0f, 0f)
-            mp.prepare()
-            val dur = mp.duration
-            mp.isLooping = dur in 1 until MIN_CROSSFADE_CLIP_MS
-            mp.setOnErrorListener { errMp, _, _ ->
+            // التجهيز في الخلفية: ملف مخصص كبير على مساحة بطيئة كان بيجمّد الواجهة (ANR).
+            val player = mp ?: return
+            activeSlot = 0
+            setSlotPlayer(0, player)
+            setSlotPlayer(1, null)
+            preparedSlot = -1
+            preparingSlot = 0
+            player.setOnErrorListener { errMp, _, _ ->
                 if (activePlayer() === errMp && myToken == engineToken) {
                     releaseAllPlayers()
                 }
                 true
             }
-            mp.start()
-
-            activeSlot = 0
-            setSlotPlayer(0, mp)
-            setSlotPlayer(1, null)
-            preparedSlot = -1
-            preparingSlot = -1
-            activeDurationMs = dur.coerceAtLeast(0)
-            currentKey = key
-            currentCustomUri = customUriStr
-            appliedVolume = 0f
-            isDucked = false
-            isPausedByUser = false
-            pausedByFocusLoss = false
-
-            fadeTo(desiredVolume(), FADE_DURATION_MS)
-            startMonitor()
+            player.setOnPreparedListener { ready ->
+                if (myToken != engineToken) return@setOnPreparedListener
+                try {
+                    preparingSlot = -1
+                    preparedSlot = 0
+                    val dur = ready.duration
+                    ready.isLooping = dur in 1 until MIN_CROSSFADE_CLIP_MS
+                    ready.start()
+                    activeDurationMs = dur.coerceAtLeast(0)
+                    currentKey = key
+                    currentCustomUri = customUriStr
+                    appliedVolume = 0f
+                    isDucked = false
+                    isPausedByUser = false
+                    pausedByFocusLoss = false
+                    fadeTo(desiredVolume(), FADE_DURATION_MS)
+                    startMonitor()
+                } catch (_: Throwable) {
+                    releaseAllPlayers()
+                }
+            }
+            player.prepareAsync()
         } catch (_: Throwable) {
             try {
                 mp?.release()

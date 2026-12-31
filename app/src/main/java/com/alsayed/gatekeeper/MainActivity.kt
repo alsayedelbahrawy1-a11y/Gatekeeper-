@@ -1593,6 +1593,81 @@ class MainActivity : Activity() {
                 })
             }
         }
+        // سماء النجوم: تقدّم التركيز المتراكم، وباب الدخول للسما الكاملة.
+        val skyStars = SkyStore.stars(act)
+        val skyDust = SkyStore.stardust(act)
+        val skyLevel = SkyStore.levelFor(skyDust)
+        val skyTitle = SkyStore.titleFor(skyLevel)
+        val skyProgress = SkyStore.levelProgress(skyDust)
+        val skyCard = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 14), Ui.dp(act, 14), Ui.dp(act, 14), Ui.dp(act, 14))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                startActivity(Intent(this@MainActivity, SkyActivity::class.java))
+            }
+        }
+        val skyPreview = FrameLayout(act).apply {
+            background = Ui.roundRect(Color.parseColor(if (Ui.isLight) "#101208" else "#0A0C0A"), Ui.dpf(act, 16f))
+            clipToOutline = true
+        }
+        skyPreview.addView(
+            SkyView(act).apply {
+                animateTwinkle = false
+                setStars(skyStars)
+            },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        skyCard.addView(
+            skyPreview,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 92))
+        )
+        skyCard.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(act, 11), 0, 0)
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = "Level $skyLevel \u00B7 $skyTitle"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = if (skyStars.isEmpty()) {
+                        "Finish a session to light your first star"
+                    } else {
+                        "$skyDust stardust \u00B7 ${skyStars.size} stars"
+                    }
+                    typeface = Ui.SANS
+                    textSize = 11f
+                    setTextColor(Ui.DIM)
+                    setPadding(0, Ui.dp(act, 2), 0, 0)
+                }))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)))
+        })
+        val skyTrack = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 3f))
+            clipToOutline = true
+        }
+        val skyRatio = if (skyProgress.third <= 0) 0f else (skyProgress.second.toFloat() / skyProgress.third.toFloat()).coerceIn(0f, 1f)
+        if (skyRatio > 0f) {
+            skyTrack.addView(View(act).apply { setBackgroundColor(Ui.GOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, skyRatio))
+        }
+        if (skyRatio < 1f) {
+            skyTrack.addView(View(act), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - skyRatio))
+        }
+        skyCard.addView(skyTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 3)).apply {
+            topMargin = Ui.dp(act, 9)
+        })
+        body.addView(skyCard, cardLp(14))
+
         body.addView(weekCard, cardLp(14))
 
         val streak = Prefs.streakCount(act)

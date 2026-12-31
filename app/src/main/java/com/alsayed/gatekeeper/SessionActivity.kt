@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import com.airbnb.lottie.LottieAnimationView
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -1702,7 +1703,126 @@ class SessionActivity : Activity() {
             )
         )
         setContentView(host)
+        showStarMoment(host)
     }
+
+    private fun showStarMoment(host: FrameLayout) {
+        val gained = Prefs.skyLastGain(this)
+        val gainedAt = Prefs.skyLastGainAt(this)
+        if (gained <= 0 || System.currentTimeMillis() - gainedAt > 180_000L) return
+        val level = SkyStore.level(this)
+        val title = SkyStore.titleFor(level)
+        val seen = Prefs.skyLastLevelSeen(this)
+        val levelUp = seen > 0 && level > seen
+
+        val chip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.roundRect(
+                Color.parseColor(if (darkLock()) "#1D2016" else "#FFFDF6"),
+                Ui.dpf(this@SessionActivity, 99f),
+                Color.parseColor(if (darkLock()) "#3C4332" else "#D9D2BE"),
+                Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
+            )
+            setPadding(Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 14), Ui.dp(this@SessionActivity, 6))
+            addView(
+                LottieAnimationView(this@SessionActivity).apply {
+                    setAnimation(R.raw.sparkle)
+                    repeatCount = 0
+                    playAnimation()
+                },
+                LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 40), Ui.dp(this@SessionActivity, 40))
+            )
+            addView(LinearLayout(this@SessionActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(Ui.dp(this@SessionActivity, 4), 0, 0, 0)
+                addView(Ui.noBreak(TextView(this@SessionActivity).apply {
+                    text = "Star born \u00B7 +$gained stardust"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12.5f
+                    setTextColor(Ui.GOLD)
+                }))
+                addView(Ui.noBreak(TextView(this@SessionActivity).apply {
+                    text = "Level $level \u00B7 $title"
+                    typeface = Ui.SANS
+                    textSize = 11f
+                    setTextColor(if (darkLock()) Color.parseColor("#C2CABA") else Color.parseColor("#52584B"))
+                }))
+            })
+        }
+        host.addView(
+            chip,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = Ui.dp(this@SessionActivity, 34)
+            }
+        )
+        chip.alpha = 0f
+        chip.translationY = -Ui.dpf(this@SessionActivity, 8f)
+        chip.animate().alpha(1f).translationY(0f).setDuration(280L).start()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            host.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        } else {
+            host.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+        handler.postDelayed({
+            chip.animate().alpha(0f).setDuration(420L).withEndAction {
+                (chip.parent as? android.view.ViewGroup)?.removeView(chip)
+            }.start()
+        }, 4200L)
+
+        if (levelUp) {
+            Prefs.setSkyLastLevelSeen(this, level)
+            showConstellationMoment(host, level, title)
+        }
+    }
+
+    /** الكونستيليشن بيتكوّن مرة واحدة لحظة الترقية. */
+    private fun showConstellationMoment(host: FrameLayout, level: Int, title: String) {
+        val overlay = FrameLayout(this).apply {
+            background = ColorDrawable(Color.argb(140, 7, 8, 10))
+            isClickable = true
+        }
+        overlay.addView(
+            LottieAnimationView(this).apply {
+                setAnimation(R.raw.constellation)
+                repeatCount = 0
+                alpha = 0.95f
+                playAnimation()
+            },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SessionActivity, 260), Gravity.CENTER)
+        )
+        overlay.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(TextView(this@SessionActivity).apply {
+                text = "Level $level"
+                typeface = Ui.SERIF
+                textSize = 32f
+                setTextColor(Ui.CREAM)
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(this@SessionActivity).apply {
+                text = title
+                typeface = Ui.SERIF
+                textSize = 18f
+                setTextColor(Ui.GOLD)
+                gravity = Gravity.CENTER
+            })
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        host.addView(
+            overlay,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        overlay.alpha = 0f
+        overlay.animate().alpha(1f).setDuration(240L).start()
+        handler.postDelayed({
+            overlay.animate().alpha(0f).setDuration(400L).withEndAction {
+                (overlay.parent as? android.view.ViewGroup)?.removeView(overlay)
+            }.start()
+        }, 3000L)
+    }
+
+    private fun darkLock(): Boolean = sessionIsDark()
 
     private fun showBreakScreen() {
         if (!Prefs.isBreakActive(this)) {

@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 6.0 "Orion" - 2026-12-31
+- A night sky fills with stars: every completed focus session lights one golden star, and the sky keeps them with their date and place.
+- The star is born the moment the session ends, with a golden pulse, a sparkle and a light haptic on the completion screen.
+- Stardust: one per focused minute, plus ten for a session that ends with no blocked-app attempt during it.
+- Levels: the first costs 300 stardust and each one after costs 25 more (300, 325, 350...). A level-up plays the constellation once.
+- Seven Arabic titles from راصد to مُرشد, one every two levels, shown under the level.
+- The sky is reachable from a card on Today, and a soft starry animation plays behind it.
+
 ## 5.12 - 2026-12-31
 - Apps tab rebuilt on a RecyclerView: long lists scroll smoothly, the search filter and Most tempted keep working, and the chevron still opens the app's detail page.
 - Stats reorganized into four zones: the week card (chart, gold best day, goal pill, focus/allowed/held/passes), receipts and Activity Log side by side, Patterns with the 24h rhythm wave, and Top Apps.

@@ -747,42 +747,14 @@ object DailyReceipt {
         showStamps: Boolean,
         darkTicket: Boolean = Ui.isLight
     ) {
-        val appCtx = activity.applicationContext
-        Thread {
-            var bmp: Bitmap? = null
-            try {
-                bmp = renderBitmap(appCtx, model, includeExcuses, showStamps, darkTicket)
-                val dir = File(appCtx.cacheDir, "receipts").apply { mkdirs() }
-                val safeDate = Ui.safeDateKey(model.date) ?: "receipt"
-                val file = File(dir, "awareness-receipt-$safeDate.png")
-                FileOutputStream(file).use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    out.flush()
-                }
-                val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", file)
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        clipData = ClipData.newRawUri("Awareness Receipt", uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    try {
-                        activity.startActivity(Intent.createChooser(shareIntent, "Share Daily Receipt"))
-                    } catch (_: Throwable) {
-                        Toast.makeText(activity, "No app available to share image", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Throwable) {
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    Toast.makeText(activity, e.message ?: "Could not share receipt", Toast.LENGTH_SHORT).show()
-                }
-            } finally {
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-            }
-        }.start()
+        val safeDate = Ui.safeFileToken(model.date, "receipt")
+        TicketShare.sharePng(
+            activity,
+            fileName = "awareness-receipt-$safeDate.png",
+            clipLabel = "Awareness Receipt",
+            chooserTitle = "Share Daily Receipt",
+            errorFallback = "Could not share receipt"
+        ) { ctx -> renderBitmap(ctx, model, includeExcuses, showStamps, darkTicket) }
     }
 
     @SuppressLint("ClickableViewAccessibility")

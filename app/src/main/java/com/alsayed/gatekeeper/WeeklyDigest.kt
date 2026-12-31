@@ -595,41 +595,13 @@ object WeeklyDigest {
         model: WeeklyDigestModel,
         darkTicket: Boolean = Ui.isLight
     ) {
-        val appCtx = activity.applicationContext
-        Thread {
-            var bmp: Bitmap? = null
-            try {
-                bmp = renderBitmap(appCtx, model, darkTicket)
-                val dir = File(appCtx.cacheDir, "receipts").apply { mkdirs() }
-                val safeDate = Ui.safeDateKey(model.endDate) ?: "week"
-                val file = File(dir, "awareness-weekly-$safeDate.png")
-                FileOutputStream(file).use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    out.flush()
-                }
-                val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", file)
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        clipData = ClipData.newRawUri("Awareness Weekly Digest", uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    try {
-                        activity.startActivity(Intent.createChooser(shareIntent, "Share Weekly Digest"))
-                    } catch (_: Throwable) {
-                        Toast.makeText(activity, "No app available to share image", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Throwable) {
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    Toast.makeText(activity, e.message ?: "Could not share weekly digest", Toast.LENGTH_SHORT).show()
-                }
-            } finally {
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-            }
-        }.start()
+        val safeDate = Ui.safeFileToken(model.endDate, "week")
+        TicketShare.sharePng(
+            activity,
+            fileName = "awareness-weekly-$safeDate.png",
+            clipLabel = "Awareness Weekly Digest",
+            chooserTitle = "Share Weekly Digest",
+            errorFallback = "Could not share weekly digest"
+        ) { ctx -> renderBitmap(ctx, model, darkTicket) }
     }
 }

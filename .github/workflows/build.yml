@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='43' versionName='5.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='44' versionName='5.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -146,16 +146,15 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.3.0
-          name: Awareness 5.3.0
+          tag_name: v5.4.0
+          name: Awareness 5.4.0
           body: |
-            نسخة 5.1: مراجعة سطر بسطر لـ 5.0 — محرك صوت مزدوج، مذنّب Meridian وهالة الإتمام، إصلاح جذري للايت مود مع تثبيت الجلسات غامقة، +5 دقائق تركيز بعد الجلسة، تنبيه قبل انتهاء التصريح، وملخص أسبوعي موحّد.
-            - **إصلاح اللايت مود:** لما `Keep Focus sessions dark` يكون شغّال، الجلسة والاستراحة وشاشة الإتمام وشاشة الحجب بقت تحترم التباين الصح — مفيش نص غامق على خلفية غامقة تاني، و`SessionSceneView` بقى بيكيّف ألوانه للوضعين.
-            - **الصوت:** محرك `MediaPlayer` مزدوج بدل الواحد، فالتكرار بقى بلا فجوة.
-            - **الشعار:** مذنّب `Flow` بقى بيمشي على قوس الدرع بنبضة `sin`، وحالة الإتمام بقى ليها هالة خضراء، وأحجام الشعار اتظبطت في خمس شاشات.
-            - **+5 دقائق تركيز بعد الجلسة:** من شاشة الإتمام، من غير ما يتكرر عدّ الجلسة أو تتغيّر مدة أي بريست محفوظ.
-            - **تنبيه ما قبل انتهاء التصريح:** طبقة `TYPE_ACCESSIBILITY_OVERLAY` غير معيقة للكتابة قبل الانتهاء بعشر ثوانٍ، وبتتشال مع نهاية التصريح أو القفل أو بداية جلسة.
-            - **Stats:** `Tomorrow's Priority` و`WeeklyDigest` في نافذة واحدة مع ملخص اليوم.
-            - **Gemini:** حارس منع التكرار بقى في الكود نفسه مش في البرومبت بس، فالتصريح الرابع في الساعة بيترفض مهما رد الموديل.
-            - **الاستراحة:** رسائل دافئة ونغمة مميزة لنهاية الاستراحة، وتوقيت السبلاش 2.65 ثانية باختفاء ناعم للنجوم.
+            نسخة 5.4: الأمان ومنطق الخلفية · التحقق من التواريخ، حارس منع التكرار، الاستراحة من شاشة الحجب، والاستعادة والنسخ الاحتياطي.
+            - **التواريخ:** أي تاريخ جاي من Intent بيتفلتر بصيغة `YYYY-MM-DD` قبل ما يستخدم، وأسماء ملفات التذاكر بتتنضف.
+            - **حارس منع التكرار:** بيمنع أي تصريح جديد بعد ٣ في الساعة، مش التصاريح القصيرة بس، والدقايق بتتقرأ من سطرها هي.
+            - **الاستراحة:** لما تخلص وإنت على شاشة الحجب بتطلّق نغمة ونهاية استراحة، و`Skip break` بيلغي المنبّه والإشعار.
+            - **النسخ الاحتياطي:** استرجاع النسخة بيعيد بناء مفاتيح آخر ٧ أيام، فرسم الأسبوع بيظهر.
+            - **عدم الإزعاج:** الاسترجاع مبيلمسش وضع غيّرته بإيدك في نص الجلسة.
+            - **الأداء:** تدرّجات مشهد Flow والدرع بقت متكاشة، وشريط التصريح بيرسم نفسه بدل إعادة تخطيط كل ثانية، والصوت بيتجهّز في الخلفية.
+            - **الأمان:** منع النقل المباشر للبيانات بين الأجهزة، والتحقق من رقم الإصدار من `packageManager` في مكان واحد.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -66,6 +66,7 @@ class SessionActivity : Activity() {
     private var holdEndFillRef: View? = null
     private var holdEndLabelRef: TextView? = null
     private var holdEndBtnRef: FrameLayout? = null
+    private var holdEndDefaultLabel: String = "Hold to end"
 
     private val chromeViews = mutableListOf<View>()
     private var focusMode = false
@@ -1544,13 +1545,15 @@ class SessionActivity : Activity() {
         cancelHoldToEnd()
         DndSync.restoreIfNeeded(this)
         val endedAt = Prefs.getSessionEnd(this)
-        if (alert) {
+        val plan = if (alert) {
             SessionEndDispatch.alertIfDue(this)
+            SessionAlarm.cancel(this)
+            Prefs.pendingBreakPlan(this)
         } else {
             if (endedAt > 0L) Prefs.markSessionEndAlerted(this, endedAt)
+            SessionAlarm.cancel(this)
+            Prefs.completeSessionPendingBreak(this) ?: Prefs.pendingBreakPlan(this)
         }
-        SessionAlarm.cancel(this)
-        val plan = Prefs.completeSessionPendingBreak(this) ?: Prefs.pendingBreakPlan(this)
         if (plan == null) {
             renderSetup()
             return

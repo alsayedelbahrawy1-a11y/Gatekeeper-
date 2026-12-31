@@ -51,6 +51,18 @@ object SessionCountdownNotifier {
 
     fun leftText(leftMs: Long): String = "${Ui.formatClock(leftMs)} left"
 
+    fun approxLeftText(leftMs: Long): String {
+        val clamped = leftMs.coerceAtLeast(0L)
+        if (clamped < 60_000L) return "< 1m left"
+        val totalMin = ((clamped + 59_999L) / 60_000L).toInt()
+        return "${Ui.formatDuration(totalMin)} left"
+    }
+
+    fun approxElapsedText(elapsedMs: Long): String {
+        val totalMin = (elapsedMs.coerceAtLeast(0L) / 60_000L).toInt()
+        return "${Ui.formatDuration(totalMin)} elapsed"
+    }
+
     fun pausedText(leftMs: Long): String = "Paused \u00B7 ${Ui.formatClock(leftMs)} left"
 
     private fun broadcastPending(context: Context, reqCode: Int, action: String): PendingIntent {
@@ -151,11 +163,14 @@ object SessionCountdownNotifier {
             builder
                 .setSmallIcon(R.drawable.ic_stat_meridian)
                 .setContentTitle(title(totalMinutes))
-                .setContentText(if (paused) pausedText(leftMs) else leftText(leftMs))
+                .setContentText(if (paused) pausedText(leftMs) else approxLeftText(leftMs))
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
-                .setShowWhen(false)
+                .setShowWhen(!paused)
+                .setUsesChronometer(!paused)
+                .setChronometerCountDown(true)
+                .setWhen(System.currentTimeMillis() + leftMs.coerceAtLeast(0L))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_STOPWATCH)
                 .setContentIntent(openSessionPending(context, NOTIFICATION_ID))

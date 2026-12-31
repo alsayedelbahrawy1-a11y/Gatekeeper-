@@ -212,13 +212,18 @@ object WeeklyDigest {
         val decisionDeniedCnt = checkIns.count { it.decision == "NO" }
         val finalPasses = maxOf(currPassesTotal, decisionPassCnt)
         val finalPassMin = maxOf(currPassMinTotal, decisionPassSum)
-        // الحجب بيسبق أي رفض، فجمعه مع الرفض بيحسب المحاولة مرتين.
-        val finalHeld = currHeldTotal
+        val finalHeld = maxOf(currHeldTotal, decisionDeniedCnt)
 
-        // Top tempted app across the 7-day window
+        val decisionsByPkg = checkIns.filter { it.decision != "BLOCK" }.groupBy { it.pkg }
         data class AppAcc(var label: String, var count: Int = 0, var passMin: Int = 0)
         val appCounts = HashMap<String, AppAcc>()
         for (c in checkIns) {
+            if (c.decision == "BLOCK") {
+                val matchedSoon = decisionsByPkg[c.pkg].orEmpty().any { d ->
+                    d.timestamp >= c.timestamp && d.timestamp - c.timestamp <= 5 * 60_000L
+                }
+                if (matchedSoon) continue
+            }
             val acc = appCounts.getOrPut(c.pkg) { AppAcc(c.appLabel.ifBlank { c.pkg }) }
             if (c.appLabel.isNotBlank()) acc.label = c.appLabel
             acc.count++

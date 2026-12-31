@@ -224,7 +224,8 @@ class GatekeeperService : AccessibilityService() {
         // جلسة Flow: إشعار تصاعدي هادي (Pause أثناء التشغيل، Resume/Finish عند الإيقاف).
         if (flowRunning || flowPaused) {
             val elapsed = Prefs.flowElapsedMs(this)
-            val flowText = if (flowPaused) "flow:${elapsed / 1000L}:p" else "flow:${elapsed / 1000L}"
+            // الدقايق بس وقت التشغيل، عشان الإشعار ميتحدّثش كل ثانية على الفاضي.
+            val flowText = if (flowPaused) "flow:${elapsed / 1000L}:p" else "flow:${elapsed / 60_000L}"
             DndSync.sync(this, shouldBeActive = flowRunning)
             // مستوى الصوت بيتطبّق في وضع Flow كمان، مش في العدّاد بس.
             val wantVolFlow = Prefs.soundVolume(this)

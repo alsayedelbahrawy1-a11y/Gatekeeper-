@@ -90,6 +90,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
     private var seasonSaveRunnable: Runnable? = null
+    private var pendingSeasonNoteText: String? = null
 
     private val appIconCache = ConcurrentHashMap<String, Drawable>()
     private var appsRefreshToken = 0
@@ -356,17 +357,19 @@ class MainActivity : Activity() {
     }
 
     private fun openReceiptPreview(date: String) {
+        val safeTarget = if (Ui.isValidDateKey(date)) date else SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         trackDialog(
             DailyReceipt.showPreviewDialog(
                 this,
-                date,
+                safeTarget,
                 onRequestSaveWeekly = { weeklyModel, darkTicket ->
                     pendingWeeklyModel = weeklyModel
                     pendingWeeklyDarkTicket = darkTicket
+                    val safeEnd = Ui.safeFileToken(weeklyModel.endDate, "digest")
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "image/png"
-                        putExtra(Intent.EXTRA_TITLE, "awareness-weekly-${weeklyModel.endDate}.png")
+                        putExtra(Intent.EXTRA_TITLE, "awareness-weekly-$safeEnd.png")
                     }
                     try {
                         startActivityForResult(intent, REQ_SAVE_WEEKLY_RECEIPT)
@@ -379,10 +382,11 @@ class MainActivity : Activity() {
                 pendingReceiptIncludeExcuses = includeExcuses
                 pendingReceiptShowStamps = showStamps
                 pendingReceiptDarkTicket = darkTicket
+                val safeDate = Ui.safeFileToken(model.date, "receipt")
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "image/png"
-                    putExtra(Intent.EXTRA_TITLE, "awareness-receipt-${model.date}.png")
+                    putExtra(Intent.EXTRA_TITLE, "awareness-receipt-$safeDate.png")
                 }
                 try {
                     startActivityForResult(intent, REQ_SAVE_RECEIPT)
@@ -484,12 +488,14 @@ class MainActivity : Activity() {
     }
 
     private fun handleBackupImport(uri: Uri) {
+        val prevTheme = Prefs.themeMode(this)
         val appCtx = applicationContext
         Thread {
             val res = BackupManager.importFromUri(appCtx, uri)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 res.onSuccess { report ->
+                    val themeChanged = Prefs.themeMode(this) != prevTheme
                     selectedPackages.clear()
                     selectedPackages.addAll(Prefs.getBlockedPackages(this))
                     ReceiptAlarm.scheduleNext(this)
@@ -502,13 +508,18 @@ class MainActivity : Activity() {
                         if (report.apiKeyImported) append("\nGemini API key updated.")
                         if (report.skippedLiveTimers) append("\nActive timer/pass state was kept running untouched.")
                     }
-                    trackDialog(
-                        AlertDialog.Builder(this)
-                            .setTitle("Backup restored")
-                            .setMessage(msg)
-                            .setPositiveButton("OK", null)
-                            .show()
-                    )
+                    val restoredDialog = AlertDialog.Builder(this)
+                        .setTitle("Backup restored")
+                        .setMessage(msg)
+                        .setPositiveButton("OK", null)
+                        .create()
+                    if (themeChanged) {
+                        restoredDialog.setOnDismissListener {
+                            if (!isFinishing && !isDestroyed) recreate()
+                        }
+                    }
+                    restoredDialog.show()
+                    trackDialog(restoredDialog)
                     renderCurrentTab()
                 }.onFailure { err ->
                     trackDialog(
@@ -531,13 +542,17 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onPause() {
-        // Season Note بيتحفظ بعد ٤٠٠ مللي؛ لو خرجنا أسرع من كده بنحفظه دلوقتي بدل ما يضيع.
+    /** Season Note بيتحفظ بعد ٤٠٠ مللي؛ لو خرجنا أسرع من كده بنحفظه دلوقتي بدل ما يضيع. */
+    private fun flushSeasonNote() {
         seasonSaveRunnable?.let { task ->
             handler.removeCallbacks(task)
             seasonSaveRunnable = null
             task.run()
         }
+    }
+
+    override fun onPause() {
+        flushSeasonNote()
         handler.removeCallbacks(liveTick)
         handler.removeCallbacks(searchDebounceRunnable)
         tickerActive = false
@@ -545,11 +560,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        flushSeasonNote()
         dismissOpenDialogs()
         UnblockChallenge.dismissIfFor(this)
         iconLoaderToken++
         statsLoadToken++
-        seasonSaveRunnable?.let { handler.removeCallbacks(it) }
         handler.removeCallbacks(liveTick)
         handler.removeCallbacks(searchDebounceRunnable)
         appIconViews.clear()
@@ -3195,11 +3210,18 @@ class MainActivity : Activity() {
                         AppPermissions.openDndSettings(act)
                     }
                 } else {
+                    val savedY = settingsScrollRef?.scrollY ?: 0
                     UnblockChallenge.request(
                         act,
                         "Auto Do Not Disturb",
-                        onPassed = { Prefs.setDndSyncEnabled(act, false) },
-                        onClosed = { renderSettingsTab() }
+                        onPassed = {
+                            Prefs.setDndSyncEnabled(act, false)
+                            DndSync.sync(act, shouldBeActive = false)
+                        },
+                        onClosed = {
+                            renderSettingsTab()
+                            settingsScrollRef?.post { settingsScrollRef?.scrollTo(0, savedY) }
+                        }
                     )
                 }
             })
@@ -3228,11 +3250,15 @@ class MainActivity : Activity() {
                 if (checked) {
                     Prefs.setBreathPauseEnabled(act, true)
                 } else {
+                    val savedY = settingsScrollRef?.scrollY ?: 0
                     UnblockChallenge.request(
                         act,
                         "Breathing pause",
                         onPassed = { Prefs.setBreathPauseEnabled(act, false) },
-                        onClosed = { renderSettingsTab() }
+                        onClosed = {
+                            renderSettingsTab()
+                            settingsScrollRef?.post { settingsScrollRef?.scrollTo(0, savedY) }
+                        }
                     )
                 }
             })
@@ -3712,8 +3738,13 @@ class MainActivity : Activity() {
                         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                             seasonSaveRunnable?.let { handler.removeCallbacks(it) }
                             val value = s?.toString() ?: ""
+                            pendingSeasonNoteText = value
                             seasonBadge.text = if (value.trim().isNotEmpty()) "Set" else "Empty"
-                            val task = Runnable { Prefs.setSeasonNote(act, value) }
+                            val task = Runnable {
+                                pendingSeasonNoteText = null
+                                seasonSaveRunnable = null
+                                Prefs.setSeasonNote(act, value)
+                            }
                             seasonSaveRunnable = task
                             handler.postDelayed(task, 400L)
                         }

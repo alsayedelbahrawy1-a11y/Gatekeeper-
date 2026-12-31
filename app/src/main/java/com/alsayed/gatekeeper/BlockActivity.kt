@@ -49,6 +49,10 @@ class BlockActivity : Activity() {
     private var passMinutes = 0
     private var passReply: String? = null
     private var passIsEmergency = false
+    private var pendingPassCheckInId = ""
+    private var pendingPassReason = ""
+    private var pendingPassGranted = false
+    private var pendingPassOfferedAtMs = 0L
     private var draftReason: String = ""
     private var lastError: String? = null
     private var skipFirstResume = false
@@ -136,11 +140,8 @@ class BlockActivity : Activity() {
         val endedAt = Prefs.getSessionEnd(this)
         if (endedAt in 1L..System.currentTimeMillis()) {
             // alertIfDue بياخد الجلسة ويتعامل معاها بشكل ذري، فمش بنكمّل بعده تاني.
-            if (!SessionEndDispatch.alertIfDue(this)) {
-                SessionAlarm.cancel(this)
-                Prefs.completeSessionPendingBreak(this)
-            }
-            return true
+            SessionEndDispatch.alertIfDue(this)
+            return Prefs.getSessionEnd(this) <= 0L
         }
         return false
     }
@@ -232,8 +233,6 @@ class BlockActivity : Activity() {
             val left = if (active) Prefs.sessionLeftMs(this@BlockActivity) else Prefs.pausedLeftMs(this@BlockActivity)
             if (active && left <= 0L) {
                 SessionEndDispatch.alertIfDue(this@BlockActivity)
-                SessionAlarm.cancel(this@BlockActivity)
-                Prefs.completeSessionPendingBreak(this@BlockActivity)
                 buildScreen()
                 return
             }
@@ -290,6 +289,10 @@ class BlockActivity : Activity() {
         outState.putInt(STATE_PASS_MIN, passMinutes)
         outState.putString(STATE_PASS_REPLY, passReply)
         outState.putBoolean(STATE_PASS_EMERG, passIsEmergency)
+        outState.putString(STATE_PASS_CHECKIN_ID, pendingPassCheckInId)
+        outState.putString(STATE_PASS_REASON, pendingPassReason)
+        outState.putBoolean(STATE_PASS_GRANTED, pendingPassGranted)
+        outState.putLong(STATE_PASS_OFFERED_AT, pendingPassOfferedAtMs)
         outState.putBoolean(STATE_BREATH_DONE, breathDone)
         outState.putLong(STATE_BREATH_END, breathEndsAtMs)
         outState.putLong(STATE_BREATH_TOTAL, breathTotalMs)
@@ -320,14 +323,28 @@ class BlockActivity : Activity() {
         lastError = state.getString(STATE_ERROR, null)
         val savedPassMin = state.getInt(STATE_PASS_MIN, 0)
         val savedPassReply = state.getString(STATE_PASS_REPLY, null)
-        if (savedPassMin > 0 && savedPassReply != null && Prefs.isUnlocked(this, targetPkg)) {
+        val savedGranted = state.getBoolean(STATE_PASS_GRANTED, false)
+        val savedOfferedAt = state.getLong(STATE_PASS_OFFERED_AT, 0L)
+        val untornStillValid = !savedGranted &&
+            (savedOfferedAt <= 0L || System.currentTimeMillis() - savedOfferedAt <= UNTORN_PASS_TTL_MS)
+        if (savedPassMin > 0 && savedPassReply != null &&
+            (untornStillValid || (savedGranted && Prefs.isUnlocked(this, targetPkg)))
+        ) {
             passMinutes = savedPassMin
             passReply = savedPassReply
             passIsEmergency = state.getBoolean(STATE_PASS_EMERG, false)
+            pendingPassCheckInId = state.getString(STATE_PASS_CHECKIN_ID, "") ?: ""
+            pendingPassReason = state.getString(STATE_PASS_REASON, "") ?: ""
+            pendingPassGranted = savedGranted
+            pendingPassOfferedAtMs = savedOfferedAt
         } else {
             passMinutes = 0
             passReply = savedPassReply.takeIf { getHoldUntil(targetPkg) > System.currentTimeMillis() }
             passIsEmergency = false
+            pendingPassCheckInId = ""
+            pendingPassReason = ""
+            pendingPassGranted = false
+            pendingPassOfferedAtMs = 0L
         }
         breathDone = state.getBoolean(STATE_BREATH_DONE, breathDone)
         breathEndsAtMs = state.getLong(STATE_BREATH_END, breathEndsAtMs)
@@ -399,6 +416,7 @@ class BlockActivity : Activity() {
                 if (Prefs.isBreakActive(this)) {
                     handler.post(breakTick)
                 } else {
+                    SessionEndDispatch.alertBreakIfDue(this)
                     Prefs.endBreak(this)
                     buildScreen()
                 }
@@ -414,7 +432,9 @@ class BlockActivity : Activity() {
             }
             Prefs.isAnySessionLive(this) ||
                 Prefs.isBreakActive(this) ||
-                getHoldUntil(targetPkg) > System.currentTimeMillis() -> buildScreen()
+                getHoldUntil(targetPkg) > System.currentTimeMillis() ||
+                (passMinutes > 0 && !pendingPassGranted && pendingPassOfferedAtMs > 0L &&
+                    System.currentTimeMillis() - pendingPassOfferedAtMs > UNTORN_PASS_TTL_MS) -> buildScreen()
             !breathDone && breathEndsAtMs > 0L && inputRef != null -> handler.post(breathTick)
         }
     }
@@ -460,6 +480,10 @@ class BlockActivity : Activity() {
         passMinutes = 0
         passReply = null
         passIsEmergency = false
+        pendingPassCheckInId = ""
+        pendingPassReason = ""
+        pendingPassGranted = false
+        pendingPassOfferedAtMs = 0L
         draftReason = ""
         lastError = null
         stampAnimLock = false
@@ -555,8 +579,24 @@ class BlockActivity : Activity() {
         }
 
         if (passMinutes > 0 && passReply != null) {
-            buildPassScreen(passMinutes, passReply!!, passIsEmergency)
-            return
+            if (!pendingPassGranted && pendingPassOfferedAtMs > 0L &&
+                System.currentTimeMillis() - pendingPassOfferedAtMs > UNTORN_PASS_TTL_MS
+            ) {
+                passMinutes = 0
+                passReply = null
+                passIsEmergency = false
+                pendingPassCheckInId = ""
+                pendingPassReason = ""
+                pendingPassOfferedAtMs = 0L
+                android.widget.Toast.makeText(
+                    this,
+                    "Pass expired before tearing \u2014 please check in again.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                buildPassScreen(passMinutes, passReply!!, passIsEmergency)
+                return
+            }
         }
 
         val pending = pendingVerdict
@@ -1622,6 +1662,68 @@ class BlockActivity : Activity() {
 
         fun finishTearAndLaunch() {
             if (tearCompleted) return
+            completeExpiredSessionIfNeeded()
+            if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
+                buildScreen()
+                return
+            }
+            if (!pendingPassGranted && pendingPassOfferedAtMs > 0L &&
+                System.currentTimeMillis() - pendingPassOfferedAtMs > UNTORN_PASS_TTL_MS
+            ) {
+                passMinutes = 0
+                passReply = null
+                passIsEmergency = false
+                pendingPassCheckInId = ""
+                pendingPassReason = ""
+                pendingPassOfferedAtMs = 0L
+                android.widget.Toast.makeText(
+                    this,
+                    "Pass expired before tearing \u2014 please check in again.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                buildScreen()
+                return
+            }
+            if (!pendingPassGranted && passMinutes > 0) {
+                pendingPassGranted = true
+                val grantedAt = System.currentTimeMillis()
+                clearHold(targetPkg)
+                if (!passIsEmergency) {
+                    Prefs.clearDenials(this, targetPkg)
+                    Prefs.setPendingVerdict(
+                        this,
+                        targetPkg,
+                        pendingPassCheckInId,
+                        grantedAt,
+                        passMinutes,
+                        pendingPassReason
+                    )
+                }
+                Prefs.setExpiry(this, targetPkg, passMinutes)
+                Prefs.notePass(this, passMinutes)
+                GatekeeperService.instance?.ensureTickerRunning()
+                val appCtx = applicationContext
+                val pkg = targetPkg
+                val label = appLabel
+                val mins = passMinutes
+                val checkInId = pendingPassCheckInId.ifBlank { HistoryStore.newCheckInId(pkg) }
+                val reason = pendingPassReason
+                val replyText = passReply ?: ""
+                val isEmergency = passIsEmergency
+                Thread {
+                    HistoryStore.recordCheckIn(
+                        appCtx,
+                        pkg = pkg,
+                        appLabel = label,
+                        decision = "YES",
+                        minutes = mins,
+                        reason = reason,
+                        reply = if (isEmergency) "$mins-minute emergency pass granted." else replyText,
+                        emergency = isEmergency,
+                        id = checkInId
+                    )
+                }.start()
+            }
             tearCompleted = true
             TicketTearAudio.playPaperRip()
             stubPart.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1870,25 +1972,10 @@ class BlockActivity : Activity() {
                             buildScreen()
                             return@request
                         }
-                        clearHold(targetPkg)
-                        Prefs.setExpiry(this, targetPkg, EMERGENCY_PASS_MIN)
-                        Prefs.notePass(this, EMERGENCY_PASS_MIN)
-                        GatekeeperService.instance?.ensureTickerRunning()
-                        val appCtx = applicationContext
-                        val pkg = targetPkg
-                        val label = appLabel
-                        Thread {
-                            HistoryStore.recordCheckIn(
-                                appCtx,
-                                pkg = pkg,
-                                appLabel = label,
-                                decision = "YES",
-                                minutes = EMERGENCY_PASS_MIN,
-                                reason = "Emergency unlock (manual code)",
-                                reply = "$EMERGENCY_PASS_MIN-minute emergency pass granted.",
-                                emergency = true
-                            )
-                        }.start()
+                        pendingPassCheckInId = HistoryStore.newCheckInId(targetPkg)
+                        pendingPassReason = "Emergency unlock (manual code)"
+                        pendingPassGranted = false
+                        pendingPassOfferedAtMs = System.currentTimeMillis()
                         passMinutes = EMERGENCY_PASS_MIN
                         passReply = "Emergency unlock approved for $EMERGENCY_PASS_MIN minutes."
                         passIsEmergency = true
@@ -2007,27 +2094,11 @@ class BlockActivity : Activity() {
                         }
                         verdict.decision == "YES" && verdict.minutes > 0 -> {
                             val checkInId = HistoryStore.newCheckInId(pkg)
-                            val grantedAt = System.currentTimeMillis()
                             val fullReason = conversationTurns.filter { it.fromUser }.joinToString(" / ") { it.text }
-                            clearHold(targetPkg)
-                            Prefs.clearDenials(this, targetPkg)
-                            Prefs.setExpiry(this, targetPkg, verdict.minutes)
-                            Prefs.setPendingVerdict(this, targetPkg, checkInId, grantedAt, verdict.minutes, fullReason)
-                            Prefs.notePass(this, verdict.minutes)
-                            GatekeeperService.instance?.ensureTickerRunning()
-                            Thread {
-                                HistoryStore.recordCheckIn(
-                                    appCtx,
-                                    pkg = pkg,
-                                    appLabel = label,
-                                    decision = "YES",
-                                    minutes = verdict.minutes,
-                                    reason = fullReason,
-                                    reply = verdict.reply,
-                                    emergency = false,
-                                    id = checkInId
-                                )
-                            }.start()
+                            pendingPassCheckInId = checkInId
+                            pendingPassReason = fullReason
+                            pendingPassGranted = false
+                            pendingPassOfferedAtMs = System.currentTimeMillis()
                             passMinutes = verdict.minutes
                             passReply = verdict.reply
                             passIsEmergency = false
@@ -2123,9 +2194,14 @@ class BlockActivity : Activity() {
         private const val STATE_CLARIFY_USED = "blk_clarify"
         private const val STATE_DRAFT = "blk_draft"
         private const val STATE_ERROR = "blk_error"
+        private const val UNTORN_PASS_TTL_MS = 5 * 60_000L
         private const val STATE_PASS_MIN = "blk_pass_min"
         private const val STATE_PASS_REPLY = "blk_pass_reply"
         private const val STATE_PASS_EMERG = "blk_pass_emerg"
+        private const val STATE_PASS_CHECKIN_ID = "blk_pass_checkin_id"
+        private const val STATE_PASS_REASON = "blk_pass_reason"
+        private const val STATE_PASS_GRANTED = "blk_pass_granted"
+        private const val STATE_PASS_OFFERED_AT = "blk_pass_offered_at"
         private const val STATE_BREATH_DONE = "blk_breath_done"
         private const val STATE_BREATH_END = "blk_breath_end"
         private const val STATE_BREATH_TOTAL = "blk_breath_total"

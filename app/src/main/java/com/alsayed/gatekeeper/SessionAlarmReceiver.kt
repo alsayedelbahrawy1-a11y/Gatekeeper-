@@ -62,9 +62,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val app = context?.applicationContext ?: return
         val action = intent?.action
-        if (action != Intent.ACTION_BOOT_COMPLETED &&
-            action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
-        ) return
+        val isBoot = action == Intent.ACTION_BOOT_COMPLETED
+        val isExactAlarmChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        if (!isBoot && !isExactAlarmChanged) return
         // الحدث ده أُضيف في أندرويد 12: على 8..11 أي تطبيق يقدر يبعته بنفس الاسم، فمش بنقبله.
         if (action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED &&
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S

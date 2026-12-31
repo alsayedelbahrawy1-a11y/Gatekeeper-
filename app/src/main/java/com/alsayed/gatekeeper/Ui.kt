@@ -59,6 +59,16 @@ object Ui {
         return if (DATE_KEY_RE.matches(v)) v else null
     }
 
+    /** نفس فحص [safeDateKey] بس بشكل boolean، للاستخدام في مسارات المشاركة. */
+    fun isValidDateKey(raw: String?): Boolean = safeDateKey(raw) != null
+
+    /** اسم ملف آمن من تاريخ أو نص: بيفضل التاريخ لو صح، وإلا بيتنضف من أي حاجة غريبة. */
+    fun safeFileToken(raw: String, fallback: String): String {
+        if (isValidDateKey(raw)) return raw
+        val cleaned = raw.replace(Regex("[^A-Za-z0-9_-]"), "").take(32)
+        return cleaned.ifBlank { fallback }
+    }
+
     fun appVersionName(ctx: Context): String = try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
     } catch (_: Exception) {
@@ -1010,6 +1020,23 @@ class DrainBarView(ctx: Context) : View(ctx) {
                     customHintTv.visibility = View.VISIBLE
                 } else {
                     customHintTv.visibility = View.GONE
+                }
+                val clampedH = if (rawTotal > 960) 16 else h
+                val clampedM = if (rawTotal > 960) 0 else m
+                val needsTextClamp = rawH > 16 || rawM > 59 || rawTotal > 960
+                if (needsTextClamp) {
+                    updatingInputs = true
+                    val hStr = clampedH.toString()
+                    val mStr = clampedM.toString()
+                    if (hrsIn.text.toString() != hStr) {
+                        hrsIn.setText(hStr)
+                        hrsIn.setSelection(hStr.length)
+                    }
+                    if (minsIn.text.toString() != mStr) {
+                        minsIn.setText(mStr)
+                        minsIn.setSelection(mStr.length)
+                    }
+                    updatingInputs = false
                 }
                 goalMinutes = rawTotal.coerceIn(5, 960)
                 syncUi(skipInputs = true)

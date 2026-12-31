@@ -52,6 +52,10 @@ object SessionSound {
     private var isPausedByUser = false
     private var pausedByFocusLoss = false
     private var isDucked = false
+    private var isStopping = false
+
+    fun isActiveFor(key: String, customUri: String): Boolean =
+        activePlayer() != null && currentKey == key && currentCustomUri == customUri && !isStopping
     /** إحنا في نص الإيقاف التدريجي: ممنوع نرفع الصوت تاني أو نلغي الإيقاف. */
     private var isStopping = false
 
@@ -88,15 +92,13 @@ object SessionSound {
         try {
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
-                    cancelFade()
-                    cancelCrossfade(keepActiveOnly = true)
-                    stopMonitor()
-                    pausedByFocusLoss = false
-                    isDucked = false
-                    if (mp.isPlaying) mp.pause()
+                    // تطبيق تاني خد الصوت نهائي: بنصفّر المحرك كله، فالخدمة تقدر تبدأ الصوت من جديد
+                    // بدل ما يفضل ميت لآخر الجلسة.
+                    releaseAllPlayers()
                     abandonFocus()
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    if (isStopping) return@OnAudioFocusChangeListener
                     cancelFade()
                     stopMonitor()
                     if (mp.isPlaying) {
@@ -110,6 +112,7 @@ object SessionSound {
                     }
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (isStopping) return@OnAudioFocusChangeListener
                     isDucked = true
                     if (!isCrossfading) {
                         fadeTo(desiredVolume(), durationMs = 350L)
@@ -387,6 +390,7 @@ object SessionSound {
                     activeSlot = incomingSlot
                     preparedSlot = -1
                     preparingSlot = -1
+                    attachCompletionListener(incoming, incomingSlot, expectedEngineToken)
                     startMonitor()
                 } else {
                     handler.postDelayed(this, stepDelay)
@@ -397,7 +401,32 @@ object SessionSound {
         handler.postDelayed(task, stepDelay)
     }
 
+    private fun attachCompletionListener(mp: MediaPlayer, slot: Int, expectedEngineToken: Int) {
+        mp.setOnCompletionListener { finishedMp ->
+            if (expectedEngineToken != engineToken ||
+                slotPlayer(slot) !== finishedMp ||
+                isCrossfading ||
+                isPausedByUser ||
+                pausedByFocusLoss ||
+                isStopping
+            ) {
+                return@setOnCompletionListener
+            }
+            try {
+                finishedMp.seekTo(0)
+                val vol = desiredVolume()
+                finishedMp.setVolume(vol, vol)
+                finishedMp.start()
+                appliedVolume = vol
+                startMonitor()
+            } catch (_: Throwable) {
+                releaseAllPlayers()
+            }
+        }
+    }
+
     private fun fadeTo(target: Float, durationMs: Long = FADE_DURATION_MS, onDone: (() -> Unit)? = null) {
+        if (isStopping && target > 0f) return
         cancelFade()
         val mp = activePlayer() ?: run {
             onDone?.invoke()
@@ -501,6 +530,7 @@ object SessionSound {
         val curActive = activePlayer()
         if (curActive != null && currentKey == key && currentCustomUri == customUriStr) {
             if (requestFocus(app)) {
+                isStopping = false
                 isPausedByUser = false
                 pausedByFocusLoss = false
                 isDucked = false
@@ -551,6 +581,8 @@ object SessionSound {
                     preparedSlot = 0
                     val dur = ready.duration
                     ready.isLooping = dur in 1 until MIN_CROSSFADE_CLIP_MS
+                    // لو المشغّل الاحتياطي اتأخر عن نهاية المقطع، ده بيعيد التشغيل بدل ما يسكت.
+                    attachCompletionListener(ready, 0, myToken)
                     ready.start()
                     activeDurationMs = dur.coerceAtLeast(0)
                     currentKey = key
@@ -613,6 +645,7 @@ object SessionSound {
             }
             if (!granted) return
         }
+        isStopping = false
         isPausedByUser = false
         pausedByFocusLoss = false
         isDucked = false
@@ -640,6 +673,7 @@ object SessionSound {
             releaseAllPlayers()
             return
         }
+        isStopping = true
         val stoppingToken = engineToken
         fadeTo(0f, FADE_DURATION_MS) {
             if (engineToken == stoppingToken) {
@@ -657,6 +691,7 @@ object SessionSound {
             try {
                 mp.setOnPreparedListener(null)
                 mp.setOnErrorListener(null)
+                mp.setOnCompletionListener(null)
             } catch (_: Throwable) {
             }
             try {
@@ -686,6 +721,7 @@ object SessionSound {
         currentCustomUri = ""
         appliedVolume = 0f
         isDucked = false
+        isStopping = false
         isPausedByUser = false
         pausedByFocusLoss = false
         abandonFocus()

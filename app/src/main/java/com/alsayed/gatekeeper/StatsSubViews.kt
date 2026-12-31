@@ -422,7 +422,8 @@ object StatsSubViews {
         icon: Drawable?,
         onClick: () -> Unit
     ): LinearLayout {
-        val heldCount = app.blocks
+        // الحجب والرفض مش حاجتين منفصلتين نجمعهما؛ كل محاولة بتتحسب مرة واحدة.
+        val heldCount = maxOf(app.blocks, app.denials)
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

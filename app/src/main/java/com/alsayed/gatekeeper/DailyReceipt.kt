@@ -262,8 +262,7 @@ object DailyReceipt {
 
         val focusMin = maxOf(dayStats.focusMinutes, sessions.sumOf { it.minutes })
         val passMin = maxOf(dayStats.passMinutes, passMinSum)
-        // كل محاولة فتح بتبدأ بحجب واحد، فالحجب هو العدّ الصح؛ الرفض جزء منه مش محاولة زيادة.
-        val heldCount = dayStats.blocks
+        val heldCount = maxOf(dayStats.blocks, deniedCount)
         val netMin = focusMin - passMin
 
         val (stampLabel, stampTone) = when {
@@ -835,15 +834,31 @@ object DailyReceipt {
         val appCtx = activity.applicationContext
         val darkTicket = Ui.isLight
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        var currentDate = date
+        var currentDate = if (Ui.isValidDateKey(date) && date <= todayKey) date else todayKey
         var includeExcuses = false
         var showStamps = true
         var loadedModel: ReceiptModel? = null
+        var dailyLoading = false
         var shownBitmap: Bitmap? = null
         var renderToken = 0
         var showingWeekly = false
         var loadedWeeklyModel: WeeklyDigestModel? = null
         var weeklyLoading = false
+        var saveBtnRef: View? = null
+        var shareBtnRef: View? = null
+
+        fun refreshActionAvailability() {
+            val ready = if (showingWeekly) {
+                loadedWeeklyModel != null && !weeklyLoading
+            } else {
+                loadedModel != null && !dailyLoading
+            }
+            val a = if (ready) 1f else 0.45f
+            saveBtnRef?.isEnabled = ready
+            saveBtnRef?.alpha = a
+            shareBtnRef?.isEnabled = ready
+            shareBtnRef?.alpha = a
+        }
 
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -970,15 +985,21 @@ object DailyReceipt {
             currentDate = targetDate
             updateNavLabels()
             val token = ++renderToken
-            // بندى الإيصال القديم شفافية خفيفة لحد ما الجديد يخلص، بدل ما الشاشة تفضل ساكتة.
+            // بندى الإيصال القديم شفافية خفيفة وبنعطّل أزرار الحفظ لحد ما الجديد يخلص.
+            loadedModel = null
+            dailyLoading = true
             previewImg.alpha = 0.35f
+            dateChipTv.text = "Loading\u2026"
+            refreshActionAvailability()
             Thread {
                 val model = buildModel(appCtx, targetDate)
                 activity.runOnUiThread {
                     if (!dialog.isShowing || token != renderToken) return@runOnUiThread
                     loadedModel = model
+                    dailyLoading = false
                     rerender(slideDir)
                     previewImg.alpha = 1f
+                    refreshActionAvailability()
                 }
             }.start()
         }
@@ -1094,6 +1115,7 @@ object DailyReceipt {
                     previewImg.alpha = 0.35f
                 } else if (!weeklyLoading) {
                     weeklyLoading = true
+                    refreshActionAvailability()
                     val anchor = currentDate
                     Thread {
                         val wm = try {
@@ -1103,6 +1125,7 @@ object DailyReceipt {
                         }
                         activity.runOnUiThread {
                             weeklyLoading = false
+                            refreshActionAvailability()
                             if (wm == null) return@runOnUiThread
                             loadedWeeklyModel = wm
                             if (showingWeekly) renderWeekly()
@@ -1172,7 +1195,7 @@ object DailyReceipt {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, Ui.dp(activity, 12), 0, 0)
         }
-        actionRow.addView(Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
+        val saveBtn = Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
             // لسه بيرسم: بنقول للمستخدم بدل ما الزرار يسكت من غير أي رد فعل.
             if ((showingWeekly && loadedWeeklyModel == null) || (!showingWeekly && loadedModel == null)) {
                 Toast.makeText(activity, "Still rendering \u00B7 one moment", Toast.LENGTH_SHORT).show()
@@ -1189,8 +1212,10 @@ object DailyReceipt {
                 val m = loadedModel ?: return@pillAction
                 onRequestSave(m, includeExcuses, showStamps, darkTicket)
             }
-        }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply { marginEnd = Ui.dp(activity, 8) })
-        actionRow.addView(Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
+        }
+        saveBtnRef = saveBtn
+        actionRow.addView(saveBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply { marginEnd = Ui.dp(activity, 8) })
+        val shareBtn = Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
             if (showingWeekly) {
                 val wm = loadedWeeklyModel ?: return@pillAction
                 WeeklyDigest.shareDigest(activity, wm, darkTicket)
@@ -1198,7 +1223,10 @@ object DailyReceipt {
                 val m = loadedModel ?: return@pillAction
                 shareReceipt(activity, m, includeExcuses, showStamps, darkTicket)
             }
-        }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
+        }
+        shareBtnRef = shareBtn
+        actionRow.addView(shareBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
+        refreshActionAvailability()
         card.addView(actionRow)
 
         val frame = FrameLayout(activity).apply {

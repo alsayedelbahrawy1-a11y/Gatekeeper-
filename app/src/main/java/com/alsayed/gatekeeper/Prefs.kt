@@ -72,6 +72,7 @@ object Prefs {
     private const val KEY_SESSION_EXT_BASE_MINUTES = "session_ext_base_minutes"
     private const val KEY_SESSION_EXT_DONE_COUNT = "session_ext_done_count"
     private const val KEY_SESSION_EXT_TASK_DONE = "session_ext_task_done"
+    private const val KEY_SESSION_EXT_ORIG_DAY = "session_ext_orig_day"
 
     private const val KEY_TOMORROW_PRIORITY = "tomorrow_priority"
     private const val KEY_TOMORROW_PRIORITY_DAY = "tomorrow_priority_target_day"
@@ -295,6 +296,7 @@ object Prefs {
             .remove(KEY_PENDING_BREAK_SESSION_ID).remove(KEY_PENDING_BREAK_TASK_DONE)
             .remove(KEY_PENDING_BREAK_FROM_FLOW)
             .remove(KEY_SESSION_EXT_BASE_MINUTES).remove(KEY_SESSION_EXT_DONE_COUNT).remove(KEY_SESSION_EXT_TASK_DONE)
+            .remove(KEY_SESSION_EXT_ORIG_DAY)
             .putBoolean(KEY_SESSION_FLOW, true)
             .putLong(KEY_SESSION_START_AT, now)
             .putLong(KEY_SESSION_PAUSED_ELAPSED, 0L)
@@ -389,7 +391,28 @@ object Prefs {
     }
 
     fun setBlockedPackages(c: Context, packages: Set<String>) {
-        sp(c).edit().putStringSet(KEY_BLOCKED, HashSet(packages)).apply()
+        val next = HashSet(packages)
+        val removed = getBlockedPackages(c) - next
+        val editor = sp(c).edit().putStringSet(KEY_BLOCKED, next)
+        if (removed.isNotEmpty()) {
+            val uiEditor = c.applicationContext
+                .getSharedPreferences("gatekeeper_ui_prefs", Context.MODE_PRIVATE)
+                .edit()
+            for (pkg in removed) {
+                editor.remove(KEY_EXPIRY_PREFIX + pkg)
+                editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
+                editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
+                editor.remove(KEY_VERDICT_ID_PREFIX + pkg)
+                editor.remove(KEY_VERDICT_TS_PREFIX + pkg)
+                editor.remove(KEY_VERDICT_MIN_PREFIX + pkg)
+                editor.remove(KEY_VERDICT_REASON_PREFIX + pkg)
+                editor.remove(KEY_DENIALS_PREFIX + pkg)
+                uiEditor.remove("hold_until_$pkg")
+                uiEditor.remove("hold_escalated_$pkg")
+            }
+            uiEditor.apply()
+        }
+        editor.apply()
     }
 
     // ---------- نافذة الفتح المؤقتة ----------
@@ -598,6 +621,7 @@ object Prefs {
         editor.remove(KEY_SESSION_EXT_BASE_MINUTES)
         editor.remove(KEY_SESSION_EXT_DONE_COUNT)
         editor.remove(KEY_SESSION_EXT_TASK_DONE)
+        editor.remove(KEY_SESSION_EXT_ORIG_DAY)
         editor.putLong(KEY_SESSION_END, end)
         editor.putInt(KEY_SESSION_MINUTES, safe)
         editor.putInt(KEY_LAST_SESSION_MINUTES, safe)
@@ -686,6 +710,7 @@ object Prefs {
             .remove(KEY_SESSION_EXT_BASE_MINUTES)
             .remove(KEY_SESSION_EXT_DONE_COUNT)
             .remove(KEY_SESSION_EXT_TASK_DONE)
+            .remove(KEY_SESSION_EXT_ORIG_DAY)
             .apply()
     }
 
@@ -907,6 +932,7 @@ object Prefs {
         val extBase = s.getInt(KEY_SESSION_EXT_BASE_MINUTES, 0)
         val extDone = s.getInt(KEY_SESSION_EXT_DONE_COUNT, 0)
         val extTaskDone = s.getBoolean(KEY_SESSION_EXT_TASK_DONE, false)
+        val extOrigDay = s.getString(KEY_SESSION_EXT_ORIG_DAY, "") ?: ""
         val isExtension = extBase > 0
 
         val rawMinutes = getSessionMinutes(c).coerceAtLeast(1)
@@ -919,13 +945,14 @@ object Prefs {
         val task = s.getString(KEY_SESSION_TASK, "") ?: ""
         val sid = (s.getString(KEY_SESSION_ID, "") ?: "").ifBlank { "s_$end" }
         val today = dayKey()
+        val sameExtDay = extOrigDay.isBlank() || extOrigDay == today
         val baseDone = if (s.getString(KEY_SESSIONS_DAY, "") == today) {
             s.getInt(KEY_SESSIONS_COUNT, 0)
         } else {
             0
         }
         val done = if (isExtension) {
-            if (extDone > 0) extDone else baseDone.coerceAtLeast(1)
+            if (sameExtDay && extDone > 0) extDone else baseDone.coerceAtLeast(1)
         } else {
             baseDone + 1
         }
@@ -977,6 +1004,7 @@ object Prefs {
             .remove(KEY_SESSION_EXT_BASE_MINUTES)
             .remove(KEY_SESSION_EXT_DONE_COUNT)
             .remove(KEY_SESSION_EXT_TASK_DONE)
+            .remove(KEY_SESSION_EXT_ORIG_DAY)
             .putInt(KEY_SESSION_PENDING, 0)
             .putString(KEY_SESSIONS_DAY, today)
             .putInt(KEY_SESSIONS_COUNT, done)
@@ -1032,6 +1060,8 @@ object Prefs {
         val prevDone = s.getInt(KEY_PENDING_BREAK_DONE, 1).coerceAtLeast(1)
         val task = s.getString(KEY_PENDING_BREAK_TASK, "") ?: ""
         val taskDone = s.getBoolean(KEY_PENDING_BREAK_TASK_DONE, false)
+        val origAtMs = s.getLong(KEY_PENDING_BREAK_AT, System.currentTimeMillis())
+        val origDay = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(origAtMs))
         val sid = (s.getString(KEY_PENDING_BREAK_SESSION_ID, "") ?: "").ifBlank { "s_${System.currentTimeMillis()}" }
         val newTotal = (baseLoggedMin + safeExtra).coerceAtMost(MAX_EXTENDED_SESSION_MINUTES)
         val addedMin = newTotal - baseLoggedMin
@@ -1067,6 +1097,7 @@ object Prefs {
             .putInt(KEY_SESSION_EXT_BASE_MINUTES, baseLoggedMin)
             .putInt(KEY_SESSION_EXT_DONE_COUNT, prevDone)
             .putBoolean(KEY_SESSION_EXT_TASK_DONE, taskDone)
+            .putString(KEY_SESSION_EXT_ORIG_DAY, origDay)
             .apply()
         return newEnd
     }
@@ -1341,6 +1372,7 @@ object Prefs {
     }
 
     @Synchronized
+    @Synchronized
     private fun rollDay(c: Context) {
         val s = sp(c)
         val today = dayKey()
@@ -1389,6 +1421,7 @@ object Prefs {
     }
 
     @Synchronized
+    @Synchronized
     fun addFocusMinutes(c: Context, minutes: Int) {
         if (minutes <= 0) return
         rollDay(c)
@@ -1408,6 +1441,7 @@ object Prefs {
     }
 
     @Synchronized
+    @Synchronized
     fun noteBlock(c: Context) {
         rollDay(c)
         val s = sp(c)
@@ -1420,6 +1454,7 @@ object Prefs {
         HistoryStore.syncDay(c, today, s.getInt(KEY_STAT_FOCUS, 0), total, s.getInt(KEY_STAT_PASSES, 0), s.getInt(KEY_STAT_PASS_MINUTES, 0))
     }
 
+    @Synchronized
     @Synchronized
     fun notePass(c: Context, minutes: Int) {
         rollDay(c)
@@ -1457,9 +1492,49 @@ object Prefs {
         return out
     }
 
+    @Synchronized
     fun last7Days(c: Context): List<DayStats> {
         rollDay(c)
         return last7DaysRaw(c)
+    }
+
+    @Synchronized
+    fun syncLast7DaysFromDaysJson(c: Context, daysObj: JSONObject) {
+        val s = sp(c)
+        val editor = s.edit()
+        val today = dayKey()
+        for (offset in -(HISTORY_DAYS - 1)..0) {
+            val date = dayKey(offset)
+            val obj = daysObj.optJSONObject(date)
+            val f = obj?.optInt("f", 0)?.coerceAtLeast(0) ?: 0
+            val b = obj?.optInt("b", 0)?.coerceAtLeast(0) ?: 0
+            val p = obj?.optInt("p", 0)?.coerceAtLeast(0) ?: 0
+            val pm = obj?.optInt("pm", 0)?.coerceAtLeast(0) ?: 0
+            editor.putInt(dayStatKey(date, DAY_FOCUS), f)
+            editor.putInt(dayStatKey(date, DAY_BLOCKS), b)
+            editor.putInt(dayStatKey(date, DAY_PASSES), p)
+            editor.putInt(dayStatKey(date, DAY_PASS_MINUTES), pm)
+            if (date == today) {
+                val curF = if (s.getString(KEY_STAT_DAY, "") == today) s.getInt(KEY_STAT_FOCUS, 0) else 0
+                val curB = if (s.getString(KEY_STAT_DAY, "") == today) s.getInt(KEY_STAT_BLOCKS, 0) else 0
+                val curP = if (s.getString(KEY_STAT_DAY, "") == today) s.getInt(KEY_STAT_PASSES, 0) else 0
+                val curPm = if (s.getString(KEY_STAT_DAY, "") == today) s.getInt(KEY_STAT_PASS_MINUTES, 0) else 0
+                val finalF = maxOf(curF, f)
+                val finalB = maxOf(curB, b)
+                val finalP = maxOf(curP, p)
+                val finalPm = maxOf(curPm, pm)
+                editor.putString(KEY_STAT_DAY, today)
+                editor.putInt(KEY_STAT_FOCUS, finalF)
+                editor.putInt(KEY_STAT_BLOCKS, finalB)
+                editor.putInt(KEY_STAT_PASSES, finalP)
+                editor.putInt(KEY_STAT_PASS_MINUTES, finalPm)
+                editor.putInt(dayStatKey(today, DAY_FOCUS), finalF)
+                editor.putInt(dayStatKey(today, DAY_BLOCKS), finalB)
+                editor.putInt(dayStatKey(today, DAY_PASSES), finalP)
+                editor.putInt(dayStatKey(today, DAY_PASS_MINUTES), finalPm)
+            }
+        }
+        editor.apply()
     }
 
     private fun currentWeekKey(): String {

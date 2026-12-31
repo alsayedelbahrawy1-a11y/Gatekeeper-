@@ -1963,9 +1963,8 @@ class GroupedWeekChartView(
                     }
                 )
                 gravity = Gravity.CENTER
+                setPadding(0, Ui.dp(context, 7), 0, 0)
             }
-
-CONTINUEMODIFIED app/src/main/java/com/alsayed/gatekeeper/MainActivity.kt
 
             col.addView(pairRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxBarPx))
             col.addView(lbl, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, labelZonePx))

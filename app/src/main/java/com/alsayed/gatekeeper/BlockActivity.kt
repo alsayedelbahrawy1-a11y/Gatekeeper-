@@ -246,7 +246,8 @@ class BlockActivity : Activity() {
         override fun run() {
             val left = Prefs.breakLeftMs(this@BlockActivity)
             if (left <= 0L) {
-                Prefs.endBreak(this@BlockActivity)
+                // البريك بيخلص وإحنا واقفين على شاشة الحجب: لازم النغمة والاهتزاز والإشعار زي أي مسار تاني.
+                SessionEndDispatch.alertBreakIfDue(this@BlockActivity)
                 buildScreen()
                 return
             }
@@ -358,6 +359,12 @@ class BlockActivity : Activity() {
         handler.removeCallbacks(sessionTick)
         handler.removeCallbacks(breakTick)
         handler.removeCallbacks(breathTick)
+        // رجعنا للشاشة بعد ما البريك خلص وهو في الخلفية: بنطلّق نهايته بدل ما تسكت.
+        if (Prefs.isBreakActive(this) &&
+            Prefs.getBreakEnd(this) in 1L..System.currentTimeMillis()
+        ) {
+            SessionEndDispatch.alertBreakIfDue(this)
+        }
         if (needsRebuildOnResume) {
             needsRebuildOnResume = false
             buildScreen()
@@ -1082,6 +1089,8 @@ class BlockActivity : Activity() {
 
         root.addView(buildLockHomeButton(dark))
         root.addView(Ui.ghostButton(this, "Skip break", subCol) {
+            SessionAlarm.cancelBreak(this@BlockActivity)
+            SessionEndNotifier.cancelBreakEnd(this@BlockActivity)
             Prefs.endBreak(this@BlockActivity)
             buildScreen()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {

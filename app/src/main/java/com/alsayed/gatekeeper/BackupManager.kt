@@ -118,6 +118,9 @@ object BackupManager {
 
             val apiKeyImported = Prefs.importPrefsJson(context, prefsObj, skipRuntimeTimers = liveNow)
             HistoryStore.restoreFromJson(context, daysObj, sessionsArr, checkInsArr)
+            // مفاتيح آخر ٧ أيام مش جزء من الإعدادات، فبنعيد بناءها من الأيام المستعادة
+            // عشان رسم الأسبوع في Today و Stats يظهر بدل ما يفضل فاضي.
+            Prefs.importDayStatKeys(context, daysObj, skipToday = liveNow)
 
             // لو اليوم الحالي موجود في أيام النسخة المستعادة ومفيش جلسة شغالة، نضمن مزامنة Prefs.
             if (!liveNow) {

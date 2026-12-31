@@ -560,6 +560,8 @@ class MainActivity : Activity() {
 
     private fun hasTodayLiveTimer(): Boolean {
         if (Prefs.isSessionActive(this) || Prefs.isBreakActive(this)) return true
+        // جلسة Flow شغّالة أو متوقفة عندها عدّاد تصاعدي لازم يتحدّث كل ثانية.
+        if (Prefs.isFlowActive(this) || Prefs.isFlowPaused(this)) return true
         val now = System.currentTimeMillis()
         return selectedPackages.any { Prefs.getExpiry(this, it) > now }
     }
@@ -600,9 +602,13 @@ class MainActivity : Activity() {
         val sessionActive = Prefs.isSessionActive(this)
         val sessionPaused = Prefs.isSessionPaused(this)
         val breakActive = Prefs.isBreakActive(this)
+        val flowActive = Prefs.isFlowActive(this)
+        val flowPaused = Prefs.isFlowPaused(this)
         sessionCtaTextRef?.text = when {
             pendingBreak -> "Session complete \u00B7 Break"
             breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(this))}"
+            flowActive -> "Flow Session \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(this))}"
+            flowPaused -> "Flow Paused \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(this))}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(this))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(this))}"
             else -> "Start Focus Session"
@@ -1040,14 +1046,18 @@ class MainActivity : Activity() {
         val sessionActive = Prefs.isSessionActive(act)
         val sessionPaused = Prefs.isSessionPaused(act)
         val breakActive = Prefs.isBreakActive(act)
+        val flowActive = Prefs.isFlowActive(act)
+        val flowPaused = Prefs.isFlowPaused(act)
         val ctaLabel = when {
             pendingBreak -> "Session complete \u00B7 Break"
             breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(act))}"
+            flowActive -> "Flow Session \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(act))}"
+            flowPaused -> "Flow Paused \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(act))}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(act))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(act))}"
             else -> "Start Focus Session"
         }
-        val sessionBtn = if (pendingBreak || breakActive || sessionActive || sessionPaused) {
+        val sessionBtn = if (pendingBreak || breakActive || sessionActive || sessionPaused || flowActive || flowPaused) {
             Ui.sageButton(act, ctaLabel, IconKind.STOPWATCH) {
                 startActivity(Intent(act, SessionActivity::class.java))
             }

@@ -172,6 +172,28 @@ object Prefs {
     private fun dayStatKey(date: String, field: String): String =
         DAY_PREFIX + date + "_" + field
 
+    /**
+     * بعد استرجاع السجل من نسخة احتياطية، بنعيد بناء مفاتيح الأيام اللي رسم آخر ٧ أيام بيقراها،
+     * عشان الرسم يبان زي ما كان بدل ما يفضل فاضي لآخر ٦ أيام.
+     * [skipToday] بيتخطى يوم النهاردة لما تكون فيه جلسة أو بريك شغّالين، عشان أرقامهم متمسحش.
+     */
+    fun importDayStatKeys(c: Context, daysObj: JSONObject, skipToday: Boolean) {
+        if (daysObj.length() == 0) return
+        val today = dayKey()
+        val editor = sp(c).edit()
+        var wrote = false
+        for (key in daysObj.keys()) {
+            if (skipToday && key == today) continue
+            val o = daysObj.optJSONObject(key) ?: continue
+            editor.putInt(dayStatKey(key, DAY_FOCUS), o.optInt("f", 0))
+            editor.putInt(dayStatKey(key, DAY_BLOCKS), o.optInt("b", 0))
+            editor.putInt(dayStatKey(key, DAY_PASSES), o.optInt("p", 0))
+            editor.putInt(dayStatKey(key, DAY_PASS_MINUTES), o.optInt("pm", 0))
+            wrote = true
+        }
+        if (wrote) editor.apply()
+    }
+
     // ---------- الإعداد الأول ----------
 
     // ---------- المظهر ومذكرة الموسم والاحتفال ----------

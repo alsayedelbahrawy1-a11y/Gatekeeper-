@@ -14,12 +14,16 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -322,9 +326,9 @@ object DailyReceipt {
             color = pal.div
             strokeWidth = 1.0f * scale
         }
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = Typeface.MONOSPACE
-            textSize = 7.9f * scale
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+            typeface = Ui.MONO
+            textSize = 8.4f * scale
             color = pal.muted
             letterSpacing = 0.08f
         }
@@ -537,7 +541,7 @@ object DailyReceipt {
         canvas.drawText("AWARENESS", totalW * 0.5f, y, textPaint)
 
         y += 16f * scale
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9.6f * scale
         textPaint.color = pal.muted
         textPaint.letterSpacing = 0.08f
@@ -550,20 +554,20 @@ object DailyReceipt {
 
         if (model.lines.isEmpty()) {
             textPaint.textAlign = Paint.Align.CENTER
-            textPaint.typeface = Typeface.MONOSPACE
+            textPaint.typeface = Ui.MONO
             textPaint.textSize = 10.8f * scale
             textPaint.color = pal.muted
             canvas.drawText("No activity recorded on this day.", totalW * 0.5f, y + 8f * scale, textPaint)
         } else {
             for (item in model.lines) {
                 textPaint.textAlign = Paint.Align.LEFT
-                textPaint.typeface = Typeface.MONOSPACE
+                textPaint.typeface = Ui.MONO
                 textPaint.textSize = 10f * scale
                 textPaint.color = pal.muted
                 canvas.drawText(item.timeText, contentLeft, y, textPaint)
 
                 textPaint.textSize = 11f * scale
-                textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
                 textPaint.color = pal.ink
                 val maxLabelW = (contentRight - labelLeft - 62f * scale).coerceAtLeast(40f)
                 canvas.drawText(ellipsize(item.label, textPaint, maxLabelW), labelLeft, y, textPaint)
@@ -582,15 +586,15 @@ object DailyReceipt {
                     y += 14f * scale
                     if (item.subText.isNotBlank()) {
                         textPaint.textAlign = Paint.Align.LEFT
-                        textPaint.typeface = Typeface.MONOSPACE
-                        textPaint.textSize = 9.2f * scale
+                        textPaint.typeface = Ui.MONO
+                        textPaint.textSize = 9.4f * scale
                         textPaint.color = pal.muted
                         canvas.drawText(item.subText, labelLeft, y, textPaint)
                     }
                     if (showStamps && item.outcome.isNotBlank()) {
                         textPaint.textAlign = Paint.Align.RIGHT
-                        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                        textPaint.textSize = 9.2f * scale
+                        textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
+                        textPaint.textSize = 9.4f * scale
                         textPaint.color = when (item.outcome) {
                             HistoryStore.OUTCOME_DONE -> pal.green
                             HistoryStore.OUTCOME_CUTOFF -> pal.cutoff
@@ -612,7 +616,7 @@ object DailyReceipt {
         y = notchY + 26f * scale
 
         fun totalRow(k: String, v: String, bold: Boolean = false) {
-            textPaint.typeface = if (bold) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE
+            textPaint.typeface = if (bold) Typeface.create(Ui.MONO, Typeface.BOLD) else Ui.MONO
             textPaint.textSize = (if (bold) 12.2f else 10.6f) * scale
             textPaint.color = if (bold) pal.ink else pal.muted
             textPaint.textAlign = Paint.Align.LEFT
@@ -636,7 +640,7 @@ object DailyReceipt {
 
         y += 22f * scale
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
@@ -648,7 +652,7 @@ object DailyReceipt {
             "QUIET" -> pal.quiet
             else -> pal.terra
         }
-        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
         textPaint.textSize = 10f * scale
         textPaint.letterSpacing = 0.1f
         val measuredStampW = textPaint.measureText(model.stampLabel)
@@ -722,7 +726,7 @@ object DailyReceipt {
     ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
-        val darkTicket = Ui.isLight
+        var darkTicket = Ui.isLight
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         var currentDate = if (Ui.isValidDateKey(date) && date <= todayKey) date else todayKey
         var showStamps = true
@@ -869,25 +873,32 @@ object DailyReceipt {
         }
 
         fun loadDate(targetDate: String, slideDir: Int) {
-            if (targetDate > todayKey) return
+            if (!Ui.isValidDateKey(targetDate) || targetDate > todayKey) return
             currentDate = targetDate
-            updateNavLabels()
-            val token = ++renderToken
-            // بندى الإيصال القديم شفافية خفيفة وبنعطّل أزرار الحفظ لحد ما الجديد يخلص.
             loadedModel = null
             dailyLoading = true
-            previewImg.alpha = 0.35f
-            dateChipTv.text = "Loading\u2026"
+            updateNavLabels()
             refreshActionAvailability()
+            val token = ++renderToken
             Thread {
-                val model = buildModel(appCtx, targetDate)
+                val model = try {
+                    buildModel(appCtx, targetDate)
+                } catch (_: Throwable) {
+                    null
+                }
                 activity.runOnUiThread {
                     if (!dialog.isShowing || token != renderToken) return@runOnUiThread
-                    loadedModel = model
                     dailyLoading = false
-                    rerender(slideDir)
-                    previewImg.alpha = 1f
+                    if (model != null) {
+                        loadedModel = model
+                    } else {
+                        Toast.makeText(activity, "Could not load receipt for this day", Toast.LENGTH_SHORT).show()
+                    }
+                    updateNavLabels()
                     refreshActionAvailability()
+                    if (model != null && !showingWeekly) {
+                        rerender(slideDir)
+                    }
                 }
             }.start()
         }
@@ -947,65 +958,6 @@ object DailyReceipt {
             }.start()
         }
 
-        val weekBtn = TextView(activity).apply {
-            text = "Weekly"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(Ui.TEXT)
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, strokePx)
-            isClickable = true
-            isFocusable = true
-            setPadding(Ui.dp(activity, 10), Ui.dp(activity, 6), Ui.dp(activity, 10), Ui.dp(activity, 6))
-        }
-        headerRow.addView(
-            weekBtn,
-            1,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { marginEnd = Ui.dp(activity, 8) }
-        )
-        weekBtn.setOnClickListener {
-            IconAnim.tapBounce(weekBtn)
-            if (showingWeekly) {
-                showingWeekly = false
-                weekBtn.text = "Weekly"
-                titleTv.text = "Daily Receipt"
-                dateNavRow.visibility = View.VISIBLE
-                toggles.visibility = View.VISIBLE
-                rerender()
-            } else {
-                showingWeekly = true
-                weekBtn.text = "Daily"
-                titleTv.text = "Weekly Digest"
-                dateNavRow.visibility = View.GONE
-                toggles.visibility = View.GONE
-                if (loadedWeeklyModel != null) {
-                    renderWeekly()
-                } else if (weeklyLoading) {
-                    previewImg.alpha = 0.35f
-                } else if (!weeklyLoading) {
-                    weeklyLoading = true
-                    refreshActionAvailability()
-                    val anchor = currentDate
-                    Thread {
-                        val wm = try {
-                            WeeklyDigest.buildModel(appCtx, anchor)
-                        } catch (_: Throwable) {
-                            null
-                        }
-                        activity.runOnUiThread {
-                            weeklyLoading = false
-                            refreshActionAvailability()
-                            if (wm == null) return@runOnUiThread
-                            loadedWeeklyModel = wm
-                            if (showingWeekly) renderWeekly()
-                            previewImg.alpha = 1f
-                        }
-                    }.start()
-                }
-            }
-        }
-
         val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
         val swipeThreshold = Ui.dpf(activity, 56f)
         var downX = 0f
@@ -1016,6 +968,156 @@ object DailyReceipt {
             isVerticalScrollBarEnabled = false
             background = Ui.roundRect(paletteFor(darkTicket).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
             setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
+        }
+
+        val priorityCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(activity, Ui.SAGE_SOFT, 18, Ui.SAGE_BORDER)
+            setPadding(Ui.dp(activity, 14), Ui.dp(activity, 11), Ui.dp(activity, 14), Ui.dp(activity, 11))
+            val statusTv = Ui.noBreak(TextView(activity).apply {
+                text = if (Prefs.tomorrowPriority(activity).isNotBlank()) "Saved" else "Auto-fills Focus"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 10.5f
+                setTextColor(Ui.SAGE)
+            })
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, Ui.dp(activity, 6))
+                addView(Ui.capsLabel(activity, "Tomorrow\u2019s Priority", Ui.SAGE, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(statusTv)
+            })
+            addView(EditText(activity).apply {
+                hint = "Anchor tomorrow\u2019s first focus task..."
+                setHintTextColor(Ui.DIM)
+                setTextColor(Ui.TEXT)
+                typeface = Ui.SANS
+                textSize = 13f
+                isSingleLine = true
+                setText(Prefs.tomorrowPriority(activity))
+                setSelection(text.length)
+                background = Ui.roundRect(Ui.SURFACE, Ui.dpf(activity, 12f), Ui.SAGE_BORDER, strokePx)
+                setPadding(Ui.dp(activity, 12), Ui.dp(activity, 9), Ui.dp(activity, 12), Ui.dp(activity, 9))
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        val v = s?.toString() ?: ""
+                        Prefs.setTomorrowPriority(activity, v)
+                        statusTv.text = if (v.trim().isNotEmpty()) "Saved" else "Auto-fills Focus"
+                    }
+                    override fun afterTextChanged(s: Editable?) {}
+                })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        val modeRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 2))
+        }
+        val dwSeg = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, strokePx)
+            setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
+        }
+        val daySegBtn = Ui.noBreak(TextView(activity).apply {
+            text = "Day"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setPadding(Ui.dp(activity, 13), Ui.dp(activity, 5), Ui.dp(activity, 13), Ui.dp(activity, 5))
+            isClickable = true
+        })
+        val weekSegBtn = Ui.noBreak(TextView(activity).apply {
+            text = "Week"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setPadding(Ui.dp(activity, 13), Ui.dp(activity, 5), Ui.dp(activity, 13), Ui.dp(activity, 5))
+            isClickable = true
+        })
+        fun styleDwSeg() {
+            daySegBtn.background = if (!showingWeekly) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f)) else null
+            daySegBtn.setTextColor(if (!showingWeekly) Ui.TEXT else Ui.MUTED)
+            weekSegBtn.background = if (showingWeekly) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f)) else null
+            weekSegBtn.setTextColor(if (showingWeekly) Ui.TEXT else Ui.MUTED)
+        }
+        styleDwSeg()
+        dwSeg.addView(daySegBtn)
+        dwSeg.addView(weekSegBtn)
+
+        val paperBtn = Ui.noBreak(TextView(activity).apply {
+            text = if (darkTicket) "Obsidian \u25D0" else "Cream \u25D0"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setTextColor(Ui.TEXT)
+            background = Ui.rippleRect(activity, Ui.SURFACE_2, 99f, Ui.LINE_STRONG, strokePx)
+            setPadding(Ui.dp(activity, 11), Ui.dp(activity, 6), Ui.dp(activity, 11), Ui.dp(activity, 6))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                darkTicket = !darkTicket
+                text = if (darkTicket) "Obsidian \u25D0" else "Cream \u25D0"
+                scroller.background = Ui.roundRect(paletteFor(darkTicket).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
+                if (showingWeekly) renderWeekly() else rerender()
+            }
+        })
+
+        modeRow.addView(dwSeg)
+        modeRow.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        modeRow.addView(paperBtn)
+        card.addView(modeRow, 1)
+
+        daySegBtn.setOnClickListener {
+            if (!showingWeekly) return@setOnClickListener
+            IconAnim.tapBounce(daySegBtn)
+            showingWeekly = false
+            styleDwSeg()
+            titleTv.text = "Daily Receipt"
+            dateNavRow.visibility = View.VISIBLE
+            toggles.visibility = View.VISIBLE
+            priorityCard.visibility = View.VISIBLE
+            updateNavLabels()
+            refreshActionAvailability()
+            if (loadedModel != null) rerender() else loadDate(currentDate, slideDir = 0)
+        }
+        weekSegBtn.setOnClickListener {
+            if (showingWeekly) return@setOnClickListener
+            IconAnim.tapBounce(weekSegBtn)
+            showingWeekly = true
+            dailyLoading = false
+            renderToken++
+            styleDwSeg()
+            titleTv.text = "Weekly Digest"
+            dateNavRow.visibility = View.GONE
+            toggles.visibility = View.GONE
+            priorityCard.visibility = View.GONE
+            refreshActionAvailability()
+            if (loadedWeeklyModel != null) {
+                renderWeekly()
+            } else if (!weeklyLoading) {
+                weeklyLoading = true
+                refreshActionAvailability()
+                val anchor = currentDate
+                Thread {
+                    val wm = try {
+                        WeeklyDigest.buildModel(appCtx, anchor)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    activity.runOnUiThread {
+                        weeklyLoading = false
+                        if (wm != null) {
+                            loadedWeeklyModel = wm
+                        } else if (dialog.isShowing && showingWeekly) {
+                            Toast.makeText(activity, "Could not load weekly digest", Toast.LENGTH_SHORT).show()
+                        }
+                        if (dialog.isShowing) {
+                            refreshActionAvailability()
+                            if (showingWeekly && loadedWeeklyModel != null) renderWeekly()
+                        }
+                    }
+                }.start()
+            }
         }
         scroller.addView(previewImg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         scroller.setOnTouchListener { _, ev ->
@@ -1058,7 +1160,7 @@ object DailyReceipt {
             }
         }
 
-        val maxScrollH = (activity.resources.displayMetrics.heightPixels * 0.48f).roundToInt()
+        val maxScrollH = (activity.resources.displayMetrics.heightPixels * 0.40f).roundToInt()
         card.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxScrollH))
 
         val actionRow = LinearLayout(activity).apply {
@@ -1098,12 +1200,20 @@ object DailyReceipt {
         actionRow.addView(shareBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
         refreshActionAvailability()
         card.addView(actionRow)
+        card.addView(priorityCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(activity, 12)
+        })
 
+        val dialogScroll = ScrollView(activity).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
         val frame = FrameLayout(activity).apply {
             setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 14), 0)
         }
-        frame.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        frame.addView(dialogScroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         dialog.setContentView(frame)
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.setOnDismissListener {
             renderToken++

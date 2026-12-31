@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 class OnboardingActivity : Activity() {
 
     private var step = 0
+    private var lastRenderedStep = 0
+    private var hasRenderedOnce = false
     private val totalSteps = 8
     private var selectedGoals = mutableListOf<String>()
     private var goalMinutes = 120
@@ -147,8 +149,21 @@ class OnboardingActivity : Activity() {
         outer.addView(bottomBar)
         setContentView(outer)
         Ui.applyStatusBarInset(outer)
-        // خانة الاسم وخانة مفتاح Gemini جوه الـscroll: الكيبورد بياخد بادينج تحت للـscroll بس.
         Ui.applyImeBottomPadding(scroll)
+        val dir = if (step >= lastRenderedStep) 1 else -1
+        lastRenderedStep = step
+        if (hasRenderedOnce) {
+            scroll.alpha = 0f
+            scroll.translationX = dir * Ui.dpf(this, 26f)
+            scroll.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(260L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+        } else {
+            hasRenderedOnce = true
+        }
     }
 
     private fun headline(text: String, sizeSp: Float = 29f): TextView {

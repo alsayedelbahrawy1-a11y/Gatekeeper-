@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='47' versionName='5.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='48' versionName='5.8'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -146,11 +146,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.7.0
-          name: Awareness 5.7.0
+          tag_name: v5.8.0
+          name: Awareness 5.8.0
           body: |
-            نسخة 5.7: خط عربي حقيقي للأحاديث، صور أوضح عند الحفظ والمشاركة، والأعذار اتشالت من الإيصالات.
-            - **الخط:** خط أميري بقى مرفق في التطبيق، ونص الحديث ومصدره في شاشة الحجب وفي تذكرة الحديث بقوا بيه.
-            - **جودة الصور:** المعاينة جوه التطبيق زي ما هي، لكن الحفظ والمشاركة بيترسموا بدقة ٥x (عرض ١٨٠٠ بكسل) بخطوط حادة.
-            - **الخصوصية:** الأعذار مبقاش تظهر في الإيصال اليومي ولا في الملخص الأسبوعي، وزرار `Include excuses` اتشال. سجل الأعذار فضل في Stats عندك إنت بس.
+            نسخة 5.8: صقل الواجهة والحركة · هالة الساعة اتشالت، أيقونات جديدة، وتفاعل أنعم.
+            - **الشاشات:** الهالة اللي كانت ورا الساعة واللوجو اتشالت من شاشة الجلسة وFlow والبريك، فالخلفية المتحركة بقت متّصلة.
+            - **اللمس:** تموّج خفيف على الأزرار وحدود أوضح في الوضع الفاتح.
+            - **الإيصال:** تبديل `Day | Week` في مكان واحد، و`Tomorrow's Priority` بقى تحت الإيصال بدل الإعدادات، ومفيش `Loading…` عالق.
+            - **تذكرة الحديث:** اختيار `Cream / Obsidian` للتذكرة نفسها من غير ما يغيّر ثيم التطبيق.
+            - **الجلسة:** الأزرار بتختفي لوحدها بعد ٥ ثواني، والعدادات بأرقام ثابتة العرض، وشريط التابات بقى بينزلق، وتقليب الصفحات أفقي.
+            - **أيقونات:** WAVE وSPEAKER وSPEAKER_OFF، واللوجو بقى أكبر في شاشات البريك والإتمام.
           files: app/build/outputs/apk/debug/app-debug.apk

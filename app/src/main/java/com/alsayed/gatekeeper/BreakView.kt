@@ -49,7 +49,6 @@ internal class BreakCalmCanvasView(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val path = Path()
     private val fillPath = Path()
@@ -59,9 +58,6 @@ internal class BreakCalmCanvasView(
     private var cachedBgFinished = false
     private var cachedBgDark = true
     private var cachedHaloDark = !darkMode
-    private var cachedMaskW = -1f
-    private var cachedMaskH = -1f
-    private var cachedMaskDark = true
     private var cachedWaveW = -1f
     private var cachedWaveH = -1f
     private var cachedWaveInset = -1f
@@ -121,7 +117,6 @@ internal class BreakCalmCanvasView(
         val v = if (px < 0f) 0f else px
         if (v != bottomInsetPx) {
             bottomInsetPx = v
-            cachedMaskH = -1f
             invalidate()
         }
     }
@@ -131,7 +126,6 @@ internal class BreakCalmCanvasView(
         darkMode = dark
         bgPaint.color = if (dark) Color.parseColor("#131C16") else Color.parseColor("#E9EEE2")
         cachedBgW = -1f
-        cachedMaskW = -1f
         cachedWaveW = -1f
         waveShaders[0] = null
         invalidate()
@@ -214,30 +208,6 @@ internal class BreakCalmCanvasView(
                 Shader.TileMode.CLAMP
             )
         }
-    }
-
-    private fun ensureMask(w: Float, h: Float, usableH: Float) {
-        if (w == cachedMaskW && h == cachedMaskH && darkMode == cachedMaskDark) return
-        cachedMaskW = w
-        cachedMaskH = h
-        cachedMaskDark = darkMode
-        val isLand = w > h
-        val mx = w * (if (isLand) 0.24f else 0.50f)
-        val my = usableH * (if (isLand) 0.46f else 0.39f)
-        val mr = min(w, h) * (if (isLand) 0.56f else 0.42f)
-        val r = if (darkMode) 19 else 233
-        val g = if (darkMode) 28 else 238
-        val b = if (darkMode) 22 else 226
-        maskPaint.shader = RadialGradient(
-            mx, my, mr.coerceAtLeast(1f),
-            intArrayOf(
-                Color.argb(173, r, g, b),
-                Color.argb(66, r, g, b),
-                Color.argb(0, r, g, b)
-            ),
-            floatArrayOf(0f, 0.62f, 1f),
-            Shader.TileMode.CLAMP
-        )
     }
 
     private fun ensureWaveShaders(w: Float, h: Float, usableH: Float) {
@@ -440,11 +410,6 @@ internal class BreakCalmCanvasView(
             }
         }
 
-        ensureMask(w, h, usableH)
-        val mx = w * (if (isLand) 0.24f else 0.50f)
-        val my = h * (if (isLand) 0.46f else 0.39f)
-        val mr = min(w, h) * (if (isLand) 0.56f else 0.42f)
-        canvas.drawCircle(mx, my, mr, maskPaint)
     }
 }
 
@@ -653,7 +618,7 @@ class BreakView(
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
             addView(
                 markView,
-                LinearLayout.LayoutParams(Ui.dp(activity, 54), Ui.dp(activity, 54)).apply {
+                LinearLayout.LayoutParams(Ui.dp(activity, 88), Ui.dp(activity, 88)).apply {
                     gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
                     bottomMargin = Ui.dp(activity, if (isLandscape) 6 else 10)
                 }

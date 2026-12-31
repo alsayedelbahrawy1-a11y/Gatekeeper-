@@ -63,7 +63,6 @@ class FlowSceneView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.style = Paint.Style.FILL
     }
-    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val emberX = FloatArray(24) { sin(it * 11.3).toFloat() * 0.44f }
     private val emberT = FloatArray(24) { it / 24f }
@@ -186,23 +185,6 @@ class FlowSceneView(context: Context) : View(context) {
 
     private fun q(v: Float): Int = (v * 24f).roundToInt()
 
-    private fun drawTimerMask(canvas: Canvas, w: Float, h: Float, isLand: Boolean) {
-        val mx = w * (if (isLand) 0.23f else 0.50f)
-        val my = h * (if (isLand) 0.48f else 0.34f)
-        val mr = min(w, h) * (if (isLand) 0.56f else 0.42f)
-        val base = if (darkMode) Color.rgb(11, 13, 10) else Color.rgb(233, 238, 226)
-        maskPaint.shader = cachedRadial(
-            "mask:${w.toInt()}:${h.toInt()}:$darkMode",
-            mx, my, mr.coerceAtLeast(1f),
-            intArrayOf(
-                Color.argb(165, Color.red(base), Color.green(base), Color.blue(base)),
-                Color.argb(65, Color.red(base), Color.green(base), Color.blue(base)),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0f, 0.58f, 1f),
-        )
-        canvas.drawCircle(mx, my, mr, maskPaint)
-    }
 
     private fun drawRipples(canvas: Canvas, w: Float, h: Float, d: Float) {
         val isLand = w > h
@@ -261,8 +243,6 @@ class FlowSceneView(context: Context) : View(context) {
 
         fillPaint.color = if (darkMode) Color.parseColor("#F7F3E6") else Color.parseColor("#3C5B30")
         canvas.drawCircle(cx, cy, (4.0f + br * 0.9f) * s, fillPaint)
-
-        drawTimerMask(canvas, w, h, isLand)
     }
 
     private fun drawEmber(canvas: Canvas, w: Float, h: Float, d: Float) {
@@ -335,7 +315,5 @@ class FlowSceneView(context: Context) : View(context) {
 
         fillPaint.color = if (darkMode) Color.parseColor("#FFF9EC") else Color.parseColor("#94661B")
         canvas.drawCircle(cx, cy, (4.8f + br * 1.2f + d * 1.8f) * s, fillPaint)
-
-        drawTimerMask(canvas, w, h, isLand)
     }
 }

@@ -54,14 +54,66 @@ class SessionActivity : Activity() {
 
     private val chromeViews = mutableListOf<View>()
     private var focusMode = false
+    private var controlsHidden = false
+    private var holdTouchActive = false
     private var contentRoot: View? = null
     private var donePromptVisible = false
     private var flowSceneRef: FlowSceneView? = null
-    private var flowStyleChipRef: TextView? = null
+    private var flowStyleChipRef: View? = null
     private var holdEndAction: (() -> Unit)? = null
-    /** نص الزرار الأصلي (Hold to end / Hold to finish) عشان الإلغاء يرجّعه زي ما كان. */
-    private var holdEndBaseLabel: String = "Hold to end"
 
+    private val autoHideRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && !holdTouchActive && !isSessionCurrentlyPaused()) {
+            setChromeVisible(visible = false, animate = true)
+        }
+    }
+
+    private fun isSessionCurrentlyPaused(): Boolean =
+        Prefs.isSessionPaused(this) || Prefs.isFlowPaused(this)
+
+    private fun scheduleAutoHide() {
+        handler.removeCallbacks(autoHideRunnable)
+        if (isSessionCurrentlyPaused() || holdTouchActive) return
+        handler.postDelayed(autoHideRunnable, AUTO_HIDE_MS)
+    }
+
+    private fun setChromeVisible(visible: Boolean, animate: Boolean) {
+        controlsHidden = !visible
+        focusMode = !visible
+        val dyPx = Ui.dpf(this, 10f)
+        chromeViews.forEachIndexed { idx, view ->
+            view.animate().cancel()
+            val shiftY = if (idx == 0) -dyPx else dyPx
+            if (!animate) {
+                view.alpha = if (visible) 1f else 0f
+                view.translationY = if (visible) 0f else shiftY
+                view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+            } else if (visible) {
+                if (view.visibility != View.VISIBLE) {
+                    view.alpha = 0f
+                    view.translationY = shiftY
+                    view.visibility = View.VISIBLE
+                }
+                view.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(280L)
+                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                    .start()
+            } else {
+                view.animate()
+                    .alpha(0f)
+                    .translationY(shiftY)
+                    .setDuration(440L)
+                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                    .withEndAction {
+                        if (controlsHidden) view.visibility = View.INVISIBLE
+                    }
+                    .start()
+            }
+        }
+    }
+    /** نص الزرار الأصلي (Hold to end / Hold to finish) عشان الإلغاء يرجّعه زي ما كان. */
     private var launchRitualRef: LaunchRitualView? = null
     private var launchRitualCancelled = false
     private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
@@ -121,13 +173,17 @@ class SessionActivity : Activity() {
 
     private fun cancelHoldToEnd() {
         holdEndActive = false
+        holdTouchActive = false
         handler.removeCallbacks(holdEndTick)
         holdEndFillRef?.let { fill ->
             val lp = fill.layoutParams
             lp.width = 0
             fill.layoutParams = lp
         }
-        holdEndLabelRef?.text = holdEndBaseLabel
+        holdEndLabelRef?.text = holdEndDefaultLabel
+        if (!isSessionCurrentlyPaused() && countdownTv != null) {
+            scheduleAutoHide()
+        }
     }
 
     private fun performEndEarly() {
@@ -303,6 +359,12 @@ class SessionActivity : Activity() {
                     flowSceneRef?.setPaused(Prefs.isFlowPaused(this))
                     updateFlowDisplay()
                     handler.post(flowTick)
+                    if (Prefs.isFlowPaused(this)) {
+                        handler.removeCallbacks(autoHideRunnable)
+                        setChromeVisible(visible = true, animate = true)
+                    } else if (!controlsHidden) {
+                        scheduleAutoHide()
+                    }
                 }
             }
             Prefs.pendingBreakPlan(this) != null -> {
@@ -345,6 +407,7 @@ class SessionActivity : Activity() {
                     sessionMarkRef?.setState(MeridianState.ACTIVE)
                     updateSessionMetaText(totalMin)
                     handler.post(tick)
+                    if (!controlsHidden) scheduleAutoHide()
                 }
             }
             Prefs.isSessionPaused(this) -> {
@@ -359,6 +422,8 @@ class SessionActivity : Activity() {
                     sessionMarkRef?.setState(MeridianState.PAUSED)
                     updateSessionMetaText(totalMin)
                     updateActiveDisplay(Prefs.pausedLeftMs(this), false)
+                    handler.removeCallbacks(autoHideRunnable)
+                    setChromeVisible(visible = true, animate = true)
                 }
             }
             countdownTv != null -> renderSetup()
@@ -376,6 +441,7 @@ class SessionActivity : Activity() {
             launchRitualCancelled = true
         }
         cancelHoldToEnd()
+        handler.removeCallbacks(autoHideRunnable)
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         handler.removeCallbacks(recapRunnable)
@@ -486,9 +552,14 @@ class SessionActivity : Activity() {
         scene.setSessionDurationMs(totalMin * 60_000L)
         val root = if (isLandscape()) buildActiveLandscape(scene) else buildActivePortrait(scene)
         presentScene(root, scene)
-        if (focusMode) applyFocusMode(true)
-
         val active = Prefs.isSessionActive(this)
+        if (focusMode && active) {
+            setChromeVisible(visible = false, animate = false)
+        } else {
+            setChromeVisible(visible = true, animate = false)
+            if (active) scheduleAutoHide()
+        }
+
         val initialLeft = if (active) Prefs.sessionLeftMs(this) else Prefs.pausedLeftMs(this)
         updateActiveDisplay(initialLeft, active)
         if (active) {
@@ -524,9 +595,6 @@ class SessionActivity : Activity() {
                 addView(buildInlineMetadataRow(totalMin, 12f))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 10)
-            })
-            addView(buildFocusButton(32, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 32), Ui.dp(this@SessionActivity, 32)).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
             })
             addView(
                 Ui.circleIconButton(
@@ -570,11 +638,12 @@ class SessionActivity : Activity() {
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 66f
+            fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
             Ui.noBreak(this)
         }
-        subtitleTv = TextView(this).apply {
+        val sub = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 13f
             setTextColor(sessionSubColor())
@@ -582,16 +651,17 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
             Ui.noBreak(this)
         }
+        subtitleTv = sub
 
         val track = buildTrack()
         val controls = buildSessionControls()
 
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 54)).apply {
+        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = Ui.dp(this@SessionActivity, 10)
+            bottomMargin = Ui.dp(this@SessionActivity, 12)
         })
         root.addView(countdownTv)
-        root.addView(subtitleTv)
+        root.addView(sub)
         root.addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })
@@ -601,6 +671,7 @@ class SessionActivity : Activity() {
         root.post {
             scene.setBottomInset((root.height - controls.top).toFloat().coerceAtLeast(0f))
         }
+        chromeViews.add(sub)
         chromeViews.add(track)
         chromeViews.add(controls)
 
@@ -616,9 +687,10 @@ class SessionActivity : Activity() {
         )
         pauseIconRef = pauseIcon
         return FrameLayout(this).apply {
-            background = Ui.roundRect(
+            background = Ui.rippleRect(
+                this@SessionActivity,
                 sessionCtrlBg(),
-                Ui.dpf(this@SessionActivity, 26f),
+                26f,
                 sessionCtrlBorder(),
                 sessionBorderPx()
             )
@@ -638,6 +710,7 @@ class SessionActivity : Activity() {
                             sessionMarkRef?.setState(MeridianState.ACTIVE)
                             handler.removeCallbacks(tick)
                             handler.post(tick)
+                            scheduleAutoHide()
                         } else {
                             completeSessionAndBreak(alert = true)
                         }
@@ -650,6 +723,8 @@ class SessionActivity : Activity() {
                             pauseIcon.setState(IconKind.PLAY, sessionFgText(), true)
                             sessionMarkRef?.setState(MeridianState.PAUSED)
                             handler.removeCallbacks(tick)
+                            handler.removeCallbacks(autoHideRunnable)
+                            setChromeVisible(visible = true, animate = true)
                             updateActiveDisplay(Prefs.pausedLeftMs(this@SessionActivity), false)
                         } else if (Prefs.getSessionEnd(this@SessionActivity) in 1L..System.currentTimeMillis()) {
                             completeSessionAndBreak(alert = true)
@@ -675,9 +750,10 @@ class SessionActivity : Activity() {
             gravity = Gravity.CENTER
         })
         return FrameLayout(this).apply {
-            background = Ui.roundRect(
+            background = Ui.rippleRect(
+                this@SessionActivity,
                 sessionCtrlBg(),
-                Ui.dpf(this@SessionActivity, 26f),
+                26f,
                 if (sessionIsDark()) Color.parseColor("#44C6D5B0") else Color.parseColor("#BCC9AB"),
                 sessionBorderPx()
             )
@@ -713,7 +789,7 @@ class SessionActivity : Activity() {
         onConfirm: (() -> Unit)? = null
     ): FrameLayout {
         holdEndAction = onConfirm
-        holdEndBaseLabel = labelText
+        holdEndDefaultLabel = labelText
         val fill = View(this).apply {
             background = Ui.roundRect(
                 Color.parseColor("#55D9756B"),
@@ -749,6 +825,8 @@ class SessionActivity : Activity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    holdTouchActive = true
+                    handler.removeCallbacks(autoHideRunnable)
                     holdEndActive = true
                     holdEndStartElapsed = SystemClock.elapsedRealtime()
                     handler.removeCallbacks(holdEndTick)
@@ -802,22 +880,32 @@ class SessionActivity : Activity() {
     private fun flowSubColor(): Int =
         if (sessionIsDark()) Color.parseColor("#D1D8CA") else Ui.MUTED
 
-    private fun buildFlowStyleChip(scene: FlowSceneView): TextView {
-        val chip = Ui.noBreak(TextView(this).apply {
+    private fun buildFlowStyleChip(scene: FlowSceneView): LinearLayout {
+        val labelTv = Ui.noBreak(TextView(this).apply {
             text = scene.getStyle().label
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
             letterSpacing = 0.04f
             setTextColor(sessionChipText())
-            background = Ui.roundRect(flowChromeBg(), Ui.dpf(this@SessionActivity, 99f), flowChromeBorder(), sessionBorderPx())
-            setPadding(Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 7))
+        })
+        val chip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rippleRect(this@SessionActivity, flowChromeBg(), 99f, flowChromeBorder(), sessionBorderPx())
+            setPadding(Ui.dp(this@SessionActivity, 11), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 7))
             isClickable = true
+            isFocusable = true
+            addView(VectorIconView(this@SessionActivity, IconKind.WAVE, sessionFgSage(), strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 13)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 6)
+            })
+            addView(labelTv)
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 scene.setStyle(scene.getStyle().next())
-                text = scene.getStyle().label
+                labelTv.text = scene.getStyle().label
+                scheduleAutoHide()
             }
-        })
+        }
         flowStyleChipRef = chip
         return chip
     }
@@ -831,7 +919,7 @@ class SessionActivity : Activity() {
         )
         pauseIconRef = icon
         return FrameLayout(this).apply {
-            background = Ui.roundRect(flowChromeBg(), Ui.dpf(this@SessionActivity, 26f), flowChromeBorder(), sessionBorderPx())
+            background = Ui.rippleRect(this@SessionActivity, flowChromeBg(), 26f, flowChromeBorder(), sessionBorderPx())
             isClickable = true
             isFocusable = true
             addView(icon, FrameLayout.LayoutParams(Ui.dp(this@SessionActivity, 18), Ui.dp(this@SessionActivity, 18), Gravity.CENTER))
@@ -845,6 +933,7 @@ class SessionActivity : Activity() {
                     flowSceneRef?.setPaused(false)
                     handler.removeCallbacks(flowTick)
                     handler.post(flowTick)
+                    scheduleAutoHide()
                 } else if (Prefs.isFlowActive(this@SessionActivity)) {
                     Prefs.pauseFlowSession(this@SessionActivity)
                     DndSync.sync(this@SessionActivity, shouldBeActive = false)
@@ -852,6 +941,8 @@ class SessionActivity : Activity() {
                     sessionMarkRef?.setState(MeridianState.PAUSED)
                     flowSceneRef?.setPaused(true)
                     handler.removeCallbacks(flowTick)
+                    handler.removeCallbacks(autoHideRunnable)
+                    setChromeVisible(visible = true, animate = true)
                 }
                 updateFlowDisplay()
             }
@@ -940,11 +1031,12 @@ class SessionActivity : Activity() {
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 66f
+            fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
             Ui.noBreak(this)
         }
-        subtitleTv = TextView(this).apply {
+        val sub = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 13f
             setTextColor(flowSubColor())
@@ -952,16 +1044,18 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
             Ui.noBreak(this)
         }
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 54)).apply {
+        subtitleTv = sub
+        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = Ui.dp(this@SessionActivity, 10)
+            bottomMargin = Ui.dp(this@SessionActivity, 12)
         })
         root.addView(countdownTv)
-        root.addView(subtitleTv)
+        root.addView(sub)
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val controls = buildFlowControls()
         root.addView(controls)
+        chromeViews.add(sub)
         chromeViews.add(controls)
         return root
     }
@@ -1025,11 +1119,12 @@ class SessionActivity : Activity() {
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 78f
+            fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.START
             Ui.noBreak(this)
         }
-        subtitleTv = TextView(this).apply {
+        val sub = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 12.5f
             setTextColor(flowSubColor())
@@ -1037,12 +1132,13 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
             Ui.noBreak(this)
         }
+        subtitleTv = sub
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 54)).apply {
-            bottomMargin = Ui.dp(this@SessionActivity, 6)
+        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
+            bottomMargin = Ui.dp(this@SessionActivity, 8)
         })
         root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(subtitleTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val bottomRow = LinearLayout(this).apply {
@@ -1055,6 +1151,7 @@ class SessionActivity : Activity() {
             })
         }
         root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        chromeViews.add(sub)
         chromeViews.add(bottomRow)
         return root
     }
@@ -1063,6 +1160,11 @@ class SessionActivity : Activity() {
         flowSceneRef = scene
         sceneView = null
         contentRoot = content
+        content.isClickable = true
+        content.setOnClickListener {
+            setChromeVisible(visible = true, animate = true)
+            scheduleAutoHide()
+        }
         val host = FrameLayout(this)
         host.addView(
             scene,
@@ -1097,9 +1199,15 @@ class SessionActivity : Activity() {
         scene.setPaused(Prefs.isFlowPaused(this))
         val root = if (isLandscape()) buildFlowLandscape(scene) else buildFlowPortrait(scene)
         presentFlowScene(root, scene)
-        if (focusMode) applyFocusMode(true)
+        val flowLive = Prefs.isFlowActive(this)
+        if (focusMode && flowLive) {
+            setChromeVisible(visible = false, animate = false)
+        } else {
+            setChromeVisible(visible = true, animate = false)
+            if (flowLive) scheduleAutoHide()
+        }
         updateFlowDisplay()
-        if (Prefs.isFlowActive(this)) {
+        if (flowLive) {
             handler.removeCallbacks(flowTick)
             handler.post(flowTick)
         }
@@ -1125,6 +1233,11 @@ class SessionActivity : Activity() {
         flowSceneRef = null
         sceneView = scene
         contentRoot = content
+        content.isClickable = true
+        content.setOnClickListener {
+            setChromeVisible(visible = true, animate = true)
+            scheduleAutoHide()
+        }
         val host = FrameLayout(this)
         host.addView(
             scene,
@@ -1139,34 +1252,9 @@ class SessionActivity : Activity() {
         if (Prefs.isSessionPaused(this)) scene.setPaused(true)
     }
 
-    private fun buildFocusButton(sizeDp: Int, iconDp: Int): FrameLayout =
-        Ui.circleIconButton(
-            this,
-            IconKind.EYE,
-            sizeDp = sizeDp,
-            iconDp = iconDp,
-            bgColor = sessionCloseBg(),
-            borderColor = sessionChipBorder(),
-            tintColor = sessionFgText()
-        ) { applyFocusMode(true) }
-
-    private fun applyFocusMode(on: Boolean) {
-        focusMode = on
-        chromeViews.forEach { view -> view.visibility = if (on) View.GONE else View.VISIBLE }
-        val root = contentRoot ?: return
-        if (on) {
-            root.isClickable = true
-            root.setOnClickListener {
-                IconAnim.tapBounce(it)
-                applyFocusMode(false)
-            }
-        } else {
-            root.setOnClickListener(null)
-            root.isClickable = false
-        }
-    }
-
     private fun exitFocusMode() {
+        handler.removeCallbacks(autoHideRunnable)
+        controlsHidden = false
         focusMode = false
         chromeViews.clear()
         val root = contentRoot
@@ -1177,29 +1265,38 @@ class SessionActivity : Activity() {
         }
     }
 
-    private fun buildStyleChip(scene: SessionSceneView): TextView {
-        return Ui.noBreak(TextView(this).apply {
+    private fun buildStyleChip(scene: SessionSceneView): LinearLayout {
+        val labelTv = Ui.noBreak(TextView(this).apply {
             text = scene.getStyle().label
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
             letterSpacing = 0.04f
             setTextColor(sessionChipText())
-            gravity = Gravity.CENTER
-            background = Ui.roundRect(
+        })
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rippleRect(
+                this@SessionActivity,
                 sessionChipBg(),
-                Ui.dpf(this@SessionActivity, 18f),
+                18f,
                 sessionChipBorder(),
                 sessionBorderPx()
             )
-            setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
+            setPadding(Ui.dp(this@SessionActivity, 11), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
             isClickable = true
             isFocusable = true
+            addView(VectorIconView(this@SessionActivity, IconKind.WAVE, sessionFgSage(), strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 13)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 6)
+            })
+            addView(labelTv)
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 scene.setStyle(scene.getStyle().next())
-                text = scene.getStyle().label
+                labelTv.text = scene.getStyle().label
+                scheduleAutoHide()
             }
-        })
+        }
     }
 
     private fun isLandscape(): Boolean =
@@ -1309,6 +1406,7 @@ class SessionActivity : Activity() {
         permissionsDialog?.dismiss()
         permissionsDialog = null
         cancelHoldToEnd()
+        handler.removeCallbacks(autoHideRunnable)
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         handler.removeCallbacks(flowTick)
@@ -1349,9 +1447,6 @@ class SessionActivity : Activity() {
                 addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = Ui.dp(this@SessionActivity, 10)
                 })
-                addView(buildFocusButton(36, 16), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 36), Ui.dp(this@SessionActivity, 36)).apply {
-                    marginEnd = Ui.dp(this@SessionActivity, 8)
-                })
                 addView(
                     Ui.circleIconButton(
                         this@SessionActivity,
@@ -1379,11 +1474,12 @@ class SessionActivity : Activity() {
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 78f
+            fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.START
             Ui.noBreak(this)
         }
-        subtitleTv = TextView(this).apply {
+        val sub = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 12.5f
             setTextColor(sessionSubColor())
@@ -1391,15 +1487,17 @@ class SessionActivity : Activity() {
             setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
             Ui.noBreak(this)
         }
+        subtitleTv = sub
 
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 54)).apply {
-            bottomMargin = Ui.dp(this@SessionActivity, 6)
+        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
+            bottomMargin = Ui.dp(this@SessionActivity, 8)
         })
         root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(subtitleTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val track = buildTrack()
         root.addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)))
+        chromeViews.add(sub)
         chromeViews.add(track)
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
@@ -1426,31 +1524,51 @@ class SessionActivity : Activity() {
         return root
     }
 
-    private fun buildSoundChip(): TextView {
-        return Ui.noBreak(TextView(this).apply {
-            text = SessionSound.label(this@SessionActivity, Prefs.sessionSound(this@SessionActivity))
+    private fun buildSoundChip(): LinearLayout {
+        val currentKey = Prefs.sessionSound(this)
+        val icon = VectorIconView(
+            this,
+            if (currentKey == SessionSound.OFF) IconKind.SPEAKER_OFF else IconKind.SPEAKER,
+            if (currentKey == SessionSound.OFF) sessionMetaColor() else sessionFgSage(),
+            strokeDp = 1.9f
+        )
+        val labelTv = Ui.noBreak(TextView(this).apply {
+            text = SessionSound.label(this@SessionActivity, currentKey)
             typeface = Ui.SANS_MEDIUM
             textSize = 11.5f
             letterSpacing = 0.04f
             setTextColor(sessionChipText())
-            gravity = Gravity.CENTER
-            background = Ui.roundRect(
+        })
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rippleRect(
+                this@SessionActivity,
                 sessionChipBg(),
-                Ui.dpf(this@SessionActivity, 18f),
+                18f,
                 sessionChipBorder(),
                 sessionBorderPx()
             )
-            setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
+            setPadding(Ui.dp(this@SessionActivity, 11), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
             isClickable = true
             isFocusable = true
+            addView(icon, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 13), Ui.dp(this@SessionActivity, 13)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 6)
+            })
+            addView(labelTv)
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 val hasCustom = Prefs.soundCustomUri(this@SessionActivity).isNotBlank()
                 val next = SessionSound.next(Prefs.sessionSound(this@SessionActivity), hasCustom)
                 Prefs.setSessionSound(this@SessionActivity, next)
-                text = SessionSound.label(this@SessionActivity, next)
+                labelTv.text = SessionSound.label(this@SessionActivity, next)
+                icon.setState(
+                    kind = if (next == SessionSound.OFF) IconKind.SPEAKER_OFF else IconKind.SPEAKER,
+                    tintColor = if (next == SessionSound.OFF) sessionMetaColor() else sessionFgSage()
+                )
+                scheduleAutoHide()
             }
-        })
+        }
     }
 
     private val breakTick = object : Runnable {
@@ -1761,6 +1879,7 @@ class SessionActivity : Activity() {
         const val EXTRA_START_TASK = "extra_start_task"
         const val EXTRA_START_FLOW = "extra_start_flow"
         private const val HOLD_TO_END_MS = 5_000L
+        private const val AUTO_HIDE_MS = 5_000L
         private const val REQ_NOTIFICATIONS = 4201
         private const val STATE_FOCUS = "session_focus_mode"
     }

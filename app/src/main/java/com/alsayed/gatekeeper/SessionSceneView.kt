@@ -80,7 +80,6 @@ class SessionSceneView(context: Context) : View(context) {
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val timerMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -184,9 +183,6 @@ class SessionSceneView(context: Context) : View(context) {
     private var cachedMistW = 0f
     private var cachedMistH = 0f
     private var cachedMistDark = true
-    private var cachedMaskW = 0f
-    private var cachedMaskH = 0f
-    private var cachedMaskDark = true
     private var cachedAccentDark = true
     private val mistShaders = arrayOfNulls<Shader>(12)
 
@@ -252,7 +248,6 @@ class SessionSceneView(context: Context) : View(context) {
         darkMode = dark
         cachedGlowDark = !dark
         cachedMistDark = !dark
-        cachedMaskDark = !dark
         cachedAccentDark = !dark
         mistShaders[0] = null
         ensureAccentShaders()
@@ -495,39 +490,6 @@ class SessionSceneView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, glowPaint)
     }
 
-    private fun ensureTimerMask(w: Float, h: Float) {
-        if (w == cachedMaskW && h == cachedMaskH && darkMode == cachedMaskDark) return
-        cachedMaskW = w
-        cachedMaskH = h
-        cachedMaskDark = darkMode
-        val isLand = w > h
-        val cxM = w * (if (isLand) 0.24f else 0.50f)
-        val cyM = h * (if (isLand) 0.46f else 0.36f)
-        val rm = min(w, h) * (if (isLand) 0.54f else 0.44f)
-        val mr = if (darkMode) 11 else 233
-        val mg = if (darkMode) 13 else 238
-        val mb = if (darkMode) 10 else 226
-        timerMaskPaint.shader = RadialGradient(
-            cxM, cyM, rm.coerceAtLeast(1f),
-            intArrayOf(
-                Color.argb(173, mr, mg, mb),
-                Color.argb(66, mr, mg, mb),
-                Color.argb(0, mr, mg, mb)
-            ),
-            floatArrayOf(0f, 0.60f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
-
-    private fun drawTimerMask(canvas: Canvas, w: Float, h: Float) {
-        ensureTimerMask(w, h)
-        val isLand = w > h
-        val cxM = w * (if (isLand) 0.24f else 0.50f)
-        val cyM = h * (if (isLand) 0.46f else 0.36f)
-        val rm = min(w, h) * (if (isLand) 0.54f else 0.44f)
-        canvas.drawCircle(cxM, cyM, rm, timerMaskPaint)
-    }
-
     private fun ensureMistShaders(w: Float, h: Float) {
         if (w == cachedMistW && h == cachedMistH && darkMode == cachedMistDark && mistShaders[0] != null) return
         cachedMistW = w
@@ -635,8 +597,6 @@ class SessionSceneView(context: Context) : View(context) {
             strokePaint.strokeWidth = (if (hero) 1.35f else 0.9f) * scale
             canvas.drawPath(path, strokePaint)
         }
-
-        drawTimerMask(canvas, w, h)
     }
 
     /* ==================== 2. ORBITS (Solid full rings + glowing nucleus) ==================== */

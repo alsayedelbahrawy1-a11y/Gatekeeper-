@@ -364,7 +364,7 @@ object WeeklyDigest {
         canvas.drawText("AWARENESS", totalW * 0.5f, y, textPaint)
 
         y += 16f * scale
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9.5f * scale
         textPaint.color = pal.muted
         textPaint.letterSpacing = 0.08f
@@ -377,13 +377,13 @@ object WeeklyDigest {
         // Hero focus hours vs previous week
         y += 22f * scale
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9.4f * scale
         textPaint.color = pal.muted
         canvas.drawText("WEEKLY FOCUS PROTECTED", contentLeft, y, textPaint)
 
         textPaint.textAlign = Paint.Align.RIGHT
-        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
         textPaint.textSize = 10.5f * scale
         textPaint.color = when (model.deltaPositive) {
             true -> pal.green
@@ -400,7 +400,7 @@ object WeeklyDigest {
         canvas.drawText(formatHoursCompact(model.focusMinutes), contentLeft, y, textPaint)
 
         textPaint.textAlign = Paint.Align.RIGHT
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9.8f * scale
         textPaint.color = pal.muted
         canvas.drawText("PREV: ${formatHoursCompact(model.prevFocusMinutes)}", contentRight, y - 6f * scale, textPaint)
@@ -421,7 +421,7 @@ object WeeklyDigest {
             canvas.drawRoundRect(barRect, 3f * scale, 3f * scale, barPaint)
 
             textPaint.textAlign = Paint.Align.CENTER
-            textPaint.typeface = Typeface.MONOSPACE
+            textPaint.typeface = Ui.MONO
             textPaint.textSize = 8.8f * scale
             textPaint.color = pal.muted
             canvas.drawText(lbl, cx, y + barAreaH + 12f * scale, textPaint)
@@ -433,20 +433,20 @@ object WeeklyDigest {
         // Top tempted app
         y += 22f * scale
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9.4f * scale
         textPaint.color = pal.muted
         canvas.drawText("TOP TEMPTED APP", contentLeft, y, textPaint)
 
         y += 17f * scale
-        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
         textPaint.textSize = 12f * scale
         textPaint.color = pal.ink
         val appText = ellipsize(model.topTemptedApp.uppercase(Locale.US), textPaint, (contentRight - contentLeft) - 70f * scale)
         canvas.drawText(appText, contentLeft, y, textPaint)
 
         textPaint.textAlign = Paint.Align.RIGHT
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 10.2f * scale
         textPaint.color = pal.terra
         canvas.drawText(if (model.topTemptedCount > 0) "${model.topTemptedCount} tries" else "-", contentRight, y, textPaint)
@@ -455,7 +455,7 @@ object WeeklyDigest {
 
         y = notchY + 26f * scale
         fun totalRow(k: String, v: String, bold: Boolean = false) {
-            textPaint.typeface = if (bold) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE
+            textPaint.typeface = if (bold) Typeface.create(Ui.MONO, Typeface.BOLD) else Ui.MONO
             textPaint.textSize = (if (bold) 12f else 10.5f) * scale
             textPaint.color = if (bold) pal.ink else pal.muted
             textPaint.textAlign = Paint.Align.LEFT
@@ -473,7 +473,7 @@ object WeeklyDigest {
 
         y += 22f * scale
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
@@ -486,7 +486,7 @@ object WeeklyDigest {
             "QUIET" -> pal.quiet
             else -> pal.terra
         }
-        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
         textPaint.textSize = 9.8f * scale
         textPaint.letterSpacing = 0.09f
         val measuredStampW = textPaint.measureText(model.stampLabel)

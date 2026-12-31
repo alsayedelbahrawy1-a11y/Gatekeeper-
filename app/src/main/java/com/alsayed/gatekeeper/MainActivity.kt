@@ -17,12 +17,8 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextDirectionHeuristics
-import android.text.TextPaint
+import android.text.TextUtils
 import android.text.TextWatcher
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -36,7 +32,6 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.view.doOnLayout
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -125,6 +120,9 @@ class MainActivity : Activity() {
     private lateinit var contentHost: FrameLayout
     private lateinit var tabContainers: List<LinearLayout>
     private var tabBarWrapRef: FrameLayout? = null
+    private var tabBarScrimRef: View? = null
+    private var tabIndicatorRef: View? = null
+    private var tabCellWidthPx: Int = 0
 
     private var sessionCtaTextRef: TextView? = null
     private var settingsScrollRef: ScrollView? = null
@@ -758,13 +756,25 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
+        val tabBarScrim = View(this).apply {
+            isClickable = false
+            isFocusable = false
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Ui.BG, Color.TRANSPARENT)
+            )
+        }
+        root.addView(
+            tabBarScrim,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 108), Gravity.BOTTOM)
+        )
+        tabBarScrimRef = tabBarScrim
+
         val tabBarWrap = FrameLayout(this).apply {
             setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14))
         }
 
-        val tabBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val tabBarFrame = FrameLayout(this).apply {
             background = Ui.roundRect(
                 Ui.TAB_BG,
                 Ui.dpf(this@MainActivity, 32f),
@@ -772,6 +782,25 @@ class MainActivity : Activity() {
                 Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
             )
             setPadding(Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 5), Ui.dp(this@MainActivity, 5))
+        }
+
+        val tabIndicator = View(this).apply {
+            background = Ui.roundRect(
+                Ui.TAB_ACTIVE,
+                Ui.dpf(this@MainActivity, 26f),
+                if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#26C6D5B0"),
+                Ui.dp(this@MainActivity, 1).coerceAtLeast(1)
+            )
+        }
+        tabIndicatorRef = tabIndicator
+        tabBarFrame.addView(
+            tabIndicator,
+            FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START)
+        )
+
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
 
         val defs = listOf(
@@ -795,6 +824,7 @@ class MainActivity : Activity() {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                background = Ui.rippleGhost(this@MainActivity, 26f)
                 isClickable = true
                 isFocusable = true
                 addView(iconView, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20)))
@@ -803,10 +833,11 @@ class MainActivity : Activity() {
                     IconAnim.tapBounce(this)
                     iconView.playTabAnimation()
                     if (currentTab != idx) {
+                        val slideDir = if (idx > currentTab) 1 else -1
                         currentTab = idx
                         if (idx == 1) resetStatsStack()
-                        updateTabStyles()
-                        renderCurrentTab()
+                        updateTabStyles(animateIndicator = true)
+                        renderCurrentTab(slideDir)
                         restartTicker()
                     } else if (idx == 1 && statsStack.size > 1) {
                         resetStatsStack()
@@ -818,9 +849,20 @@ class MainActivity : Activity() {
             tabBar.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
         tabContainers = built
-        updateTabStyles()
+        tabBarFrame.addView(tabBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        tabBarFrame.post {
+            val innerW = tabBarFrame.width - tabBarFrame.paddingLeft - tabBarFrame.paddingRight
+            if (innerW > 0) {
+                tabCellWidthPx = innerW / defs.size
+                val lp = tabIndicator.layoutParams
+                lp.width = tabCellWidthPx
+                tabIndicator.layoutParams = lp
+                tabIndicator.translationX = (currentTab * tabCellWidthPx).toFloat()
+            }
+        }
+        updateTabStyles(animateIndicator = false)
 
-        tabBarWrap.addView(tabBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 64)))
+        tabBarWrap.addView(tabBarFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 64)))
         root.addView(
             tabBarWrap,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
@@ -853,18 +895,10 @@ class MainActivity : Activity() {
         Ui.applyStatusBarInset(root)
     }
 
-    private fun updateTabStyles() {
+    private fun updateTabStyles(animateIndicator: Boolean = true) {
         val kinds = listOf(IconKind.TODAY, IconKind.STATS, IconKind.APPS, IconKind.FOCUS, IconKind.SETTINGS)
         tabContainers.forEachIndexed { idx, view ->
             val active = idx == currentTab
-            view.background = if (active) {
-                Ui.roundRect(
-                    Ui.TAB_ACTIVE,
-                    Ui.dpf(this, 26f),
-                    if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#26C6D5B0"),
-                    Ui.dp(this, 1).coerceAtLeast(1)
-                )
-            } else null
             val iconView = view.getChildAt(0) as VectorIconView
             val labelTv = view.getChildAt(1) as TextView
             iconView.setState(
@@ -874,6 +908,20 @@ class MainActivity : Activity() {
                 strokeDp = if (active) 2.0f else 1.7f
             )
             labelTv.setTextColor(if (active) Ui.TEXT else Ui.DIM)
+        }
+        val indicator = tabIndicatorRef ?: return
+        if (tabCellWidthPx > 0) {
+            val targetX = (currentTab * tabCellWidthPx).toFloat()
+            indicator.animate().cancel()
+            if (animateIndicator) {
+                indicator.animate()
+                    .translationX(targetX)
+                    .setDuration(320L)
+                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                    .start()
+            } else {
+                indicator.translationX = targetX
+            }
         }
     }
 
@@ -894,7 +942,7 @@ class MainActivity : Activity() {
         renderStatsCurrent()
     }
 
-    private fun renderCurrentTab() {
+    private fun renderCurrentTab(slideDir: Int = 0) {
         handler.removeCallbacks(searchDebounceRunnable)
         statsLoadToken++
         openWindowTimerRefs.clear()
@@ -915,14 +963,28 @@ class MainActivity : Activity() {
         }
         contentHost.getChildAt(0)?.let { child ->
             child.animate().cancel()
-            child.alpha = 0f
-            child.translationY = Ui.dpf(this, 8f)
-            child.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(220L)
-                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
-                .start()
+            if (slideDir != 0) {
+                val dist = if (contentHost.width > 0) contentHost.width * 0.28f else Ui.dpf(this, 96f)
+                child.alpha = 0.25f
+                child.translationY = 0f
+                child.translationX = slideDir * dist
+                child.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setDuration(300L)
+                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                    .start()
+            } else {
+                child.alpha = 0f
+                child.translationX = 0f
+                child.translationY = Ui.dpf(this, 8f)
+                child.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                    .start()
+            }
         }
     }
 
@@ -942,7 +1004,9 @@ class MainActivity : Activity() {
         }
         scroll.addView(body)
         Ui.applyImeBottomPadding(scroll) { imeVisible ->
-            tabBarWrapRef?.visibility = if (imeVisible) View.GONE else View.VISIBLE
+            val vis = if (imeVisible) View.GONE else View.VISIBLE
+            tabBarWrapRef?.visibility = vis
+            tabBarScrimRef?.visibility = vis
         }
         return scroll to body
     }
@@ -1242,6 +1306,7 @@ class MainActivity : Activity() {
                     text = Ui.formatClock(leftMs)
                     typeface = Ui.SERIF
                     textSize = 18f
+                    fontFeatureSettings = "tnum"
                     setTextColor(Ui.SAGE)
                     setPadding(0, 0, Ui.dp(act, 10), 0)
                 })
@@ -1415,26 +1480,64 @@ class MainActivity : Activity() {
         body.addView(attemptsCard, cardLp(12))
 
         val hadithEntry = Hadith.todayEntry(act)
-        if (hadithEntry != null && hadithEntry.display.isNotEmpty()) {
-            val hadithTv = TextView(act).apply {
-                text = hadithEntry.display
-                typeface = Ui.ARABIC_SERIF
-                textSize = QUOTE_TEXT_SIZE_SP
-                setTextColor(Ui.DIM)
-                gravity = Gravity.CENTER
-                textDirection = View.TEXT_DIRECTION_RTL
-                textAlignment = View.TEXT_ALIGNMENT_CENTER
-                maxLines = 2
+        if (hadithEntry != null && (hadithEntry.arabic.isNotBlank() || hadithEntry.display.isNotEmpty())) {
+            val hadithCard = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(act, Ui.SURFACE, 18, Ui.LINE)
+                clipToOutline = true
                 isClickable = true
                 isFocusable = true
-                setPadding(Ui.dp(act, 12), Ui.dp(act, 8), Ui.dp(act, 12), Ui.dp(act, 6))
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     openHadithCard(hadithEntry)
                 }
             }
-            fitQuoteTwoLines(hadithTv, hadithEntry.display)
-            body.addView(hadithTv)
+            hadithCard.addView(
+                View(act).apply { setBackgroundColor(Ui.SAGE) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 2).coerceAtLeast(2))
+            )
+            val inner = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.rippleGhost(act, 18f)
+                setPadding(Ui.dp(act, 16), Ui.dp(act, 13), Ui.dp(act, 16), Ui.dp(act, 12))
+            }
+            val bodyQuote = if (hadithEntry.arabic.isNotBlank()) {
+                "\u00AB${hadithEntry.arabic.trim()}\u00BB \uFDFA"
+            } else {
+                hadithEntry.display
+            }
+            inner.addView(TextView(act).apply {
+                text = bodyQuote
+                typeface = Ui.ARABIC_SERIF
+                textSize = 15.5f
+                setTextColor(Ui.TEXT)
+                setLineSpacing(Ui.dpf(act, 4f), 1.32f)
+                textDirection = View.TEXT_DIRECTION_RTL
+                gravity = Gravity.END
+                maxLines = 4
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            inner.addView(Ui.divider(act, 9))
+            inner.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = "Tap to open card"
+                    typeface = Ui.SANS
+                    textSize = 11f
+                    setTextColor(Ui.DIM)
+                }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val srcLabel = hadithEntry.attribution.ifBlank { "Daily Hadith" }
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = "$srcLabel \u00B7 Daily Hadith"
+                    typeface = Ui.ARABIC_SERIF
+                    textSize = 12f
+                    setTextColor(Ui.SAGE)
+                    textDirection = View.TEXT_DIRECTION_RTL
+                }))
+            })
+            hadithCard.addView(inner)
+            body.addView(hadithCard, cardLp(12))
         }
 
         scroll.addView(body)
@@ -1452,29 +1555,6 @@ class MainActivity : Activity() {
         outer.addView(scrollFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         contentHost.removeAllViews()
         contentHost.addView(outer)
-    }
-
-    private fun fitQuoteTwoLines(tv: TextView, line: CharSequence) {
-        tv.doOnLayout {
-            val width = tv.width - tv.paddingLeft - tv.paddingRight
-            if (width <= 0) return@doOnLayout
-            var size = QUOTE_TEXT_SIZE_SP
-            while (size > MIN_QUOTE_TEXT_SIZE_SP) {
-                val paint = TextPaint(tv.paint)
-                paint.textSize = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_SP, size, tv.resources.displayMetrics
-                )
-                val measured = StaticLayout.Builder
-                    .obtain(line, 0, line.length, paint, width)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setTextDirection(TextDirectionHeuristics.RTL)
-                    .setIncludePad(false)
-                    .build()
-                if (measured.lineCount <= 2) break
-                size -= 0.5f
-            }
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-        }
     }
 
     private fun renderStatsCurrent() {
@@ -2128,7 +2208,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed || currentTab != 2) return@runOnUiThread
                 appsTodayMap = map
-                if (appsFilter == 2) populateAppsList()
+                populateAppsList()
             }
         }.start()
 
@@ -2179,9 +2259,14 @@ class MainActivity : Activity() {
 
         filtered.forEachIndexed { idx, (label, pkg) ->
             if (idx > 0) container.addView(Ui.divider(act, 0))
+            val isProtected = selectedPackages.contains(pkg)
+            val nowMs = System.currentTimeMillis()
+            val expMs = if (isProtected) Prefs.getExpiry(act, pkg) else 0L
+            val todaySt = if (isProtected) appsTodayMap[pkg] else null
             val row = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                background = Ui.rippleGhost(act, 14f)
                 setPadding(Ui.dp(act, 2), Ui.dp(act, 12), Ui.dp(act, 2), Ui.dp(act, 12))
             }
             val iconView = ImageView(act).apply {
@@ -2190,14 +2275,37 @@ class MainActivity : Activity() {
             }
             appIconViews[pkg] = iconView
             row.addView(iconView, LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)))
-            row.addView(TextView(act).apply {
-                text = label
-                typeface = Ui.SANS_MEDIUM
-                textSize = 14.5f
-                setTextColor(Ui.TEXT)
-                setPadding(Ui.dp(act, 12), 0, Ui.dp(act, 12), 0)
-                Ui.singleLineEllipsize(this)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val labelCol = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(Ui.dp(act, 12), 0, Ui.dp(act, 10), 0)
+                addView(TextView(act).apply {
+                    text = label
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 14.5f
+                    setTextColor(Ui.TEXT)
+                    Ui.singleLineEllipsize(this)
+                })
+                if (isProtected) {
+                    val heldToday = if (todaySt != null) maxOf(todaySt.blocks, todaySt.denials) else 0
+                    val allowedToday = todaySt?.passMinutes ?: 0
+                    val (subText, subColor) = when {
+                        expMs > nowMs -> "Open \u00B7 ${Ui.formatClock(expMs - nowMs)} left" to Ui.SAGE
+                        heldToday > 0 && allowedToday == 0 -> "$heldToday held today" to Ui.RED
+                        heldToday > 0 || allowedToday > 0 -> "$heldToday held \u00B7 ${Ui.formatDuration(allowedToday)} allowed" to Ui.MUTED
+                        else -> "Protected" to Ui.DIM
+                    }
+                    addView(TextView(act).apply {
+                        text = subText
+                        typeface = Ui.SANS
+                        textSize = 11f
+                        fontFeatureSettings = "tnum"
+                        setTextColor(subColor)
+                        setPadding(0, Ui.dp(act, 1), 0, 0)
+                        Ui.singleLineEllipsize(this)
+                    })
+                }
+            }
+            row.addView(labelCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (selectedPackages.contains(pkg)) {
                 val openDetail = VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 1.9f).apply {
                     isClickable = true
@@ -3141,6 +3249,12 @@ class MainActivity : Activity() {
                     Prefs.setThemeMode(act, key)
                     Ui.applyTheme(act)
                     recreate()
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                    }
                 }
             })
             appearanceWrap.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -3401,60 +3515,6 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 timePillTv.alpha = if (Prefs.isReceiptNotifEnabled(act)) 1f else 0.45f
                 addView(timePillTv)
-            })
-            addView(Ui.divider(act, 12))
-            val priorityStatusTv = Ui.noBreak(TextView(act).apply {
-                text = if (Prefs.tomorrowPriority(act).isNotBlank()) "Saved" else "Optional"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11f
-                setTextColor(if (Prefs.tomorrowPriority(act).isNotBlank()) Ui.SAGE else Ui.DIM)
-            })
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, Ui.dp(act, 6))
-                addView(Ui.noBreak(TextView(act).apply {
-                    text = "Tomorrow\u2019s Priority"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13.5f
-                    setTextColor(Ui.TEXT)
-                }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(priorityStatusTv)
-            })
-            addView(EditText(act).apply {
-                hint = "Anchor tomorrow morning\u2019s first focus task..."
-                setHintTextColor(Ui.DIM)
-                setTextColor(Ui.TEXT)
-                typeface = Ui.SANS
-                textSize = 13.5f
-                isSingleLine = true
-                setText(Prefs.tomorrowPriority(act))
-                setSelection(text.length)
-                background = Ui.roundRect(
-                    Ui.SURFACE_2,
-                    Ui.dpf(act, 14f),
-                    Ui.LINE_STRONG,
-                    Ui.dpf(act, 0.75f).roundToInt().coerceAtLeast(1)
-                )
-                setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 13), Ui.dp(act, 10))
-                addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        val v = s?.toString() ?: ""
-                        Prefs.setTomorrowPriority(act, v)
-                        val hasVal = v.trim().isNotEmpty()
-                        priorityStatusTv.text = if (hasVal) "Saved" else "Optional"
-                        priorityStatusTv.setTextColor(if (hasVal) Ui.SAGE else Ui.DIM)
-                    }
-                    override fun afterTextChanged(s: Editable?) {}
-                })
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(TextView(act).apply {
-                text = "Auto-fills the Focus task field tomorrow morning."
-                typeface = Ui.SANS
-                textSize = 11f
-                setTextColor(Ui.DIM)
-                setPadding(0, Ui.dp(act, 5), 0, 0)
             })
         }, cardLp(14))
 
@@ -3964,7 +4024,5 @@ class MainActivity : Activity() {
         private const val STATE_SEL_CD_PRESET = "main_sel_cd_preset"
         private const val STATE_SEL_FLOW_PRESET = "main_sel_flow_preset"
 
-        private const val QUOTE_TEXT_SIZE_SP = 13.5f
-        private const val MIN_QUOTE_TEXT_SIZE_SP = 10f
     }
 }

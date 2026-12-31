@@ -374,8 +374,9 @@ object HadithTicket {
     ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
-        val darkTicket = Ui.isLight
+        var darkTicket = Ui.isLight
         var shownBitmap: Bitmap? = null
+        var renderToken = 0
 
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -430,13 +431,6 @@ object HadithTicket {
             setTextColor(Ui.TEXT)
         }
         Ui.singleLineEllipsize(titleTv)
-        headerRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        headerRow.addView(favBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = Ui.dp(activity, 8)
-        })
-        headerRow.addView(Ui.circleIconButton(activity, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
-        card.addView(headerRow)
-
         val previewImg = ImageView(activity).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -458,6 +452,67 @@ object HadithTicket {
             }
         }
         scroller.addView(previewImg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+
+        fun rerender() {
+            val token = ++renderToken
+            val dk = darkTicket
+            scroller.background = Ui.roundRect(
+                paletteFor(dk).desk,
+                Ui.dpf(activity, 16f),
+                Ui.LINE,
+                Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
+            )
+            Thread {
+                val bmp = try {
+                    renderBitmap(appCtx, entry, dk, forExport = false)
+                } catch (_: Throwable) {
+                    null
+                } ?: return@Thread
+                activity.runOnUiThread {
+                    if (!dialog.isShowing || token != renderToken) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                        return@runOnUiThread
+                    }
+                    val old = shownBitmap
+                    shownBitmap = bmp
+                    previewImg.setImageBitmap(bmp)
+                    if (old != null && old !== bmp && !old.isRecycled) old.recycle()
+                }
+            }.start()
+        }
+
+        val paperBtn = Ui.noBreak(TextView(activity).apply {
+            text = if (darkTicket) "Obsidian \u25D0" else "Cream \u25D0"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setTextColor(Ui.TEXT)
+            background = Ui.rippleRect(
+                activity,
+                Ui.SURFACE_2,
+                99f,
+                Ui.LINE_STRONG,
+                Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
+            )
+            setPadding(Ui.dp(activity, 10), Ui.dp(activity, 6), Ui.dp(activity, 10), Ui.dp(activity, 6))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                darkTicket = !darkTicket
+                text = if (darkTicket) "Obsidian \u25D0" else "Cream \u25D0"
+                rerender()
+            }
+        })
+
+        headerRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(paperBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = Ui.dp(activity, 6)
+        })
+        headerRow.addView(favBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = Ui.dp(activity, 6)
+        })
+        headerRow.addView(Ui.circleIconButton(activity, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
+        card.addView(headerRow)
         card.addView(scroller)
 
         val actionRow = LinearLayout(activity).apply {
@@ -479,28 +534,14 @@ object HadithTicket {
         dialog.setContentView(frame)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.setOnDismissListener {
+            renderToken++
             previewImg.setImageDrawable(null)
             val old = shownBitmap
             shownBitmap = null
             if (old != null && !old.isRecycled) old.recycle()
         }
         dialog.show()
-
-        Thread {
-            val bmp = try {
-                renderBitmap(appCtx, entry, darkTicket, forExport = false)
-            } catch (_: Throwable) {
-                null
-            } ?: return@Thread
-            activity.runOnUiThread {
-                if (!dialog.isShowing) {
-                    if (!bmp.isRecycled) bmp.recycle()
-                    return@runOnUiThread
-                }
-                shownBitmap = bmp
-                previewImg.setImageBitmap(bmp)
-            }
-        }.start()
+        rerender()
         return dialog
     }
 }

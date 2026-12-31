@@ -41,7 +41,10 @@ enum class IconKind {
     CHAT,
     STOPWATCH,
     BELL,
-    EYE
+    EYE,
+    WAVE,
+    SPEAKER,
+    SPEAKER_OFF
 }
 
 object IconAnim {
@@ -456,6 +459,46 @@ class VectorIconView(
                 path.close()
                 canvas.drawPath(path, strokePaint)
                 canvas.drawCircle(12f, 12f, 3.1f, strokePaint)
+            }
+            IconKind.WAVE -> {
+                path.reset()
+                path.moveTo(3f, 9.5f)
+                path.cubicTo(6f, 6.5f, 9f, 6.5f, 12f, 9.5f)
+                path.cubicTo(15f, 12.5f, 18f, 12.5f, 21f, 9.5f)
+                canvas.drawPath(path, strokePaint)
+                path.reset()
+                path.moveTo(3f, 15.2f)
+                path.cubicTo(6f, 12.2f, 9f, 12.2f, 12f, 15.2f)
+                path.cubicTo(15f, 18.2f, 18f, 18.2f, 21f, 15.2f)
+                canvas.drawPath(path, strokePaint)
+            }
+            IconKind.SPEAKER -> {
+                path.reset()
+                path.moveTo(4f, 9.5f)
+                path.lineTo(8f, 9.5f)
+                path.lineTo(12.5f, 5.5f)
+                path.lineTo(12.5f, 18.5f)
+                path.lineTo(8f, 14.5f)
+                path.lineTo(4f, 14.5f)
+                path.close()
+                canvas.drawPath(path, strokePaint)
+                rect.set(13.2f, 8.8f, 17.6f, 15.2f)
+                canvas.drawArc(rect, -52f, 104f, false, strokePaint)
+                rect.set(13.8f, 6.0f, 20.6f, 18.0f)
+                canvas.drawArc(rect, -50f, 100f, false, strokePaint)
+            }
+            IconKind.SPEAKER_OFF -> {
+                path.reset()
+                path.moveTo(4f, 9.5f)
+                path.lineTo(8f, 9.5f)
+                path.lineTo(12.5f, 5.5f)
+                path.lineTo(12.5f, 18.5f)
+                path.lineTo(8f, 14.5f)
+                path.lineTo(4f, 14.5f)
+                path.close()
+                canvas.drawPath(path, strokePaint)
+                canvas.drawLine(15.5f, 9.5f, 20.5f, 14.5f, strokePaint)
+                canvas.drawLine(20.5f, 9.5f, 15.5f, 14.5f, strokePaint)
             }
         }
 

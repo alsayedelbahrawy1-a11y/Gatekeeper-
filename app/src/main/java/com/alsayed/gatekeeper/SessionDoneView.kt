@@ -194,7 +194,7 @@ class SessionDoneView(
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
             addView(
                 markView,
-                LinearLayout.LayoutParams(Ui.dp(activity, 54), Ui.dp(activity, 54)).apply {
+                LinearLayout.LayoutParams(Ui.dp(activity, 88), Ui.dp(activity, 88)).apply {
                     gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
                     bottomMargin = Ui.dp(activity, if (isLandscape) 8 else 14)
                 }

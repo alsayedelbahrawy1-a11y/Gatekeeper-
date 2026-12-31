@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -17,6 +18,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -120,6 +122,7 @@ object Ui {
     var ARABIC_SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
     var SANS: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     var SANS_MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    var MONO: Typeface = Typeface.MONOSPACE
     private var fontsLoaded = false
 
     val SMOOTH_INTERPOLATOR: Interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
@@ -142,6 +145,7 @@ object Ui {
         loadByName("amiri_regular")?.let { ARABIC_SERIF = it }
         loadByName("dm_sans_regular")?.let { SANS = it }
         loadByName("dm_sans_medium")?.let { SANS_MEDIUM = it }
+        loadByName("ibm_plex_mono_regular")?.let { MONO = it }
     }
 
     fun dp(ctx: Context, value: Int): Int = (value * ctx.resources.displayMetrics.density).roundToInt()
@@ -167,8 +171,8 @@ object Ui {
             SURFACE = Color.parseColor("#FAF8F1")
             SURFACE_2 = Color.parseColor("#E8E3D4")
             SURFACE_3 = Color.parseColor("#DBD5C3")
-            LINE = Color.parseColor("#1416180F")
-            LINE_STRONG = Color.parseColor("#2416180F")
+            LINE = Color.parseColor("#2116180F")
+            LINE_STRONG = Color.parseColor("#3816180F")
             TEXT = Color.parseColor("#16180F")
             MUTED = Color.parseColor("#52584B")
             DIM = Color.parseColor("#767C6E")
@@ -491,6 +495,29 @@ class DrainBarView(ctx: Context) : View(ctx) {
         return roundRect(color, dpf(ctx, radiusDp.toFloat()), border, dpf(ctx, 0.75f).roundToInt().coerceAtLeast(1))
     }
 
+    fun rippleRect(
+        ctx: Context,
+        fillColor: Int,
+        radiusDp: Float,
+        strokeColor: Int? = null,
+        strokeWidthPx: Int = 0,
+        rippleColor: Int = if (isLight) Color.argb(26, 22, 24, 15) else Color.argb(36, 243, 239, 226)
+    ): Drawable {
+        val radiusPx = dpf(ctx, radiusDp)
+        val content = roundRect(fillColor, radiusPx, strokeColor, strokeWidthPx)
+        val mask = roundRect(Color.WHITE, radiusPx)
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask)
+    }
+
+    fun rippleGhost(
+        ctx: Context,
+        radiusDp: Float = 20f,
+        rippleColor: Int = if (isLight) Color.argb(20, 22, 24, 15) else Color.argb(28, 243, 239, 226)
+    ): Drawable {
+        val mask = roundRect(Color.WHITE, dpf(ctx, radiusDp))
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask)
+    }
+
     fun iconChip(
         ctx: Context,
         kind: IconKind,
@@ -521,10 +548,12 @@ class DrainBarView(ctx: Context) : View(ctx) {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = roundRect(
-                if (enabled) CTA_BG else if (isLight) Color.parseColor("#C9C4B4") else Color.parseColor("#474E41"),
-                dpf(ctx, 28f)
-            )
+            val ctaRipple = if (isLight) Color.argb(44, 243, 239, 226) else Color.argb(30, 22, 24, 15)
+            background = if (enabled) {
+                rippleRect(ctx, CTA_BG, 28f, rippleColor = ctaRipple)
+            } else {
+                roundRect(if (isLight) Color.parseColor("#C9C4B4") else Color.parseColor("#474E41"), dpf(ctx, 28f))
+            }
             isClickable = enabled
             isFocusable = enabled
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 54))
@@ -556,7 +585,8 @@ class DrainBarView(ctx: Context) : View(ctx) {
             gravity = Gravity.CENTER
             val sageBg = if (isLight) SAGE_SOFT else SAGE
             val sageFg = if (isLight) TEXT else INK
-            background = roundRect(sageBg, dpf(ctx, 28f))
+            val sageRipple = Color.argb(30, 22, 24, 15)
+            background = rippleRect(ctx, sageBg, 28f, rippleColor = sageRipple)
             isClickable = true
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 54))
@@ -586,6 +616,7 @@ class DrainBarView(ctx: Context) : View(ctx) {
             textSize = 13.5f
             gravity = Gravity.CENTER
             setTextColor(textColor)
+            background = rippleGhost(ctx, 20f)
             setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 12))
             isClickable = true
             isFocusable = true
@@ -608,9 +639,10 @@ class DrainBarView(ctx: Context) : View(ctx) {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = roundRect(
+            background = rippleRect(
+                ctx,
                 bgColor,
-                dpf(ctx, 20f),
+                20f,
                 borderColor,
                 if (borderColor != null) dp(ctx, 1).coerceAtLeast(1) else 0
             )
@@ -677,9 +709,10 @@ class DrainBarView(ctx: Context) : View(ctx) {
         onClick: () -> Unit
     ): FrameLayout {
         return FrameLayout(ctx).apply {
-            background = roundRect(
+            background = rippleRect(
+                ctx,
                 bgColor,
-                dpf(ctx, sizeDp / 2f),
+                sizeDp / 2f,
                 borderColor,
                 if (borderColor != null) dp(ctx, 1).coerceAtLeast(1) else 0
             )

@@ -1,5 +1,7 @@
 package com.alsayed.gatekeeper
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -27,7 +29,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
@@ -608,9 +609,52 @@ class BlockActivity : Activity() {
         buildInputScreen()
     }
 
+    private class PulsingDotsView(context: Context, dotColor: Int) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
+        private var phase = 0f
+        private var anim: ValueAnimator? = null
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(Ui.dp(context, 30), Ui.dp(context, 12))
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            anim?.cancel()
+            anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 1200L
+                repeatCount = ValueAnimator.INFINITE
+                addUpdateListener {
+                    phase = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            anim?.cancel()
+            anim = null
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val rBase = Ui.dpf(context, 2.8f)
+            val cy = height * 0.5f
+            val step = Ui.dpf(context, 9.5f)
+            val startX = width * 0.5f - step
+            for (i in 0 until 3) {
+                val shifted = (phase - i * 0.18f + 1f) % 1f
+                val pulse = if (shifted < 0.55f) kotlin.math.sin((shifted / 0.55f) * Math.PI).toFloat() else 0f
+                paint.alpha = (64 + pulse * 191f).toInt().coerceIn(0, 255)
+                canvas.drawCircle(startX + i * step, cy, rBase * (0.82f + pulse * 0.28f), paint)
+            }
+        }
+    }
+
     private fun buildTopBar(): FrameLayout {
         val topBar = FrameLayout(this).apply {
-            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 8))
+            setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10))
         }
 
         topBar.addView(
@@ -618,49 +662,26 @@ class BlockActivity : Activity() {
             FrameLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40), Gravity.START or Gravity.CENTER_VERTICAL)
         )
 
-        val pillCenter = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            addView(LinearLayout(this@BlockActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
-                setPadding(Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 6))
-                addView(MeridianMarkView(this@BlockActivity), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 22), Ui.dp(this@BlockActivity, 22)).apply {
-                    marginEnd = Ui.dp(this@BlockActivity, 8)
-                })
-                addView(Ui.noBreak(TextView(this@BlockActivity).apply {
-                    text = "Gatekeeper \u00B7 Check In"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 12.5f
-                    setTextColor(Ui.TEXT)
-                }))
-            })
-            addView(Ui.singleLineEllipsize(TextView(this@BlockActivity).apply {
-                text = "$appLabel \u00B7 Blocked"
-                typeface = Ui.SANS
-                textSize = 11f
-                setTextColor(Ui.MUTED)
-                setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
-            }))
-        }
-        topBar.addView(pillCenter, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        return topBar
-    }
-
-    private fun buildAppMiniHeader(): LinearLayout {
-        return LinearLayout(this).apply {
+        val appPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 12))
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 99f), Ui.LINE_STRONG, hairlinePx())
+            setPadding(Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 6))
             addView(ImageView(this@BlockActivity).apply {
                 setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
                 scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 26)).apply {
-                marginEnd = Ui.dp(this@BlockActivity, 9)
+            }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 20)).apply {
+                marginEnd = Ui.dp(this@BlockActivity, 8)
             })
-            addView(Ui.capsLabel(this@BlockActivity, "Awareness", Ui.DIM, 10.5f))
+            addView(Ui.singleLineEllipsize(TextView(this@BlockActivity).apply {
+                text = "$appLabel \u00B7 Blocked"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12.5f
+                setTextColor(Ui.TEXT)
+            }))
         }
+        topBar.addView(appPill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        return topBar
     }
 
     private fun buildHadithMomentCard(entry: Hadith.HadithEntry, tagLabel: String): LinearLayout {
@@ -738,8 +759,6 @@ class BlockActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
         }
-
-        list.addView(buildAppMiniHeader())
 
         val cardBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -828,7 +847,7 @@ class BlockActivity : Activity() {
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setTextColor(fg)
-                background = Ui.roundRect(bg, Ui.dpf(this@BlockActivity, 14f), border, hairlinePx())
+                background = Ui.rippleRect(this@BlockActivity, bg, 14f, border, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 8), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 8), Ui.dp(this@BlockActivity, 12))
                 isClickable = true
                 isFocusable = true
@@ -1008,8 +1027,8 @@ class BlockActivity : Activity() {
 
         root.addView(
             MeridianMarkView(this, markState, 0.72f, colorMode = markMode),
-            LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)).apply {
-                bottomMargin = Ui.dp(this@BlockActivity, 12)
+            LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 64)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, 14)
             }
         )
 
@@ -1040,6 +1059,7 @@ class BlockActivity : Activity() {
         sessionTimerTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 60f
+            fontFeatureSettings = "tnum"
             setTextColor(titleCol)
             gravity = Gravity.CENTER
             val left = if (Prefs.isSessionActive(this@BlockActivity)) Prefs.sessionLeftMs(this@BlockActivity) else Prefs.pausedLeftMs(this@BlockActivity)
@@ -1088,8 +1108,8 @@ class BlockActivity : Activity() {
 
         root.addView(
             MeridianMarkView(this, MeridianState.BREAK, 0.72f, colorMode = markMode),
-            LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)).apply {
-                bottomMargin = Ui.dp(this@BlockActivity, 12)
+            LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 64)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, 14)
             }
         )
 
@@ -1115,6 +1135,7 @@ class BlockActivity : Activity() {
         breakTimerTv = TextView(this).apply {
             typeface = Ui.SERIF
             textSize = 60f
+            fontFeatureSettings = "tnum"
             setTextColor(titleCol)
             gravity = Gravity.CENTER
             text = Ui.formatClock(Prefs.breakLeftMs(this@BlockActivity))
@@ -1165,7 +1186,6 @@ class BlockActivity : Activity() {
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
         }
 
-        list.addView(buildAppMiniHeader())
         list.addView(gatekeeperBubble("What are you opening $appLabel for?"))
 
         for (bubble in chatMessages) {
@@ -1189,7 +1209,7 @@ class BlockActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
                     setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10))
-                    addView(ProgressBar(this@BlockActivity).apply { isIndeterminate = true }, LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18)).apply { marginEnd = Ui.dp(this@BlockActivity, 9) })
+                    addView(PulsingDotsView(this@BlockActivity, Ui.SAGE), LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 30), Ui.dp(this@BlockActivity, 12)).apply { marginEnd = Ui.dp(this@BlockActivity, 9) })
                     addView(TextView(this@BlockActivity).apply {
                         text = "Reviewing with Gatekeeper..."
                         typeface = Ui.SANS
@@ -1380,7 +1400,6 @@ class BlockActivity : Activity() {
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
         }
 
-        list.addView(buildAppMiniHeader())
         if (!emergency) {
             list.addView(gatekeeperBubble("What are you opening $appLabel for?"))
             for (bubble in chatMessages) {
@@ -1762,10 +1781,31 @@ class BlockActivity : Activity() {
             }, 460L)
         }
 
+        var pullNudgeAnim: ObjectAnimator? = null
+        pullCircle.postDelayed({
+            if (!isFinishing && !isDestroyed && !tearCompleted && tearFrac == 0f) {
+                pullNudgeAnim = ObjectAnimator.ofFloat(
+                    pullCircle,
+                    View.TRANSLATION_X,
+                    0f,
+                    Ui.dpf(this, 7f),
+                    Ui.dpf(this, 2f),
+                    Ui.dpf(this, 5f),
+                    0f
+                ).apply {
+                    duration = 950L
+                    interpolator = Ui.SMOOTH_INTERPOLATOR
+                    start()
+                }
+            }
+        }, 420L)
+
         stubPart.setOnTouchListener { v, event ->
             if (tearCompleted) return@setOnTouchListener true
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    pullNudgeAnim?.cancel()
+                    pullCircle.translationX = 0f
                     startRawX = event.rawX
                     stubPart.animate().cancel()
                     mainPart.animate().cancel()
@@ -1832,7 +1872,6 @@ class BlockActivity : Activity() {
             setPadding(Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 18), Ui.dp(this@BlockActivity, 18))
         }
 
-        list.addView(buildAppMiniHeader())
         if (chatMessages.isNotEmpty()) {
             for (bubble in chatMessages) {
                 list.addView(if (bubble.fromUser) userBubble(bubble.text) else gatekeeperBubble(bubble.text))
@@ -1859,7 +1898,7 @@ class BlockActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             addView(
                 MeridianMarkView(this@BlockActivity, MeridianState.HOLD, 1f, colorMode = holdMarkMode),
-                LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 42), Ui.dp(this@BlockActivity, 42)).apply {
+                LinearLayout.LayoutParams(Ui.dp(this@BlockActivity, 48), Ui.dp(this@BlockActivity, 48)).apply {
                     marginEnd = Ui.dp(this@BlockActivity, 12)
                 }
             )
@@ -1909,6 +1948,7 @@ class BlockActivity : Activity() {
             text = Ui.formatClockShort(holdLeftMs)
             typeface = Ui.SERIF
             textSize = 28f
+            fontFeatureSettings = "tnum"
             setTextColor(Ui.TICKET_FG)
         }
         holdTimerTv = timerTv
@@ -1919,7 +1959,12 @@ class BlockActivity : Activity() {
             textSize = 13.5f
             gravity = Gravity.CENTER
             setTextColor(Ui.TICKET_BTN_FG)
-            background = Ui.roundRect(Ui.TICKET_BTN_BG, Ui.dpf(this@BlockActivity, 20f))
+            background = Ui.rippleRect(
+                this@BlockActivity,
+                Ui.TICKET_BTN_BG,
+                20f,
+                rippleColor = if (Ui.isLight) Color.argb(30, 22, 24, 15) else Color.argb(42, 243, 239, 226)
+            )
             setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10))
             isClickable = true
             setOnClickListener {
@@ -2155,7 +2200,12 @@ class BlockActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = Ui.roundRect(bg, Ui.dpf(this@BlockActivity, 28f))
+            background = Ui.rippleRect(
+                this@BlockActivity,
+                bg,
+                28f,
+                rippleColor = if (dark) Color.argb(30, 22, 24, 15) else Color.argb(42, 243, 239, 226)
+            )
             isClickable = true
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@BlockActivity, 54))

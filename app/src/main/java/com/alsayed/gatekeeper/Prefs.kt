@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -38,6 +39,8 @@ object Prefs {
     private const val KEY_SESSION_PAUSED_LEFT = "session_paused_left"
     private const val KEY_SESSION_PENDING = "session_pending_minutes"
     private const val KEY_SESSION_ID = "session_id"
+    /** يوم سجل الجلسة الأساسية، عشان نعرف التمديد عدّى نص الليل ولا لأ. */
+    private const val KEY_EXT_BASE_DAY = "ext_base_day"
     private const val KEY_SESSION_TASK = "session_task"
     private const val KEY_LAST_SESSION_MINUTES = "last_session_minutes"
     private const val KEY_CONTINUE_TASK = "continue_task"
@@ -167,6 +170,9 @@ object Prefs {
         if (offsetDays != 0) cal.add(Calendar.DAY_OF_YEAR, offsetDays)
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
+
+    private fun dayKeyFor(ms: Long): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
 
     /** مفتاح رقم واحد من أرقام يوم معيّن في السجل. */
     private fun dayStatKey(date: String, field: String): String =
@@ -994,9 +1000,20 @@ object Prefs {
 
         HistoryStore.syncDay(c, today, newFocus, curBlocks, curPasses, curPassMin)
         if (isExtension) {
-            HistoryStore.extendSession(c, sid, loggedMinutes, loggedMinutes, partial = false)
+            // التمديد عدّى نص الليل: سجل اليوم القديم بيفضل زي ما هو، والدقايق الإضافية
+            // بتتسجّل كسجل جديد في اليوم الجديد، فمجموع كل يوم بيطابق سجلّه.
+            val baseDay = s.getString(KEY_EXT_BASE_DAY, "") ?: ""
+            if (baseDay.isNotBlank() && baseDay != today && pendingMinutes > 0) {
+                HistoryStore.recordSession(
+                    c, "${sid}_x$end", end, pendingMinutes, pendingMinutes,
+                    partial = false, task = task, taskDone = extTaskDone
+                )
+            } else {
+                HistoryStore.extendSession(c, sid, loggedMinutes, loggedMinutes, partial = false)
+            }
         } else {
             HistoryStore.recordSession(c, sid, end, loggedMinutes, loggedMinutes, partial = false, task = task, taskDone = false)
+            s.edit().putString(KEY_EXT_BASE_DAY, dayKeyFor(end)).apply()
         }
 
         return BreakPlan(breakLength, isLong, loggedMinutes, done)

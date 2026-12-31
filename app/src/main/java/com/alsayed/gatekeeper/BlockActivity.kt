@@ -1133,7 +1133,7 @@ class BlockActivity : Activity() {
             list.addView(userBubble(draftReason))
         }
         lastError?.let {
-            if (draftReason.isNotBlank()) list.addView(userBubble(draftReason))
+            // النص لسه في خانة الكتابة (retryText) بعد الفشل، فمفيش فقاعة مكرّرة فوق رسالة الخطأ.
             list.addView(errorBubble(it))
         }
 

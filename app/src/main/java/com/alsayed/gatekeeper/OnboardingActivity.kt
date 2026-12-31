@@ -625,8 +625,9 @@ class OnboardingActivity : Activity() {
             if (permsCount == 3) Ui.GREEN else Ui.AMBER,
             if (permsCount == 3) okChipBg else warnChipBg,
             if (permsCount == 3) okChipBorder else warnChipBorder,
-            "Permissions",
-            "$permsCount of 3 active"
+            // التلاتة دول الأساسية بس؛ الإشعارات والمنبّهات الدقيقة بيطلبهم الشاشة الرئيسية بعد كده.
+            "Essential permissions",
+            if (permsCount == 3) "3 of 3 active \u00B7 notifications & alarms come next" else "$permsCount of 3 active"
         )
         card.addView(Ui.divider(this, 8))
         summaryRow(

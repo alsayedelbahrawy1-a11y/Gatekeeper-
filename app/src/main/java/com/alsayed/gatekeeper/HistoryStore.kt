@@ -130,6 +130,8 @@ object HistoryStore {
     )
 
     private val lock = Any()
+    /** منفّذ واحد لكتابة ملف الأيام، عشان الترتيب يفضل محفوظ والـ main thread يفضل فاضي. */
+    private val dayWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun appContext(context: Context): Context = context.applicationContext
 
@@ -207,19 +209,27 @@ object HistoryStore {
         passMinutes: Int
     ) {
         if (date.isBlank()) return
-        synchronized(lock) {
-            try {
-                ensureSeededLocked(context)
-                val days = readDaysLocked(context)
-                val obj = JSONObject().apply {
-                    put("f", focusMinutes.coerceAtLeast(0))
-                    put("b", blocks.coerceAtLeast(0))
-                    put("p", passes.coerceAtLeast(0))
-                    put("pm", passMinutes.coerceAtLeast(0))
+        // الكتابة على منفّذ واحد مرتّب في الخلفية بدل الـ main thread، فالترتيب محفوظ.
+        val app = context.applicationContext
+        val f = focusMinutes.coerceAtLeast(0)
+        val b = blocks.coerceAtLeast(0)
+        val p = passes.coerceAtLeast(0)
+        val pm = passMinutes.coerceAtLeast(0)
+        dayWriter.execute {
+            synchronized(lock) {
+                try {
+                    ensureSeededLocked(app)
+                    val days = readDaysLocked(app)
+                    val obj = JSONObject().apply {
+                        put("f", f)
+                        put("b", b)
+                        put("p", p)
+                        put("pm", pm)
+                    }
+                    days.put(date, obj)
+                    writeAtomic(daysFile(app), days.toString())
+                } catch (_: Throwable) {
                 }
-                days.put(date, obj)
-                writeAtomic(daysFile(context), days.toString())
-            } catch (_: Throwable) {
             }
         }
     }

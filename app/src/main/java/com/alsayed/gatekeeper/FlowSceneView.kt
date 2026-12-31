@@ -200,7 +200,6 @@ class FlowSceneView(context: Context) : View(context) {
                 Color.TRANSPARENT
             ),
             floatArrayOf(0f, 0.58f, 1f),
-            Shader.TileMode.CLAMP
         )
         canvas.drawCircle(mx, my, mr, maskPaint)
     }
@@ -224,7 +223,6 @@ class FlowSceneView(context: Context) : View(context) {
                 Color.TRANSPARENT
             ),
             null,
-            Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
@@ -291,7 +289,6 @@ class FlowSceneView(context: Context) : View(context) {
                 Color.TRANSPARENT
             ),
             floatArrayOf(0f, 0.38f, 1f),
-            Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null

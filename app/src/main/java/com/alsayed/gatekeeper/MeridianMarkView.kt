@@ -368,7 +368,6 @@ class MeridianMarkView(
                     50f, pearlY, haloR,
                     intArrayOf(pal.glow, Color.TRANSPARENT),
                     floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP
                 )
                 haloPaint.alpha = (haloAlpha * pal.alpha * 255f).toInt().coerceIn(0, 255)
                 canvas.drawCircle(50f, pearlY, haloR, haloPaint)

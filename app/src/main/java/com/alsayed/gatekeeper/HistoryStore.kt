@@ -833,6 +833,39 @@ object HistoryStore {
     }
 
     /** أرقام يوم واحد، مع قراءة حيّة من Prefs لو اليوم هو النهاردة. */
+    /**
+     * نسخة مجمّعة من [dayStatsForDate]: بتقرأ ملف الأيام مرة واحدة وترجّع كل التواريخ المطلوبة،
+     * بدل ما كل تاريخ يعيد قراءة الملف من أوله لآخره.
+     */
+    fun dayStatsForDates(context: Context, dates: Collection<String>): Map<String, DayStats> {
+        if (dates.isEmpty()) return emptyMap()
+        val today = todayKey()
+        synchronized(lock) {
+            ensureSeededLocked(context)
+            val days = readDaysLocked(context)
+            val out = HashMap<String, DayStats>(dates.size)
+            for (date in dates) {
+                val obj = days.optJSONObject(date)
+                val f = obj?.optInt("f", 0) ?: 0
+                val b = obj?.optInt("b", 0) ?: 0
+                val p = obj?.optInt("p", 0) ?: 0
+                val pm = obj?.optInt("pm", 0) ?: 0
+                out[date] = if (date == today) {
+                    DayStats(
+                        date = date,
+                        focusMinutes = maxOf(f, Prefs.focusMinutesToday(context)),
+                        blocks = maxOf(b, Prefs.blocksToday(context)),
+                        passes = maxOf(p, Prefs.passesToday(context)),
+                        passMinutes = maxOf(pm, Prefs.passMinutesToday(context))
+                    )
+                } else {
+                    DayStats(date, f, b, p, pm)
+                }
+            }
+            return out
+        }
+    }
+
     fun dayStatsForDate(context: Context, date: String): DayStats {
         val isToday = date == todayKey()
         synchronized(lock) {

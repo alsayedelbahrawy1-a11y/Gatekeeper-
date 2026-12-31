@@ -171,8 +171,11 @@ object WeeklyDigest {
         var currPassMinTotal = 0
         val dailyFocus = ArrayList<Pair<String, Int>>(7)
 
+        // الأيام الأربعتاشر بتتقرأ مرة واحدة بدل ١٤ قراءة لملف الأيام.
+        val dayStats = HistoryStore.dayStatsForDates(context, currDates + prevDates)
+
         for (d in currDates) {
-            val ds = HistoryStore.dayStatsForDate(context, d)
+            val ds = dayStats[d] ?: DayStats(d, 0, 0, 0, 0)
             val sessSum = currSessionsByDate[d].orEmpty().sumOf { it.minutes }
             val dayFocus = maxOf(ds.focusMinutes, sessSum)
             currFocusTotal += dayFocus
@@ -184,7 +187,7 @@ object WeeklyDigest {
 
         var prevFocusTotal = 0
         for (d in prevDates) {
-            val ds = HistoryStore.dayStatsForDate(context, d)
+            val ds = dayStats[d] ?: DayStats(d, 0, 0, 0, 0)
             val sessSum = prevSessionsByDate[d].orEmpty().sumOf { it.minutes }
             prevFocusTotal += maxOf(ds.focusMinutes, sessSum)
         }

@@ -496,6 +496,15 @@ object GeminiClient {
         }
     }
 
+    /** الدقايق بتتقرأ من السطر اللي بيبدأ بـ MINUTES بس، مش من أي كلمة في نص الرد. */
+    private fun parseMinutesLine(answer: String): Int? {
+        val line = answer.lineSequence()
+            .map { it.trim().trimStart('*', '-', '_', '>', '#', '`', ' ') }
+            .firstOrNull { it.uppercase().startsWith("MINUTES") } ?: return null
+        return Regex("^MINUTES" + "\\s*[:\\-]?\\s*(\\d{1,3})\\b")
+            .find(line.uppercase())?.groupValues?.get(1)?.toIntOrNull()
+    }
+
     private fun enforceAntiLoop(verdict: Verdict, quickPasses1h: Int): Verdict {
         // الحارس بيمنع أي تصريح جديد بعد ٣ تصاريح في الساعة، مش التصاريح القصيرة بس،
         // عشان مفيش طريقة تلتف حواليه بطلب ٤ أو ٥ دقايق.
@@ -511,23 +520,24 @@ object GeminiClient {
         return verdict
     }
 
-    private fun parse(answer: String, allowClarify: Boolean): Verdict {
-        val decision = parseDecision(answer, allowClarify)
-        // الدقايق بتتقرأ من السطر اللي بيبدأ بـ MINUTES بس، مش من أي كلمة MINUTES في نص الرد.
-        val minutesLine = answer.lineSequence()
-            .map { it.trim().trimStart('*', '-', '_', '>', '#', '`', ' ') }
-            .firstOrNull { it.uppercase().startsWith("MINUTES") }
-        val parsedMinutes = minutesLine?.let {
-            Regex("^MINUTES" + "\\s*[:\\-]?\\s*(\\d{1,3})")
-                .find(it.uppercase())?.groupValues?.get(1)?.toIntOrNull()
+    private fun parse(answer: String, allowClarify: Boolean, rewardEligible: Boolean = false): Verdict {
+        val rawDecision = parseDecision(answer, allowClarify)
+        val parsedMinutes = parseMinutesLine(answer)
+        val maxAllowed = if (rewardEligible) 30 else 15
+        // YES من غير دقايق معناها مفيش تصريح فعلي، فبترجع NO.
+        val decision = if (rawDecision == "YES" && (parsedMinutes == null || parsedMinutes <= 0)) {
+            "NO"
+        } else {
+            rawDecision
         }
-        val rawMinutes = if (decision == "YES") (parsedMinutes ?: 5).coerceIn(0, 60) else 0
-        // YES بصفر دقيقة معناها مفيش تصريح فعلي، فبترجع NO.
-        val effectiveDecision = if (decision == "YES" && rawMinutes <= 0) "NO" else decision
-        val minutes = if (effectiveDecision == "YES") rawMinutes.coerceAtLeast(1) else 0
+        val minutes = if (decision == "YES" && parsedMinutes != null) {
+            parsedMinutes.coerceIn(1, maxAllowed)
+        } else {
+            0
+        }
         val replyMatch = Regex("REPLY\\s*:?\\s*(.+)", RegexOption.DOT_MATCHES_ALL).find(answer)
         val reply = replyMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: answer.trim()
-        return Verdict(effectiveDecision, minutes, reply, answer.trim())
+        return Verdict(decision, minutes, reply, answer.trim())
     }
 }

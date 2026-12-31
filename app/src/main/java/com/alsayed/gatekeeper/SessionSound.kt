@@ -52,13 +52,11 @@ object SessionSound {
     private var isPausedByUser = false
     private var pausedByFocusLoss = false
     private var isDucked = false
+    /** إحنا في نص الإيقاف التدريجي: ممنوع نرفع الصوت تاني أو نلغي الإيقاف. */
     private var isStopping = false
 
     fun isActiveFor(key: String, customUri: String): Boolean =
         activePlayer() != null && currentKey == key && currentCustomUri == customUri && !isStopping
-    /** إحنا في نص الإيقاف التدريجي: ممنوع نرفع الصوت تاني أو نلغي الإيقاف. */
-    private var isStopping = false
-
     private var currentKey: String = OFF
     private var currentCustomUri: String = ""
     private var targetVolume: Float = 0.6f

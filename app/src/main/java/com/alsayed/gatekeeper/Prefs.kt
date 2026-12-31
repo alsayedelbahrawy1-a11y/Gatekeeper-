@@ -1372,7 +1372,6 @@ object Prefs {
     }
 
     @Synchronized
-    @Synchronized
     private fun rollDay(c: Context) {
         val s = sp(c)
         val today = dayKey()
@@ -1421,7 +1420,6 @@ object Prefs {
     }
 
     @Synchronized
-    @Synchronized
     fun addFocusMinutes(c: Context, minutes: Int) {
         if (minutes <= 0) return
         rollDay(c)
@@ -1441,7 +1439,6 @@ object Prefs {
     }
 
     @Synchronized
-    @Synchronized
     fun noteBlock(c: Context) {
         rollDay(c)
         val s = sp(c)
@@ -1454,7 +1451,6 @@ object Prefs {
         HistoryStore.syncDay(c, today, s.getInt(KEY_STAT_FOCUS, 0), total, s.getInt(KEY_STAT_PASSES, 0), s.getInt(KEY_STAT_PASS_MINUTES, 0))
     }
 
-    @Synchronized
     @Synchronized
     fun notePass(c: Context, minutes: Int) {
         rollDay(c)

@@ -608,7 +608,7 @@ object ArchiveStore {
         put("dispatches", dArr)
 
         val awArr = JSONArray()
-        for (id in st.awardedSessionIds.takeLast(500)) awArr.put(id)
+        for (id in st.awardedSessionIds.toList().takeLast(500)) awArr.put(id)
         put("awarded", awArr)
 
         val defArr = JSONArray()

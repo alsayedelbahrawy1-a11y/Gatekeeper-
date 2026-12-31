@@ -422,7 +422,7 @@ object StatsSubViews {
         icon: Drawable?,
         onClick: () -> Unit
     ): LinearLayout {
-        val heldCount = app.blocks + app.denials
+        val heldCount = app.blocks
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

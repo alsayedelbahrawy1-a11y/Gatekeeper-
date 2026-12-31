@@ -262,7 +262,8 @@ object DailyReceipt {
 
         val focusMin = maxOf(dayStats.focusMinutes, sessions.sumOf { it.minutes })
         val passMin = maxOf(dayStats.passMinutes, passMinSum)
-        val heldCount = maxOf(dayStats.blocks, deniedCount)
+        // كل محاولة فتح بتبدأ بحجب واحد، فالحجب هو العدّ الصح؛ الرفض جزء منه مش محاولة زيادة.
+        val heldCount = dayStats.blocks
         val netMin = focusMin - passMin
 
         val (stampLabel, stampTone) = when {

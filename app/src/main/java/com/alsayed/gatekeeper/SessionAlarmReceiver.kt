@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,6 +64,10 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent?.action
         if (action != Intent.ACTION_BOOT_COMPLETED &&
             action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ) return
+        // الحدث ده أُضيف في أندرويد 12: على 8..11 أي تطبيق يقدر يبعته بنفس الاسم، فمش بنقبله.
+        if (action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         ) return
         // ريستارت في نص جلسة كان ممكن يسيب الهاتف في وضع عدم الإزعاج:
         // بنرجّع الفلتر اللي كان قبل الجلسة من نفس مسار البوت.

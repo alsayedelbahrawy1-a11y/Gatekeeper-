@@ -998,7 +998,7 @@ object HistoryStore {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val activeDates = HashSet<String>()
         for (d in days) {
-            if (d.focusMinutes > 0 || d.blocks > 0 || d.passes > 0) activeDates.add(d.date)
+            if (d.focusMinutes >= Prefs.STREAK_MIN_MINUTES) activeDates.add(d.date)
         }
         if (activeDates.isEmpty()) return 0
         val sorted = activeDates.toList().sorted()

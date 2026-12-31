@@ -209,7 +209,8 @@ object WeeklyDigest {
         val decisionDeniedCnt = checkIns.count { it.decision == "NO" }
         val finalPasses = maxOf(currPassesTotal, decisionPassCnt)
         val finalPassMin = maxOf(currPassMinTotal, decisionPassSum)
-        val finalHeld = maxOf(currHeldTotal, decisionDeniedCnt)
+        // الحجب بيسبق أي رفض، فجمعه مع الرفض بيحسب المحاولة مرتين.
+        val finalHeld = currHeldTotal
 
         // Top tempted app across the 7-day window
         data class AppAcc(var label: String, var count: Int = 0, var passMin: Int = 0)

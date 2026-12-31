@@ -455,7 +455,8 @@ class BreakView(
     onSkip: () -> Unit,
     private val nextSessionMinutes: Int = 25,
     private val onStartNext: (() -> Unit)? = null,
-    private val darkMode: Boolean = true
+    private val darkMode: Boolean = true,
+    private val onStopAlarm: (() -> Unit)? = null
 ) : FrameLayout(activity) {
 
     private val safeMinutes: Int = breakMinutes.coerceAtLeast(1)
@@ -470,6 +471,7 @@ class BreakView(
     private val restMessage: TextView
     private val trackFill: View
     private val trackTotalWidthPx: Int = Ui.dp(activity, 168)
+    private val stopAlarmButton: LinearLayout
     private val actionButton: LinearLayout
     private val actionLabel: TextView
     private val secondaryButton: TextView
@@ -477,6 +479,7 @@ class BreakView(
     private var lastClockSize: Float = 0f
     private var finished: Boolean = false
     private var finishedUiShown: Boolean = false
+    private var alarmRinging: Boolean = false
 
     private val isLandscape: Boolean =
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -667,6 +670,34 @@ class BreakView(
             addView(track, LinearLayout.LayoutParams(trackTotalWidthPx, Ui.dp(activity, 3)))
         }
 
+        val alarmFill = if (darkMode) Color.parseColor("#3A1F1C") else Color.parseColor("#F4E4E1")
+        val alarmStroke = if (darkMode) Color.parseColor("#E0877D") else Color.parseColor("#DFBDB6")
+        val alarmText = if (darkMode) Color.parseColor("#F3CBC6") else Color.parseColor("#B5544A")
+        stopAlarmButton = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(
+                alarmFill,
+                Ui.dpf(activity, 28f),
+                alarmStroke,
+                Ui.dpf(activity, 1f).roundToInt().coerceAtLeast(1)
+            )
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), 0)
+            addView(Ui.singleLineEllipsize(TextView(activity).apply {
+                text = "Stop alarm"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 15f
+                setTextColor(alarmText)
+            }))
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                onStopAlarm?.invoke()
+            }
+        }
+
         actionButton = buildPrimaryButton(activity, "Skip break") {
             if (finishedUiShown && onStartNext != null) {
                 onStartNext.invoke()
@@ -719,6 +750,9 @@ class BreakView(
             val bottomRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                addView(stopAlarmButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 50)).apply {
+                    marginEnd = Ui.dp(activity, 10)
+                })
                 addView(actionButton, LinearLayout.LayoutParams(0, Ui.dp(activity, 50), 1f))
                 addView(secondaryButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 50)).apply {
                     marginStart = Ui.dp(activity, 10)
@@ -737,6 +771,12 @@ class BreakView(
             root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.30f))
             root.addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
+            root.addView(
+                stopAlarmButton,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 52)).apply {
+                    bottomMargin = Ui.dp(activity, 10)
+                }
+            )
             root.addView(
                 actionButton,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 54))
@@ -806,11 +846,27 @@ class BreakView(
         lp.width = trackTotalWidthPx
         trackFill.layoutParams = lp
 
+        if (alarmRinging) {
+            metadataView.text = "Alarm ringing \u2014 tap Stop when ready"
+            stopAlarmButton.visibility = if (onStopAlarm != null) View.VISIBLE else View.GONE
+        }
         if (onStartNext != null) {
             actionLabel.text = "Start next session (${Ui.formatDuration(nextSessionMinutes)})"
             secondaryButton.visibility = View.VISIBLE
         } else {
             actionLabel.text = "Back to setup"
+        }
+    }
+
+    fun setAlarmRinging(ringing: Boolean) {
+        alarmRinging = ringing
+        stopAlarmButton.visibility = if (ringing && onStopAlarm != null) View.VISIBLE else View.GONE
+        if (finishedUiShown) {
+            metadataView.text = if (ringing) {
+                "Alarm ringing \u2014 tap Stop when ready"
+            } else {
+                "Ready for the next focus block"
+            }
         }
     }
 

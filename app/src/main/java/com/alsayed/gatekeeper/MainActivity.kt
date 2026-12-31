@@ -830,23 +830,29 @@ class MainActivity : Activity() {
         )
         tabBarWrapRef = tabBarWrap
 
+        val outerRoot = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        outerRoot.addView(
+            root,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+
         val deepLinkLaunch = pendingReceiptOpenDate != null ||
             pendingPermissionsScroll ||
-            intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true
-        if (isColdStart && !splashShownThisProcess) {
-            splashShownThisProcess = true
-            if (!deepLinkLaunch) {
-                val overlay = SplashOverlayView(this, Ui.isLight) { v ->
-                    root.removeView(v)
-                }
-                root.addView(
-                    overlay,
-                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                )
+            intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true ||
+            intent?.getBooleanExtra(EXTRA_SKIP_SPLASH, false) == true
+        if (isColdStart && !deepLinkLaunch) {
+            val overlay = SplashOverlayView(this, Ui.isLight) { v ->
+                outerRoot.removeView(v)
             }
+            outerRoot.addView(
+                overlay,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
         }
 
-        setContentView(root)
+        setContentView(outerRoot)
         Ui.applyStatusBarInset(root)
     }
 
@@ -3940,6 +3946,7 @@ class MainActivity : Activity() {
         const val EXTRA_OPEN_PERMISSIONS = "open_permissions_section"
         const val EXTRA_SHOW_FOCUS = "show_focus_tab"
         const val EXTRA_OPEN_RECEIPT_DATE = "open_receipt_date"
+        const val EXTRA_SKIP_SPLASH = "skip_splash"
         private const val SETTINGS_TAB = 4
         private const val FOCUS_TAB = 3
 
@@ -3962,7 +3969,5 @@ class MainActivity : Activity() {
 
         private const val QUOTE_TEXT_SIZE_SP = 13.5f
         private const val MIN_QUOTE_TEXT_SIZE_SP = 10f
-
-        private var splashShownThisProcess = false
     }
 }

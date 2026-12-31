@@ -50,6 +50,8 @@ object Prefs {
     private const val KEY_BREAK_MINUTES = "break_minutes"
     private const val KEY_BREAK_LONG = "break_is_long"
     private const val KEY_ALERTED_BREAK_END = "alerted_break_end_at"
+    private const val KEY_BREAK_ALARM_RINGING = "break_alarm_ringing"
+    private const val KEY_BREAK_ALARM_MIN = "break_alarm_ringing_minutes"
 
     /** عدّاد الجلسات الكاملة في اليوم، عشان استراحة كل ٤ جلسات. */
     private const val KEY_SESSIONS_DAY = "sessions_day"
@@ -295,6 +297,8 @@ object Prefs {
             .remove(KEY_PENDING_BREAK_AT).remove(KEY_PENDING_BREAK_TASK)
             .remove(KEY_PENDING_BREAK_SESSION_ID).remove(KEY_PENDING_BREAK_TASK_DONE)
             .remove(KEY_PENDING_BREAK_FROM_FLOW)
+            .remove(KEY_BREAK_ALARM_RINGING)
+            .remove(KEY_BREAK_ALARM_MIN)
             .remove(KEY_SESSION_EXT_BASE_MINUTES).remove(KEY_SESSION_EXT_DONE_COUNT).remove(KEY_SESSION_EXT_TASK_DONE)
             .remove(KEY_SESSION_EXT_ORIG_DAY)
             .putBoolean(KEY_SESSION_FLOW, true)
@@ -618,6 +622,8 @@ object Prefs {
         editor.remove(KEY_PENDING_BREAK_SESSION_ID)
         editor.remove(KEY_PENDING_BREAK_TASK_DONE)
         editor.remove(KEY_PENDING_BREAK_FROM_FLOW)
+        editor.remove(KEY_BREAK_ALARM_RINGING)
+        editor.remove(KEY_BREAK_ALARM_MIN)
         editor.remove(KEY_SESSION_EXT_BASE_MINUTES)
         editor.remove(KEY_SESSION_EXT_DONE_COUNT)
         editor.remove(KEY_SESSION_EXT_TASK_DONE)
@@ -825,6 +831,8 @@ object Prefs {
             .putInt(KEY_BREAK_MINUTES, safe)
             .putBoolean(KEY_BREAK_LONG, isLong)
             .remove(KEY_ALERTED_BREAK_END)
+            .remove(KEY_BREAK_ALARM_RINGING)
+            .remove(KEY_BREAK_ALARM_MIN)
             .apply()
         if (isLong) resetCompletedSessions(c)
         return end
@@ -836,6 +844,22 @@ object Prefs {
             .remove(KEY_BREAK_MINUTES)
             .remove(KEY_BREAK_LONG)
             .apply()
+    }
+
+    fun isBreakAlarmRinging(c: Context): Boolean = sp(c).getBoolean(KEY_BREAK_ALARM_RINGING, false)
+
+    fun breakAlarmMinutes(c: Context): Int = sp(c).getInt(KEY_BREAK_ALARM_MIN, 0)
+
+    fun setBreakAlarmRinging(c: Context, ringing: Boolean, minutes: Int = 0) {
+        val editor = sp(c).edit()
+        if (ringing) {
+            editor.putBoolean(KEY_BREAK_ALARM_RINGING, true)
+            if (minutes > 0) editor.putInt(KEY_BREAK_ALARM_MIN, minutes.coerceAtLeast(1))
+        } else {
+            editor.remove(KEY_BREAK_ALARM_RINGING)
+            editor.remove(KEY_BREAK_ALARM_MIN)
+        }
+        editor.apply()
     }
 
     fun alertedBreakEnd(c: Context): Long = sp(c).getLong(KEY_ALERTED_BREAK_END, 0L)

@@ -1132,6 +1132,7 @@ class BlockActivity : Activity() {
 
         root.addView(buildLockHomeButton(dark))
         root.addView(Ui.ghostButton(this, "Skip break", subCol) {
+            BreakAlarmService.stop(this@BlockActivity, repostQuietNotification = false)
             SessionAlarm.cancelBreak(this@BlockActivity)
             SessionEndNotifier.cancelBreakEnd(this@BlockActivity)
             Prefs.endBreak(this@BlockActivity)

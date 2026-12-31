@@ -89,7 +89,11 @@ object SessionAlarm {
         rearm(context, null)
     }
 
-    fun rearm(context: Context, onAlertDone: (() -> Unit)?): Boolean {
+    fun rearm(
+        context: Context,
+        onAlertDone: (() -> Unit)?,
+        allowForegroundService: Boolean = true
+    ): Boolean {
         val now = System.currentTimeMillis()
         val sessionEnd = Prefs.getSessionEnd(context)
         val breakEnd = Prefs.getBreakEnd(context)
@@ -105,7 +109,7 @@ object SessionAlarm {
         when {
             breakEnd > now -> scheduleBreak(context, breakEnd)
             Prefs.breakEndAlertPending(context) && !alerted -> {
-                alerted = SessionEndDispatch.alertBreakIfDue(context, onAlertDone)
+                alerted = SessionEndDispatch.alertBreakIfDue(context, onAlertDone, allowForegroundService)
             }
         }
 

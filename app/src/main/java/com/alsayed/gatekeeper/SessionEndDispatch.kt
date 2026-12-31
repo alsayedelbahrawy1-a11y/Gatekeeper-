@@ -2,9 +2,6 @@ package com.alsayed.gatekeeper
 
 import android.content.Context
 
-/**
- * تنبيه نهاية الجلسة ونهاية الاستراحة من أي مكان بشكل ذري يمنع التكرار.
- */
 object SessionEndDispatch {
 
     fun alertIfDue(context: Context): Boolean = alertIfDue(context, null)
@@ -23,18 +20,21 @@ object SessionEndDispatch {
         return true
     }
 
-    fun alertBreakIfDue(context: Context): Boolean = alertBreakIfDue(context, null)
+    fun alertBreakIfDue(context: Context): Boolean = alertBreakIfDue(context, null, true)
+
+    fun alertBreakIfDue(context: Context, onComplete: (() -> Unit)?): Boolean =
+        alertBreakIfDue(context, onComplete, true)
 
     @Synchronized
-    fun alertBreakIfDue(context: Context, onComplete: (() -> Unit)?): Boolean {
+    fun alertBreakIfDue(
+        context: Context,
+        onComplete: (() -> Unit)?,
+        allowForegroundService: Boolean
+    ): Boolean {
         val breakMinutes = Prefs.claimAndEndBreak(context) ?: return false
         SessionAlarm.cancelBreak(context)
-        SessionEndNotifier.postBreakEnd(context, breakMinutes)
-        try {
-            SessionEndAlert.fireBreakEnd(context, onComplete)
-        } catch (_: Throwable) {
-            onComplete?.invoke()
-        }
+        BreakAlarmService.start(context, breakMinutes, allowForegroundService)
+        onComplete?.invoke()
         return true
     }
 }

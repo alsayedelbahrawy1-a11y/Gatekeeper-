@@ -46,6 +46,9 @@ class SessionActionReceiver : BroadcastReceiver() {
                     SessionEndDispatch.alertIfDue(app)
                 }
             }
+            ACTION_STOP_BREAK_ALARM -> {
+                BreakAlarmService.stop(app, repostQuietNotification = true)
+            }
         }
         // الإشعار بيتحدّث من هنا مباشرةً، عشان الأزرار تشتغل حتى لو خدمة إمكانية الوصول مقفولة.
         syncCountdownNotification(app)
@@ -81,5 +84,6 @@ class SessionActionReceiver : BroadcastReceiver() {
         const val ACTION_PAUSE = "com.alsayed.gatekeeper.SESSION_ACTION_PAUSE"
         const val ACTION_RESUME = "com.alsayed.gatekeeper.SESSION_ACTION_RESUME"
         const val ACTION_ADD_5M = "com.alsayed.gatekeeper.SESSION_ACTION_ADD_5M"
+        const val ACTION_STOP_BREAK_ALARM = "com.alsayed.gatekeeper.ACTION_STOP_BREAK_ALARM"
     }
 }

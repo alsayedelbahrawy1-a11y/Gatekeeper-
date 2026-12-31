@@ -2,9 +2,11 @@ package com.alsayed.gatekeeper
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -28,6 +30,16 @@ object SessionEndAlert {
     /** آخر رنّة اتشغّلت، عشان تتوقف قبل تشغيل اللي بعدها. */
     private var lastRingtone: android.media.Ringtone? = null
 
+    // حالة حلقة منبه الاستراحة: صوت متكرر + اهتزاز مستمر لحد ما المستخدم يوقفه.
+    private val alarmLock = Any()
+    @Volatile
+    private var alarmLoopToken = 0
+    private var alarmLoopPlayer: MediaPlayer? = null
+    private var alarmLoopThread: Thread? = null
+    private var alarmLoopVibrator: Vibrator? = null
+    private var alarmLoopAudioManager: AudioManager? = null
+    private var alarmLoopFocusRequest: AudioFocusRequest? = null
+
     private val alarmAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -43,6 +55,172 @@ object SessionEndAlert {
     fun fireBreakEnd(context: Context, onComplete: (() -> Unit)?) {
         vibrateBreakEnd(context)
         soundBreakChime(onComplete)
+    }
+
+    fun startBreakAlarmLoop(context: Context) {
+        val app = context.applicationContext
+        val myToken: Int
+        synchronized(alarmLock) {
+            if (alarmLoopPlayer != null || (alarmLoopThread != null && alarmLoopThread?.isAlive == true)) {
+                return
+            }
+            myToken = ++alarmLoopToken
+        }
+
+        val vibrator = vibratorFor(app)
+        if (vibrator != null) {
+            try {
+                if (vibrator.hasVibrator()) {
+                    val timings = longArrayOf(0L, 450L, 300L, 450L, 900L)
+                    val effect = VibrationEffect.createWaveform(timings, 0)
+                    try {
+                        vibrator.vibrate(effect, alarmAttributes)
+                    } catch (_: Throwable) {
+                        vibrator.vibrate(effect)
+                    }
+                    synchronized(alarmLock) {
+                        if (myToken == alarmLoopToken) {
+                            alarmLoopVibrator = vibrator
+                        } else {
+                            vibrator.cancel()
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        try {
+            val am = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(alarmAttributes)
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                am.requestAudioFocus(req)
+                synchronized(alarmLock) {
+                    if (myToken == alarmLoopToken) {
+                        alarmLoopAudioManager = am
+                        alarmLoopFocusRequest = req
+                    } else {
+                        am.abandonAudioFocusRequest(req)
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        val thread = Thread {
+            val candidateUris = listOfNotNull(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ).distinct()
+
+            var startedPlayer: MediaPlayer? = null
+            for (uri in candidateUris) {
+                if (myToken != alarmLoopToken) break
+                var mp: MediaPlayer? = null
+                try {
+                    mp = MediaPlayer().apply {
+                        setAudioAttributes(alarmAttributes)
+                        setDataSource(app, uri)
+                        isLooping = true
+                        setVolume(1f, 1f)
+                        prepare()
+                        start()
+                    }
+                    startedPlayer = mp
+                    break
+                } catch (_: Throwable) {
+                    try {
+                        mp?.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+
+            if (startedPlayer != null) {
+                val discard = synchronized(alarmLock) {
+                    if (myToken == alarmLoopToken) {
+                        alarmLoopPlayer = startedPlayer
+                        false
+                    } else {
+                        true
+                    }
+                }
+                if (discard) {
+                    try {
+                        startedPlayer.stop()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        startedPlayer.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+                return@Thread
+            }
+
+            while (myToken == alarmLoopToken && !Thread.currentThread().isInterrupted) {
+                playSingleBreakChimeBlocking()
+                try {
+                    Thread.sleep(700L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        synchronized(alarmLock) {
+            if (myToken != alarmLoopToken) return
+            alarmLoopThread = thread
+        }
+        thread.start()
+    }
+
+    fun stopBreakAlarmLoop() {
+        val playerToRelease: MediaPlayer?
+        val threadToStop: Thread?
+        val vibToCancel: Vibrator?
+        val am: AudioManager?
+        val req: AudioFocusRequest?
+        synchronized(alarmLock) {
+            alarmLoopToken++
+            playerToRelease = alarmLoopPlayer
+            alarmLoopPlayer = null
+            threadToStop = alarmLoopThread
+            alarmLoopThread = null
+            vibToCancel = alarmLoopVibrator
+            alarmLoopVibrator = null
+            am = alarmLoopAudioManager
+            alarmLoopAudioManager = null
+            req = alarmLoopFocusRequest
+            alarmLoopFocusRequest = null
+        }
+        try {
+            threadToStop?.interrupt()
+        } catch (_: Throwable) {
+        }
+        if (playerToRelease != null) {
+            try {
+                if (playerToRelease.isPlaying) playerToRelease.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                playerToRelease.release()
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            vibToCancel?.cancel()
+        } catch (_: Throwable) {
+        }
+        if (am != null && req != null) {
+            try {
+                am.abandonAudioFocusRequest(req)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun vibratorFor(context: Context): Vibrator? = try {
@@ -150,78 +328,86 @@ object SessionEndAlert {
         onComplete?.invoke()
     }
 
-    /** Synthesizes a warm ascending major triad chime (C5 -> E5 -> G5) with soft exponential decay. */
+    private fun playSingleBreakChimeBlocking() {
+        var track: AudioTrack? = null
+        try {
+            val sampleRate = 22050
+            val totalSec = 1.45
+            val numSamples = (sampleRate * totalSec).toInt()
+            val pcm = ShortArray(numSamples)
+
+            data class Note(val freqHz: Double, val startSec: Double, val decay: Double, val gain: Double)
+            val notes = arrayOf(
+                Note(523.25, 0.00, 4.2, 0.34),
+                Note(659.25, 0.16, 3.8, 0.32),
+                Note(783.99, 0.32, 3.0, 0.36)
+            )
+
+            for (i in 0 until numSamples) {
+                val t = i.toDouble() / sampleRate.toDouble()
+                var sample = 0.0
+                for (n in notes) {
+                    val dt = t - n.startSec
+                    if (dt < 0.0) continue
+                    val attack = (dt / 0.022).coerceIn(0.0, 1.0)
+                    val env = attack * exp(-n.decay * dt)
+                    val fundamental = sin(2.0 * PI * n.freqHz * dt)
+                    val harmonic = 0.22 * sin(2.0 * PI * (n.freqHz * 2.0) * dt) * exp(-2.0 * dt)
+                    sample += (fundamental + harmonic) * env * n.gain
+                }
+                val fadeOut = ((totalSec - t) / 0.08).coerceIn(0.0, 1.0)
+                val clamped = (sample * fadeOut).coerceIn(-0.92, 0.92)
+                pcm[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
+            }
+
+            val byteCount = pcm.size * 2
+            track = AudioTrack.Builder()
+                .setAudioAttributes(alarmAttributes)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(byteCount)
+                .build()
+
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                throw IllegalStateException("AudioTrack not initialized")
+            }
+            track.write(pcm, 0, pcm.size)
+            track.setVolume(0.75f)
+            track.play()
+            Thread.sleep(1600L)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (_: Throwable) {
+            try {
+                val tone = ToneGenerator(AudioManager.STREAM_ALARM, 75)
+                tone.startTone(ToneGenerator.TONE_PROP_ACK, 300)
+                Thread.sleep(500L)
+                tone.release()
+            } catch (_: Throwable) {
+            }
+        } finally {
+            try {
+                track?.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                track?.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun soundBreakChime(onComplete: (() -> Unit)?) {
         Thread {
-            var track: AudioTrack? = null
             try {
-                val sampleRate = 22050
-                val totalSec = 1.45
-                val numSamples = (sampleRate * totalSec).toInt()
-                val pcm = ShortArray(numSamples)
-
-                data class Note(val freqHz: Double, val startSec: Double, val decay: Double, val gain: Double)
-                val notes = arrayOf(
-                    Note(523.25, 0.00, 4.2, 0.34), // C5
-                    Note(659.25, 0.16, 3.8, 0.32), // E5
-                    Note(783.99, 0.32, 3.0, 0.36)  // G5
-                )
-
-                for (i in 0 until numSamples) {
-                    val t = i.toDouble() / sampleRate.toDouble()
-                    var sample = 0.0
-                    for (n in notes) {
-                        val dt = t - n.startSec
-                        if (dt < 0.0) continue
-                        val attack = (dt / 0.022).coerceIn(0.0, 1.0)
-                        val env = attack * exp(-n.decay * dt)
-                        val fundamental = sin(2.0 * PI * n.freqHz * dt)
-                        val harmonic = 0.22 * sin(2.0 * PI * (n.freqHz * 2.0) * dt) * exp(-2.0 * dt)
-                        sample += (fundamental + harmonic) * env * n.gain
-                    }
-                    val fadeOut = ((totalSec - t) / 0.08).coerceIn(0.0, 1.0)
-                    val clamped = (sample * fadeOut).coerceIn(-0.92, 0.92)
-                    pcm[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
-                }
-
-                val byteCount = pcm.size * 2
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(alarmAttributes)
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(byteCount)
-                    .build()
-
-                if (track.state != AudioTrack.STATE_INITIALIZED) {
-                    throw IllegalStateException("AudioTrack not initialized")
-                }
-                track.write(pcm, 0, pcm.size)
-                track.setVolume(0.65f)
-                track.play()
-                Thread.sleep(1600L)
-            } catch (_: Throwable) {
-                try {
-                    val tone = ToneGenerator(AudioManager.STREAM_ALARM, 45)
-                    tone.startTone(ToneGenerator.TONE_PROP_ACK, 260)
-                    Thread.sleep(500L)
-                    tone.release()
-                } catch (_: Throwable) {
-                }
+                playSingleBreakChimeBlocking()
             } finally {
-                try {
-                    track?.stop()
-                } catch (_: Throwable) {
-                }
-                try {
-                    track?.release()
-                } catch (_: Throwable) {
-                }
                 if (onComplete != null) {
                     handler.post { onComplete() }
                 }

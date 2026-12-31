@@ -144,6 +144,7 @@ class SessionActivity : Activity() {
         Prefs.endSessionEarlyAndRecord(this)
         val back = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_SKIP_SPLASH, true)
         }
         startActivity(back)
         finish()
@@ -219,6 +220,7 @@ class SessionActivity : Activity() {
 
     private fun handleStartIntent(intent: Intent?): Boolean {
         if (intent != null && intent.getBooleanExtra(EXTRA_START_FLOW, false)) {
+            BreakAlarmService.stop(this, repostQuietNotification = false)
             intent.removeExtra(EXTRA_START_FLOW)
             val flowTask = intent.getStringExtra(EXTRA_START_TASK) ?: Prefs.continueTask(this)
             intent.removeExtra(EXTRA_START_TASK)
@@ -241,6 +243,7 @@ class SessionActivity : Activity() {
             return true
         }
         if (intent == null || !intent.hasExtra(EXTRA_START_MINUTES)) return false
+        BreakAlarmService.stop(this, repostQuietNotification = false)
         val minutes = intent.getIntExtra(EXTRA_START_MINUTES, 0)
         val extraTask = intent.getStringExtra(EXTRA_START_TASK)
         intent.removeExtra(EXTRA_START_MINUTES)
@@ -273,6 +276,9 @@ class SessionActivity : Activity() {
             Prefs.pendingBreakPlan(this) != null -> showSessionDonePrompt()
             endedAt in 1L..System.currentTimeMillis() -> completeSessionAndBreak(alert = true)
             Prefs.isBreakActive(this) -> showBreakScreen()
+            BreakAlarmService.isRinging() || Prefs.isBreakAlarmRinging(this) -> {
+                showBreakFinishedAlarmScreen(Prefs.breakAlarmMinutes(this).coerceAtLeast(1))
+            }
             Prefs.isSessionActive(this) || Prefs.isSessionPaused(this) -> renderActive()
             else -> renderSetup()
         }
@@ -314,13 +320,17 @@ class SessionActivity : Activity() {
                 }
             }
             breakOverlay != null -> {
-                if (breakFinishedUiShown) {
-                    breakOverlay?.showFinished()
-                } else {
+                if (!breakFinishedUiShown) {
                     SessionEndDispatch.alertBreakIfDue(this)
                     breakFinishedUiShown = true
                     breakOverlay?.showFinished()
                 }
+                breakOverlay?.setAlarmRinging(
+                    BreakAlarmService.isRinging() || Prefs.isBreakAlarmRinging(this)
+                )
+            }
+            BreakAlarmService.isRinging() || Prefs.isBreakAlarmRinging(this) -> {
+                showBreakFinishedAlarmScreen(Prefs.breakAlarmMinutes(this).coerceAtLeast(1))
             }
             donePromptVisible -> renderSetup()
             Prefs.isSessionActive(this) -> {
@@ -1451,6 +1461,9 @@ class SessionActivity : Activity() {
                 SessionEndDispatch.alertBreakIfDue(this@SessionActivity)
                 breakFinishedUiShown = true
                 view.showFinished()
+                view.setAlarmRinging(
+                    BreakAlarmService.isRinging() || Prefs.isBreakAlarmRinging(this@SessionActivity)
+                )
                 return
             }
             view.setLeft(left)
@@ -1567,13 +1580,17 @@ class SessionActivity : Activity() {
 
     private fun showBreakScreen() {
         if (!Prefs.isBreakActive(this)) {
-            finishBreak()
+            if (BreakAlarmService.isRinging() || Prefs.isBreakAlarmRinging(this)) {
+                showBreakFinishedAlarmScreen(Prefs.breakAlarmMinutes(this).coerceAtLeast(1))
+            } else {
+                finishBreak()
+            }
             return
         }
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
         cancelHoldToEnd()
-        keepScreenOn(false)
+        keepScreenOn(true)
         DndSync.restoreIfNeeded(this)
         donePromptVisible = false
         breakFinishedUiShown = false
@@ -1601,6 +1618,7 @@ class SessionActivity : Activity() {
             nextSessionMinutes = nextMins,
             onStartNext = {
                 handler.removeCallbacks(breakTick)
+                BreakAlarmService.stop(this, repostQuietNotification = false)
                 SessionAlarm.cancelBreak(this)
                 SessionEndNotifier.cancelBreakEnd(this)
                 Prefs.endBreak(this)
@@ -1608,7 +1626,11 @@ class SessionActivity : Activity() {
                 breakFinishedUiShown = false
                 startSessionMinutes(Prefs.lastSessionMinutes(this), Prefs.continueTask(this))
             },
-            darkMode = dark
+            darkMode = dark,
+            onStopAlarm = {
+                BreakAlarmService.stop(this, repostQuietNotification = false)
+                breakOverlay?.setAlarmRinging(false)
+            }
         )
         host.addView(
             view,
@@ -1623,8 +1645,68 @@ class SessionActivity : Activity() {
         handler.post(breakTick)
     }
 
+    private fun showBreakFinishedAlarmScreen(breakMinutes: Int) {
+        handler.removeCallbacks(tick)
+        handler.removeCallbacks(breakTick)
+        cancelHoldToEnd()
+        keepScreenOn(true)
+        DndSync.restoreIfNeeded(this)
+        donePromptVisible = false
+        breakFinishedUiShown = true
+        countdownTv = null
+        subtitleTv = null
+        sessionLengthSubtitleRef = null
+        pauseIconRef = null
+        barFill = null
+        exitFocusMode()
+        sceneView?.stopAnimating()
+        sceneView = null
+        val dark = sessionIsDark()
+        val host = FrameLayout(this)
+        if (dark) {
+            host.background = SessionBackdropDrawable()
+        } else {
+            host.setBackgroundColor(Color.parseColor("#E9EEE2"))
+        }
+        val nextMins = Prefs.lastSessionMinutes(this)
+        val view = BreakView(
+            this,
+            breakMinutes.coerceAtLeast(1),
+            false,
+            onSkip = { finishBreak() },
+            nextSessionMinutes = nextMins,
+            onStartNext = {
+                handler.removeCallbacks(breakTick)
+                BreakAlarmService.stop(this, repostQuietNotification = false)
+                SessionAlarm.cancelBreak(this)
+                SessionEndNotifier.cancelBreakEnd(this)
+                Prefs.endBreak(this)
+                breakOverlay = null
+                breakFinishedUiShown = false
+                startSessionMinutes(Prefs.lastSessionMinutes(this), Prefs.continueTask(this))
+            },
+            darkMode = dark,
+            onStopAlarm = {
+                BreakAlarmService.stop(this, repostQuietNotification = false)
+                breakOverlay?.setAlarmRinging(false)
+            }
+        )
+        view.showFinished()
+        view.setAlarmRinging(BreakAlarmService.isRinging() || Prefs.isBreakAlarmRinging(this))
+        host.addView(
+            view,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        breakOverlay = view
+        setContentView(host)
+    }
+
     private fun finishBreak() {
         handler.removeCallbacks(breakTick)
+        BreakAlarmService.stop(this, repostQuietNotification = false)
         SessionAlarm.cancelBreak(this)
         SessionEndNotifier.cancelBreakEnd(this)
         Prefs.endBreak(this)

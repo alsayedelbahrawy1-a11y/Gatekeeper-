@@ -546,6 +546,65 @@ class ArchiveActivity : Activity() {
             body.addView(row)
         }
 
+        val unlockedPapers = ArchiveStore.unlockedPaperStyles(this)
+        val curPaper = ArchiveStore.paperStyle(this)
+        body.addView(Ui.capsLabel(this, "Receipt Paper Styles", Ui.MUTED, 10f).apply {
+            setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, Ui.dp(this@ArchiveActivity, 6))
+        })
+        val paperSpecs = listOf(
+            Triple("standard", "Classic", "Default"),
+            Triple("indigo", "Celestial Indigo", "12 Celestial or Trusted rank"),
+            Triple("parchment", "Aged Parchment", "15 Hadith or 18 Archive cards"),
+            Triple("obsidian_gold", "Obsidian Gold", "Sovereign rank or 30 cards")
+        )
+        for ((key, title, req) in paperSpecs) {
+            val isUnlocked = key in unlockedPapers
+            val isEquipped = key == curPaper
+            body.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.roundRect(if (isEquipped) Ui.GOLD_SOFT else Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 14f), if (isEquipped) Ui.GOLD_BORDER else Ui.LINE, hairline())
+                setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 10))
+                alpha = if (isUnlocked) 1f else 0.55f
+                isClickable = true
+                setOnClickListener {
+                    if (!isUnlocked) {
+                        Toast.makeText(this@ArchiveActivity, "Requires: $req", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    ArchiveStore.setPaperStyle(this@ArchiveActivity, key)
+                    render()
+                }
+                addView(LinearLayout(this@ArchiveActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@ArchiveActivity).apply {
+                        text = title
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 13f
+                        setTextColor(Ui.TEXT)
+                    })
+                    addView(TextView(this@ArchiveActivity).apply {
+                        text = req
+                        typeface = Ui.SANS
+                        textSize = 10.5f
+                        setTextColor(Ui.MUTED)
+                    })
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                    text = when {
+                        isEquipped -> "EQUIPPED"
+                        isUnlocked -> "USE"
+                        else -> "LOCKED"
+                    }
+                    typeface = Ui.MONO
+                    textSize = 9.5f
+                    setTextColor(if (isEquipped) Ui.GOLD else if (isUnlocked) Ui.SAGE else Ui.DIM)
+                }))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@ArchiveActivity, 6)
+            })
+        }
+
         val drafts = ArchiveStore.recentDrafts(this, 6)
         if (drafts.isNotEmpty()) {
             body.addView(Ui.capsLabel(this, "Recent Draft Sketches (Early Exits)", Ui.RED, 10f).apply {

@@ -62,44 +62,102 @@ object WeeklyDigest {
         val terra: Int
     )
 
-    private fun paletteFor(darkTicket: Boolean): DigestPalette = if (darkTicket) {
-        DigestPalette(
-            desk = Color.parseColor("#E2DDD0"),
-            paper = Color.parseColor("#191D16"),
-            border = Color.argb(42, 242, 241, 232),
-            ink = Color.parseColor("#F3EFE2"),
-            muted = Color.parseColor("#A9AFA2"),
-            dash = Color.parseColor("#4D5347"),
-            div = Color.parseColor("#353B30"),
-            foot = Color.parseColor("#7E8577"),
-            boxBg = Color.argb(26, 243, 239, 226),
-            boxTxt = Color.parseColor("#D5D2C6"),
-            barEmpty = Color.parseColor("#2E342A"),
-            green = Color.parseColor("#9AD47E"),
-            gold = Color.parseColor("#E2BE78"),
-            steady = Color.parseColor("#E8BF6E"),
-            quiet = Color.parseColor("#94B4CC"),
-            terra = Color.parseColor("#EA897F")
-        )
-    } else {
-        DigestPalette(
-            desk = Color.parseColor("#0B0D0A"),
-            paper = Color.parseColor("#F3EFE2"),
-            border = Color.parseColor("#D9D2BE"),
-            ink = Color.parseColor("#16180F"),
-            muted = Color.parseColor("#6E6856"),
-            dash = Color.parseColor("#C2BAA4"),
-            div = Color.parseColor("#D9D2BE"),
-            foot = Color.parseColor("#847D6A"),
-            boxBg = Color.argb(15, 22, 24, 15),
-            boxTxt = Color.parseColor("#544F42"),
-            barEmpty = Color.parseColor("#DDD6C2"),
-            green = Color.parseColor("#2F6B28"),
-            gold = Color.parseColor("#C99D3E"),
-            steady = Color.parseColor("#9A6B1A"),
-            quiet = Color.parseColor("#4A677D"),
-            terra = Color.parseColor("#B5443A")
-        )
+    private fun paletteFor(darkTicket: Boolean, paperStyle: String = "standard"): DigestPalette {
+        return when (paperStyle) {
+            "indigo" -> DigestPalette(
+                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#101829"),
+                border = Color.argb(90, 148, 180, 204),
+                ink = Color.parseColor("#EEF1F7"),
+                muted = Color.parseColor("#9CB2C9"),
+                dash = Color.parseColor("#3B4E68"),
+                div = Color.parseColor("#26354B"),
+                foot = Color.parseColor("#7E95B0"),
+                boxBg = Color.argb(24, 238, 241, 247),
+                boxTxt = Color.parseColor("#C8D4E3"),
+                barEmpty = Color.parseColor("#1D2A3D"),
+                green = Color.parseColor("#9AD47E"),
+                gold = Color.parseColor("#E2BE78"),
+                steady = Color.parseColor("#E8BF6E"),
+                quiet = Color.parseColor("#94B4CC"),
+                terra = Color.parseColor("#EA897F")
+            )
+            "obsidian_gold" -> DigestPalette(
+                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#16140E"),
+                border = Color.argb(128, 226, 190, 120),
+                ink = Color.parseColor("#F5E2B2"),
+                muted = Color.parseColor("#BFA876"),
+                dash = Color.parseColor("#574A2D"),
+                div = Color.parseColor("#3B321E"),
+                foot = Color.parseColor("#998456"),
+                boxBg = Color.argb(24, 245, 226, 178),
+                boxTxt = Color.parseColor("#DFCA95"),
+                barEmpty = Color.parseColor("#2A2416"),
+                green = Color.parseColor("#A7D682"),
+                gold = Color.parseColor("#E2BE78"),
+                steady = Color.parseColor("#E8BF6E"),
+                quiet = Color.parseColor("#94B4CC"),
+                terra = Color.parseColor("#EA897F")
+            )
+            "parchment" -> DigestPalette(
+                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#EFE2C2"),
+                border = Color.parseColor("#BFA97A"),
+                ink = Color.parseColor("#2A2114"),
+                muted = Color.parseColor("#6E5C42"),
+                dash = Color.parseColor("#B6A276"),
+                div = Color.parseColor("#D4C298"),
+                foot = Color.parseColor("#7D6B4F"),
+                boxBg = Color.argb(16, 42, 33, 20),
+                boxTxt = Color.parseColor("#4D3E2B"),
+                barEmpty = Color.parseColor("#DFCFA8"),
+                green = Color.parseColor("#2F6B28"),
+                gold = Color.parseColor("#9A6B1A"),
+                steady = Color.parseColor("#9A6B1A"),
+                quiet = Color.parseColor("#4A677D"),
+                terra = Color.parseColor("#B5443A")
+            )
+            else -> if (darkTicket) {
+                DigestPalette(
+                    desk = Color.parseColor("#E2DDD0"),
+                    paper = Color.parseColor("#191D16"),
+                    border = Color.argb(42, 242, 241, 232),
+                    ink = Color.parseColor("#F3EFE2"),
+                    muted = Color.parseColor("#A9AFA2"),
+                    dash = Color.parseColor("#4D5347"),
+                    div = Color.parseColor("#353B30"),
+                    foot = Color.parseColor("#7E8577"),
+                    boxBg = Color.argb(26, 243, 239, 226),
+                    boxTxt = Color.parseColor("#D5D2C6"),
+                    barEmpty = Color.parseColor("#2E342A"),
+                    green = Color.parseColor("#9AD47E"),
+                    gold = Color.parseColor("#E2BE78"),
+                    steady = Color.parseColor("#E8BF6E"),
+                    quiet = Color.parseColor("#94B4CC"),
+                    terra = Color.parseColor("#EA897F")
+                )
+            } else {
+                DigestPalette(
+                    desk = Color.parseColor("#0B0D0A"),
+                    paper = Color.parseColor("#F3EFE2"),
+                    border = Color.parseColor("#D9D2BE"),
+                    ink = Color.parseColor("#16180F"),
+                    muted = Color.parseColor("#6E6856"),
+                    dash = Color.parseColor("#C2BAA4"),
+                    div = Color.parseColor("#D9D2BE"),
+                    foot = Color.parseColor("#847D6A"),
+                    boxBg = Color.argb(15, 22, 24, 15),
+                    boxTxt = Color.parseColor("#544F42"),
+                    barEmpty = Color.parseColor("#DDD6C2"),
+                    green = Color.parseColor("#2F6B28"),
+                    gold = Color.parseColor("#C99D3E"),
+                    steady = Color.parseColor("#9A6B1A"),
+                    quiet = Color.parseColor("#4A677D"),
+                    terra = Color.parseColor("#B5443A")
+                )
+            }
+        }
     }
 
     private fun dateWindowEnding(anchorDate: String, daysBack: Int, count: Int): List<String> {
@@ -280,7 +338,7 @@ object WeeklyDigest {
         forExport: Boolean = false
     ): Bitmap {
         Ui.initFonts(context)
-        val pal = paletteFor(darkTicket)
+        val pal = paletteFor(darkTicket, ArchiveStore.paperStyle(context))
         val scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
         val logW = 360f
         val px = 14f * scale

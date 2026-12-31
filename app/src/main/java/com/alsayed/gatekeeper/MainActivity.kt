@@ -1359,7 +1359,26 @@ class MainActivity : Activity() {
             })
             addView(Ui.dotLabel(act, Ui.ALLOW, "${Ui.formatDuration(todayPassMinutes)} allowed", Ui.TEXT, 12f))
         }
-        pinnedTop.addView(splitRow, cardLp(10))
+        pinnedTop.addView(splitRow, cardLp(6))
+
+        val ghost = ArchiveStore.ghostPaceToday(act)
+        if (ghost.lastWeekMinutes > 0 || ghost.todayMinutes > 0) {
+            val ahead = ghost.deltaMinutes >= 0
+            val ghostTxt = when {
+                ghost.lastWeekMinutes == 0 -> "Setting pace vs last ${ghost.lastWeekLabel}"
+                ahead -> "\u25B2 +${Ui.formatDuration(ghost.deltaMinutes)} ahead of last ${ghost.lastWeekLabel}"
+                else -> "${Ui.formatDuration(-ghost.deltaMinutes)} behind last ${ghost.lastWeekLabel}"
+            }
+            pinnedTop.addView(Ui.noBreak(TextView(act).apply {
+                text = ghostTxt
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(if (ahead) Ui.GOLD else Ui.MUTED)
+            }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(act, 8)
+            })
+        }
 
         val pendingBreak = Prefs.pendingBreakPlan(act) != null
         val sessionActive = Prefs.isSessionActive(act)
@@ -1686,6 +1705,44 @@ class MainActivity : Activity() {
             topMargin = Ui.dp(act, 10)
         })
         body.addView(archiveCard, cardLp(14))
+
+        val contract = ArchiveStore.morningContract(act)
+        val contractCard = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(act, if (contract.completed && !contract.claimed) Ui.GOLD_SOFT else Ui.SURFACE, 20, if (contract.completed && !contract.claimed) Ui.GOLD_BORDER else Ui.LINE)
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 13), Ui.dp(act, 16), Ui.dp(act, 13))
+            isClickable = contract.completed && !contract.claimed
+            setOnClickListener {
+                if (contract.completed && !contract.claimed) {
+                    if (ArchiveStore.claimMorningContract(act) != null) {
+                        startActivity(Intent(this@MainActivity, DispatchActivity::class.java))
+                    }
+                }
+            }
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.capsLabel(act, "Today\u2019s Contract", if (contract.completed) Ui.GOLD else Ui.SAGE, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = when {
+                        contract.claimed -> "CLAIMED"
+                        contract.completed -> "CLAIM 2X GILDED \u2192"
+                        else -> "${contract.progress}/${contract.target}"
+                    }
+                    typeface = Ui.MONO
+                    textSize = 10f
+                    setTextColor(if (contract.completed) Ui.GOLD else Ui.MUTED)
+                }))
+            })
+            addView(TextView(act).apply {
+                text = contract.title
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13.5f
+                setTextColor(Ui.TEXT)
+                setPadding(0, Ui.dp(act, 4), 0, 0)
+            })
+        }
+        body.addView(contractCard, cardLp(14))
 
         body.addView(weekCard, cardLp(14))
 

@@ -54,7 +54,8 @@ object GeminiClient {
         val crossApp: CrossAppContext? = null,
         val unfinishedTask: String = "",
         val seasonNote: String = "",
-        val isLateNight: Boolean = false
+        val isLateNight: Boolean = false,
+        val trustRankLabel: String = ""
     )
 
     private data class ModelReply(val text: String, val rawPartsJson: String)
@@ -303,6 +304,11 @@ object GeminiClient {
             }
             if (contextInfo.isLateNight) {
                 append("- It is late night right now: guard sleep over entertainment.\n")
+            }
+            if (contextInfo.trustRankLabel.isNotBlank()) {
+                append("- User Archive Trust Rank (30d follow-through): ")
+                    .append(contextInfo.trustRankLabel)
+                    .append(" (respect earned consistency, never weaken boundaries for scrolling).\n")
             }
             val cx = contextInfo.crossApp
             if (cx != null) {

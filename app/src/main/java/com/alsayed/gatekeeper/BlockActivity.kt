@@ -2138,7 +2138,8 @@ class BlockActivity : Activity() {
                 crossApp = HistoryStore.crossAppContext(appCtx, pkg),
                 unfinishedTask = Prefs.continueTask(appCtx),
                 seasonNote = Prefs.seasonNote(appCtx),
-                isLateNight = isLateNightNow()
+                isLateNight = isLateNightNow(),
+                trustRankLabel = ArchiveStore.trustRank(appCtx).label
             )
             val res = GeminiClient.ask(
                 apiKey, label, sentTurns, ctxInfo, allowClarify,

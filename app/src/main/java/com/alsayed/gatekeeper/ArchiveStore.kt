@@ -52,6 +52,22 @@ data class PassportStamp(
     val unlockedAtMs: Long
 )
 
+data class MorningContract(
+    val date: String,
+    val title: String,
+    val progress: Int,
+    val target: Int,
+    val completed: Boolean,
+    val claimed: Boolean
+)
+
+data class GhostPace(
+    val todayMinutes: Int,
+    val lastWeekMinutes: Int,
+    val deltaMinutes: Int,
+    val lastWeekLabel: String
+)
+
 data class TearResult(
     val dispatch: PendingDispatch,
     val itemId: String,
@@ -102,7 +118,10 @@ object ArchiveStore {
         var paperStyle: String = "standard",
         var lastEarnedAtMs: Long = 0L,
         var lastEarnedLabel: String = "",
-        var legacySkyMigrated: Boolean = false
+        var legacySkyMigrated: Boolean = false,
+        var welcomeGranted: Boolean = false,
+        val contractClaimedDates: MutableSet<String> = HashSet(),
+        val sealedDates: MutableSet<String> = HashSet()
     )
 
     private val lock = Any()
@@ -136,8 +155,32 @@ object ArchiveStore {
             }
         }
         maybeMigrateLegacySkyLocked(context, state)
+        maybeGrantWelcomeDispatchLocked(context, state)
         cached = state
         return state
+    }
+
+    private fun maybeGrantWelcomeDispatchLocked(context: Context, state: State) {
+        if (state.welcomeGranted) return
+        state.welcomeGranted = true
+        if (state.unlocked.isEmpty() && state.dispatches.isEmpty()) {
+            val id = "welcome_archive_01"
+            if (state.awardedSessionIds.add(id)) {
+                state.dispatches.add(
+                    PendingDispatch(
+                        id = id,
+                        kind = "WELCOME",
+                        earnedAtMs = System.currentTimeMillis(),
+                        sessionMinutes = 25,
+                        cleanSession = true,
+                        minRarity = ArchiveRarity.SAGE
+                    )
+                )
+                state.lastEarnedAtMs = System.currentTimeMillis()
+                state.lastEarnedLabel = "Welcome Dispatch ready"
+            }
+        }
+        saveLocked(context, state)
     }
 
     private fun maybeMigrateLegacySkyLocked(context: Context, state: State) {
@@ -191,7 +234,78 @@ object ArchiveStore {
     fun signature(context: Context): String = synchronized(lock) {
         val st = loadLocked(context)
         rollDailyCounters(st)
-        "${st.unlocked.size}|${st.dispatches.size}|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}"
+        val today = todayKey()
+        "${st.unlocked.size}|${st.dispatches.size}|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
+    }
+
+    fun morningContract(context: Context): MorningContract {
+        val today = todayKey()
+        val claimed = synchronized(lock) { today in loadLocked(context).contractClaimedDates }
+        val kind = kotlin.math.abs(today.hashCode()) % 3
+        val focusToday = Prefs.focusMinutesToday(context)
+        val goalHalf = (Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it } / 2).coerceAtLeast(30)
+        return when (kind) {
+            0 -> {
+                val target = 45
+                MorningContract(today, "Focus 45m today", focusToday.coerceAtMost(target), target, focusToday >= target, claimed)
+            }
+            1 -> {
+                val defs = deflectionsToday(context)
+                val target = 3
+                MorningContract(today, "3 clean holds on Block screen", defs.coerceAtMost(target), target, defs >= target, claimed)
+            }
+            else -> MorningContract(today, "Reach ${Ui.formatDuration(goalHalf)} focus", focusToday.coerceAtMost(goalHalf), goalHalf, focusToday >= goalHalf, claimed)
+        }
+    }
+
+    fun claimMorningContract(context: Context): PendingDispatch? {
+        val contract = morningContract(context)
+        if (!contract.completed || contract.claimed) return null
+        return synchronized(lock) {
+            val st = loadLocked(context)
+            if (!st.contractClaimedDates.add(contract.date)) return@synchronized null
+            val id = "contract_${contract.date}"
+            val dispatch = PendingDispatch(
+                id = id,
+                kind = "CONTRACT",
+                earnedAtMs = System.currentTimeMillis(),
+                sessionMinutes = contract.target,
+                cleanSession = true,
+                minRarity = ArchiveRarity.GILDED
+            )
+            st.dispatches.add(dispatch)
+            st.lastEarnedAtMs = System.currentTimeMillis()
+            st.lastEarnedLabel = "Contract 2x Gilded Dispatch"
+            saveLocked(context, st)
+            dispatch
+        }
+    }
+
+    fun isDaySealed(context: Context, date: String): Boolean = synchronized(lock) {
+        date in loadLocked(context).sealedDates
+    }
+
+    fun sealDay(context: Context, date: String) {
+        if (date.isBlank()) return
+        synchronized(lock) {
+            val st = loadLocked(context)
+            if (st.sealedDates.add(date)) {
+                saveLocked(context, st)
+            }
+        }
+    }
+
+    fun ghostPaceToday(context: Context): GhostPace {
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -7) }
+        val prevKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+        val prevLbl = SimpleDateFormat("EEE", Locale.US).format(cal.time)
+        val todayMin = Prefs.focusMinutesToday(context)
+        val prevMin = try {
+            HistoryStore.dayStatsForDate(context, prevKey).focusMinutes
+        } catch (_: Throwable) {
+            0
+        }
+        return GhostPace(todayMin, prevMin, todayMin - prevMin, prevLbl)
     }
 
     fun pendingDispatches(context: Context): List<PendingDispatch> = synchronized(lock) {
@@ -592,6 +706,15 @@ object ArchiveStore {
         put("lastEarnedAtMs", st.lastEarnedAtMs)
         put("lastEarnedLabel", st.lastEarnedLabel)
         put("legacySkyMigrated", st.legacySkyMigrated)
+        put("welcomeGranted", st.welcomeGranted)
+
+        val ccArr = JSONArray()
+        for (d in st.contractClaimedDates.toList().takeLast(60)) ccArr.put(d)
+        put("contractDates", ccArr)
+
+        val sdArr = JSONArray()
+        for (d in st.sealedDates.toList().takeLast(120)) sdArr.put(d)
+        put("sealedDates", sdArr)
 
         val dArr = JSONArray()
         for (d in st.dispatches) {
@@ -657,8 +780,21 @@ object ArchiveStore {
             paperStyle = obj.optString("paperStyle", "standard"),
             lastEarnedAtMs = obj.optLong("lastEarnedAtMs", 0L),
             lastEarnedLabel = obj.optString("lastEarnedLabel", ""),
-            legacySkyMigrated = obj.optBoolean("legacySkyMigrated", false)
+            legacySkyMigrated = obj.optBoolean("legacySkyMigrated", false),
+            welcomeGranted = obj.optBoolean("welcomeGranted", (obj.optJSONArray("unlocked")?.length() ?: 0) > 0)
         )
+        obj.optJSONArray("contractDates")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val d = arr.optString(i, "")
+                if (d.isNotBlank()) st.contractClaimedDates.add(d)
+            }
+        }
+        obj.optJSONArray("sealedDates")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val d = arr.optString(i, "")
+                if (d.isNotBlank()) st.sealedDates.add(d)
+            }
+        }
         obj.optJSONArray("dispatches")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue

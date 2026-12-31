@@ -93,42 +93,97 @@ object DailyReceipt {
         val terra: Int
     )
 
-    private fun paletteFor(darkTicket: Boolean): ReceiptPalette = if (darkTicket) {
-        ReceiptPalette(
-            desk = Color.parseColor("#E2DDD0"),
-            paper = Color.parseColor("#191D16"),
-            border = Color.argb(38, 242, 241, 232),
-            ink = Color.parseColor("#F3EFE2"),
-            muted = Color.parseColor("#A9AFA2"),
-            dash = Color.parseColor("#4D5347"),
-            div = Color.parseColor("#353B30"),
-            foot = Color.parseColor("#7E8577"),
-            excuseBg = Color.argb(26, 243, 239, 226),
-            excuseTxt = Color.parseColor("#D5D2C6"),
-            green = Color.parseColor("#9AD47E"),
-            steady = Color.parseColor("#E8BF6E"),
-            quiet = Color.parseColor("#94B4CC"),
-            cutoff = Color.parseColor("#E2BE78"),
-            terra = Color.parseColor("#EA897F")
-        )
-    } else {
-        ReceiptPalette(
-            desk = Color.parseColor("#0B0D0A"),
-            paper = Color.parseColor("#F3EFE2"),
-            border = Color.parseColor("#D9D2BE"),
-            ink = Color.parseColor("#16180F"),
-            muted = Color.parseColor("#6E6856"),
-            dash = Color.parseColor("#C2BAA4"),
-            div = Color.parseColor("#D9D2BE"),
-            foot = Color.parseColor("#847D6A"),
-            excuseBg = Color.argb(15, 22, 24, 15),
-            excuseTxt = Color.parseColor("#544F42"),
-            green = Color.parseColor("#2F6B28"),
-            steady = Color.parseColor("#9A6B1A"),
-            quiet = Color.parseColor("#4A677D"),
-            cutoff = Color.parseColor("#8F6424"),
-            terra = Color.parseColor("#B5443A")
-        )
+    private fun paletteFor(darkTicket: Boolean, paperStyle: String = "standard"): ReceiptPalette {
+        return when (paperStyle) {
+            "indigo" -> ReceiptPalette(
+                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#101829"),
+                border = Color.argb(90, 148, 180, 204),
+                ink = Color.parseColor("#EEF1F7"),
+                muted = Color.parseColor("#9CB2C9"),
+                dash = Color.parseColor("#3B4E68"),
+                div = Color.parseColor("#26354B"),
+                foot = Color.parseColor("#7E95B0"),
+                excuseBg = Color.argb(24, 238, 241, 247),
+                excuseTxt = Color.parseColor("#C8D4E3"),
+                green = Color.parseColor("#9AD47E"),
+                steady = Color.parseColor("#E8BF6E"),
+                quiet = Color.parseColor("#94B4CC"),
+                cutoff = Color.parseColor("#E2BE78"),
+                terra = Color.parseColor("#EA897F")
+            )
+            "obsidian_gold" -> ReceiptPalette(
+                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#16140E"),
+                border = Color.argb(128, 226, 190, 120),
+                ink = Color.parseColor("#F5E2B2"),
+                muted = Color.parseColor("#BFA876"),
+                dash = Color.parseColor("#574A2D"),
+                div = Color.parseColor("#3B321E"),
+                foot = Color.parseColor("#998456"),
+                excuseBg = Color.argb(24, 245, 226, 178),
+                excuseTxt = Color.parseColor("#DFCA95"),
+                green = Color.parseColor("#A7D682"),
+                steady = Color.parseColor("#E8BF6E"),
+                quiet = Color.parseColor("#94B4CC"),
+                cutoff = Color.parseColor("#E2BE78"),
+                terra = Color.parseColor("#EA897F")
+            )
+            "parchment" -> ReceiptPalette(
+                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#EFE2C2"),
+                border = Color.parseColor("#BFA97A"),
+                ink = Color.parseColor("#2A2114"),
+                muted = Color.parseColor("#6E5C42"),
+                dash = Color.parseColor("#B6A276"),
+                div = Color.parseColor("#D4C298"),
+                foot = Color.parseColor("#7D6B4F"),
+                excuseBg = Color.argb(16, 42, 33, 20),
+                excuseTxt = Color.parseColor("#4D3E2B"),
+                green = Color.parseColor("#2F6B28"),
+                steady = Color.parseColor("#9A6B1A"),
+                quiet = Color.parseColor("#4A677D"),
+                cutoff = Color.parseColor("#8F6424"),
+                terra = Color.parseColor("#B5443A")
+            )
+            else -> if (darkTicket) {
+                ReceiptPalette(
+                    desk = Color.parseColor("#E2DDD0"),
+                    paper = Color.parseColor("#191D16"),
+                    border = Color.argb(38, 242, 241, 232),
+                    ink = Color.parseColor("#F3EFE2"),
+                    muted = Color.parseColor("#A9AFA2"),
+                    dash = Color.parseColor("#4D5347"),
+                    div = Color.parseColor("#353B30"),
+                    foot = Color.parseColor("#7E8577"),
+                    excuseBg = Color.argb(26, 243, 239, 226),
+                    excuseTxt = Color.parseColor("#D5D2C6"),
+                    green = Color.parseColor("#9AD47E"),
+                    steady = Color.parseColor("#E8BF6E"),
+                    quiet = Color.parseColor("#94B4CC"),
+                    cutoff = Color.parseColor("#E2BE78"),
+                    terra = Color.parseColor("#EA897F")
+                )
+            } else {
+                ReceiptPalette(
+                    desk = Color.parseColor("#0B0D0A"),
+                    paper = Color.parseColor("#F3EFE2"),
+                    border = Color.parseColor("#D9D2BE"),
+                    ink = Color.parseColor("#16180F"),
+                    muted = Color.parseColor("#6E6856"),
+                    dash = Color.parseColor("#C2BAA4"),
+                    div = Color.parseColor("#D9D2BE"),
+                    foot = Color.parseColor("#847D6A"),
+                    excuseBg = Color.argb(15, 22, 24, 15),
+                    excuseTxt = Color.parseColor("#544F42"),
+                    green = Color.parseColor("#2F6B28"),
+                    steady = Color.parseColor("#9A6B1A"),
+                    quiet = Color.parseColor("#4A677D"),
+                    cutoff = Color.parseColor("#8F6424"),
+                    terra = Color.parseColor("#B5443A")
+                )
+            }
+        }
     }
 
     private fun shiftDateKey(dateStr: String, deltaDays: Int): String {
@@ -425,7 +480,7 @@ object DailyReceipt {
         forExport: Boolean = false
     ): Bitmap {
         Ui.initFonts(context)
-        val pal = paletteFor(darkTicket)
+        val pal = paletteFor(darkTicket, ArchiveStore.paperStyle(context))
         val logW = 360f
         val maxH = if (forExport) MAX_EXPORT_HEIGHT_PX else MAX_PREVIEW_HEIGHT_PX
         val hasStampTotals = showStamps && (model.doneCount + model.cutoffCount + model.driftedCount > 0)
@@ -968,7 +1023,7 @@ object DailyReceipt {
 
         val scroller = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
-            background = Ui.roundRect(paletteFor(darkTicket).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
+            background = Ui.roundRect(paletteFor(darkTicket, ArchiveStore.paperStyle(appCtx)).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
             setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
         }
 
@@ -1207,8 +1262,101 @@ object DailyReceipt {
         actionRow.addView(shareBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
         refreshActionAvailability()
         card.addView(actionRow)
+        val unlockedPapers = ArchiveStore.unlockedPaperStyles(activity)
+        val paperRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, Ui.dp(activity, 10), 0, 0)
+        }
+        val paperChoices = listOf("standard" to "Classic", "indigo" to "Indigo", "parchment" to "Parchment", "obsidian_gold" to "Obs.Gold")
+        val paperButtons = ArrayList<Pair<String, TextView>>()
+        fun stylePaperBtns() {
+            val active = ArchiveStore.paperStyle(activity)
+            paperButtons.forEach { (k, tv) ->
+                val unlocked = k in unlockedPapers
+                val sel = k == active
+                tv.background = Ui.roundRect(
+                    if (sel) Ui.GOLD_SOFT else Ui.SURFACE_2,
+                    Ui.dpf(activity, 99f),
+                    if (sel) Ui.GOLD_BORDER else Ui.LINE,
+                    strokePx
+                )
+                tv.setTextColor(if (sel) Ui.GOLD else if (unlocked) Ui.TEXT else Ui.DIM)
+                tv.alpha = if (unlocked) 1f else 0.45f
+            }
+        }
+        paperChoices.forEachIndexed { idx, (k, lbl) ->
+            val tv = Ui.noBreak(TextView(activity).apply {
+                text = lbl
+                typeface = Ui.SANS_MEDIUM
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+                setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
+                isClickable = true
+                setOnClickListener {
+                    if (k !in unlockedPapers) {
+                        Toast.makeText(activity, "Unlock in The Archive / Passport", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    ArchiveStore.setPaperStyle(activity, k)
+                    stylePaperBtns()
+                    if (showingWeekly) renderWeekly() else rerender()
+                }
+            })
+            paperButtons.add(k to tv)
+            paperRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx < paperChoices.lastIndex) marginEnd = Ui.dp(activity, 5)
+            })
+        }
+        stylePaperBtns()
+        card.addView(paperRow)
+
+        val sealedAlready = ArchiveStore.isDaySealed(activity, todayKey)
+        val sealHintTv = TextView(activity).apply {
+            text = if (sealedAlready) {
+                "Day sealed \u00B7 Tomorrow\u2019s Contract unlocks at dawn"
+            } else {
+                "Tap to seal today\u2019s ledger & peek tomorrow"
+            }
+            typeface = Ui.SANS
+            textSize = 11.5f
+            setTextColor(if (sealedAlready) Ui.GOLD else Ui.MUTED)
+        }
+        val sealCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.cardBg(activity, if (sealedAlready) Ui.GOLD_SOFT else Ui.SURFACE_2, 16, if (sealedAlready) Ui.GOLD_BORDER else Ui.LINE)
+            setPadding(Ui.dp(activity, 14), Ui.dp(activity, 10), Ui.dp(activity, 14), Ui.dp(activity, 10))
+            isClickable = !sealedAlready
+            addView(sealHintTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val sealBtn = Ui.noBreak(TextView(activity).apply {
+                text = if (sealedAlready) "SEALED \u2713" else "Seal Day"
+                typeface = Ui.MONO
+                textSize = 10.5f
+                setTextColor(if (sealedAlready) Ui.GOLD else Ui.CTA_FG)
+                background = Ui.roundRect(if (sealedAlready) Color.TRANSPARENT else Ui.CTA_BG, Ui.dpf(activity, 99f))
+                setPadding(Ui.dp(activity, 11), Ui.dp(activity, 6), Ui.dp(activity, 11), Ui.dp(activity, 6))
+            })
+            addView(sealBtn)
+            setOnClickListener {
+                if (ArchiveStore.isDaySealed(activity, todayKey)) return@setOnClickListener
+                ArchiveStore.sealDay(activity, todayKey)
+                ArchiveAudio.playStampThud(activity)
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                sealBtn.text = "SEALED \u2713"
+                sealBtn.setTextColor(Ui.GOLD)
+                sealBtn.background = null
+                sealHintTv.text = "Day sealed \u00B7 Tomorrow\u2019s Contract unlocks at dawn"
+                sealHintTv.setTextColor(Ui.GOLD)
+                background = Ui.cardBg(activity, Ui.GOLD_SOFT, 16, Ui.GOLD_BORDER)
+                isClickable = false
+            }
+        }
+        card.addView(sealCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(activity, 10)
+        })
+
         card.addView(priorityCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(activity, 12)
+            topMargin = Ui.dp(activity, 10)
         })
 
         val dialogScroll = ScrollView(activity).apply {

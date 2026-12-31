@@ -2,6 +2,11 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.1 - 2026-12-31
+- Three archive pieces are now 3D: the astrolabe (cel_11), the seal (cel_12) and the shield (cel_13) open as a model that turns under your finger instead of a flat plate.
+- The models are generated procedurally (about 71-255 KB each), plain glTF 2.0 with PBR metallic-roughness, no Draco and no KTX2, so gltfio 1.71.5 loads them directly.
+- The other 36 plates are unchanged, and so are the dispatch, the draft sketches, Shield Bounty and the passport.
+
 ## 7.0 "Obsidian" - 2026-12-31
 - The night sky is gone. In its place the Obsidian Archive: 39 public-domain plates from The Met (CC0) to collect.
 - A completed session earns a Sealed Dispatch, at most three a day; longer sessions earn more.

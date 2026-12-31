@@ -222,8 +222,8 @@
       "width": 720,
       "height": 960,
       "bytes": 39842,
-      "is3d": false,
-      "model": null
+      "is3d": true,
+      "model": "archive/models/trophy_astrolabe.glb"
     },
     {
       "id": "cel_12",
@@ -240,8 +240,8 @@
       "width": 720,
       "height": 960,
       "bytes": 38890,
-      "is3d": false,
-      "model": null
+      "is3d": true,
+      "model": "archive/models/trophy_seal.glb"
     },
     {
       "id": "cel_13",
@@ -258,8 +258,8 @@
       "width": 720,
       "height": 960,
       "bytes": 43900,
-      "is3d": false,
-      "model": null
+      "is3d": true,
+      "model": "archive/models/trophy_shield.glb"
     },
     {
       "id": "fol_01",

@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='54' versionName='7.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='55' versionName='7.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,15 +157,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.0.0
-          name: Awareness 7.0 Obsidian
+          tag_name: v7.1.0
+          name: Awareness 7.1 Obsidian
           body: |
-            نسخة 7.0 «Obsidian»: الأرشيف بدل السماء.
-            - **الأرشيف:** ٣٩ لوحة من متحف الميتروبوليتان، ملك عام (CC0)، بتتجمّع من تركيزك.
-            - **الظرف المختوم:** كل جلسة كاملة بتطلع ظرف، بحد أقصى ٣ في اليوم، والجلسة الأطول بتدي أكتر.
-            - **الفتح:** تمزّق الظرف بإيدك، بيطلع صوت واهتزاز خفيف، وبيبان لوحة أو واحدة من المئة حديث.
-            - **مسودة:** لو خرجت من الجلسة بدري، بتتسجل مسودة من غير أي ظرف.
-            - **مكافأة الحماية:** لما تمسك نفسك وما تروحش للشاشة الرئيسية، الختم البرونزي بيكمل لحد ٥ من ٥.
-            - **جواز التركيز:** سجل اللي جمعته، وإزاي الأرشيف كبر مع الوقت.
-            - **النسخة الاحتياطية:** الأرشيف بيتحفظ معاها.
+            نسخة 7.1: ثلاث قطع في الأرشيف بقت مجسّمة.
+            - **مجسّمة:** ساعة فلكية، وختم مذهّب، ودرع أورانيا — بتتشال من الظرف زي غيرها، بس بتتعرض في شاشة الفحص مجسّم بيتلف بدل الصورة.
+            - **الملس:** لمعة الفويل بتتحرك مع حركة الإيد، والقطعة بتلف ٣٦٠ درجة.
+            - **الباقي زي ما هو:** الـ٣٦ لوحة التانية صور مسطحة، والظرف والمسودة ومكافأة الحماية وجواز التركيز مفيش فيهم أي تغيير.
           files: app/build/outputs/apk/debug/app-debug.apk

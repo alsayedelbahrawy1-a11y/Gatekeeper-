@@ -1142,7 +1142,8 @@ object Ui {
             ctx.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
-        return enabled.contains(ctx.packageName)
+        // بنطابق اسم الحزمة متبوعًا بشرطة مائلة، عشان تطبيق تاني اسمه بيبدأ بنفس الاسم ميتحسبش.
+        return enabled.split(':').any { it.trim().startsWith(ctx.packageName + "/") }
     }
 
     fun canDrawOverlays(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)

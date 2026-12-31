@@ -74,6 +74,8 @@ class SessionActivity : Activity() {
     private var flowSceneRef: FlowSceneView? = null
     private var flowStyleChipRef: TextView? = null
     private var holdEndAction: (() -> Unit)? = null
+    /** نص الزرار الأصلي (Hold to end / Hold to finish) عشان الإلغاء يرجّعه زي ما كان. */
+    private var holdEndBaseLabel: String = "Hold to end"
 
     private var launchRitualRef: LaunchRitualView? = null
     private var launchRitualCancelled = false
@@ -140,7 +142,7 @@ class SessionActivity : Activity() {
             lp.width = 0
             fill.layoutParams = lp
         }
-        holdEndLabelRef?.text = "Hold to end"
+        holdEndLabelRef?.text = holdEndBaseLabel
     }
 
     private fun performEndEarly() {
@@ -719,9 +721,12 @@ class SessionActivity : Activity() {
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 val newEnd = Prefs.addSessionMinutes(this@SessionActivity, 5)
-                if (newEnd > System.currentTimeMillis()) {
-                    SessionAlarm.schedule(this@SessionActivity, newEnd)
+                if (newEnd <= System.currentTimeMillis()) {
+                    // الوقت كان خلص فعلاً: بنكمّل لشاشة الإتمام بدل ما نقف على 00:00.
+                    completeSessionAndBreak(alert = true)
+                    return@setOnClickListener
                 }
+                SessionAlarm.schedule(this@SessionActivity, newEnd)
                 val totalMin = Prefs.getSessionMinutes(this@SessionActivity).coerceAtLeast(1)
                 sceneView?.setSessionDurationMs(totalMin * 60_000L)
                 val active = Prefs.isSessionActive(this@SessionActivity)
@@ -742,6 +747,7 @@ class SessionActivity : Activity() {
         onConfirm: (() -> Unit)? = null
     ): FrameLayout {
         holdEndAction = onConfirm
+        holdEndBaseLabel = labelText
         val fill = View(this).apply {
             background = Ui.roundRect(
                 Color.parseColor("#55D9756B"),

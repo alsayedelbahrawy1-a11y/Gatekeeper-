@@ -531,6 +531,12 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        // Season Note بيتحفظ بعد ٤٠٠ مللي؛ لو خرجنا أسرع من كده بنحفظه دلوقتي بدل ما يضيع.
+        seasonSaveRunnable?.let { task ->
+            handler.removeCallbacks(task)
+            seasonSaveRunnable = null
+            task.run()
+        }
         handler.removeCallbacks(liveTick)
         handler.removeCallbacks(searchDebounceRunnable)
         tickerActive = false

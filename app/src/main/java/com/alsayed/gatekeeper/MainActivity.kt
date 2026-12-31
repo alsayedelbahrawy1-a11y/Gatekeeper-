@@ -92,6 +92,7 @@ class MainActivity : Activity() {
     private var seasonSaveRunnable: Runnable? = null
 
     private val appIconCache = ConcurrentHashMap<String, Drawable>()
+    private var appsRefreshToken = 0
     private val missingIconPkgs = ConcurrentHashMap.newKeySet<String>()
     private val appIconViews = HashMap<String, ImageView>()
     private var iconLoaderToken = 0
@@ -693,7 +694,23 @@ class MainActivity : Activity() {
     }
 
     private fun refreshInstalledApps() {
-        val apps = loadLaunchableApps()
+        // أول تحميل بيتم متزامن عشان الشاشة متفضلش فاضية، وبعد كده بنحدّث في الخلفية
+        // والقائمة القديمة بتفضل معروضة لحد ما الجديدة توصل.
+        if (allApps.isEmpty()) {
+            applyInstalledApps(loadLaunchableApps())
+            return
+        }
+        val token = ++appsRefreshToken
+        Thread {
+            val apps = loadLaunchableApps()
+            runOnUiThread {
+                if (token != appsRefreshToken || isFinishing || isDestroyed) return@runOnUiThread
+                applyInstalledApps(apps)
+            }
+        }.start()
+    }
+
+    private fun applyInstalledApps(apps: List<Pair<String, String>>) {
         allApps = apps
         if (apps.isNotEmpty()) {
             val installed = apps.mapTo(HashSet(apps.size)) { it.second }

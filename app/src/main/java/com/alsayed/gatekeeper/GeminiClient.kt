@@ -480,8 +480,10 @@ object GeminiClient {
     }
 
     private fun enforceAntiLoop(verdict: Verdict, quickPasses1h: Int): Verdict {
-        if (quickPasses1h >= 3 && verdict.decision == "YES" && verdict.minutes in 1..3) {
-            val guardReply = "خدت 3 تصاريح سريعة للتطبيق ده في آخر ساعة — لازم تقف هنا شوية عشان متدخلش في حلقة تشتت."
+        // الحارس بيمنع أي تصريح جديد بعد ٣ تصاريح في الساعة، مش التصاريح القصيرة بس،
+        // عشان مفيش طريقة تلتف حواليه بطلب ٤ أو ٥ دقايق.
+        if (quickPasses1h >= 3 && verdict.decision == "YES") {
+            val guardReply = "خدت 3 تصاريح للتطبيق ده في آخر ساعة — لازم تقف هنا شوية عشان متدخلش في حلقة تشتت."
             return Verdict(
                 decision = "NO",
                 minutes = 0,
@@ -493,17 +495,22 @@ object GeminiClient {
     }
 
     private fun parse(answer: String, allowClarify: Boolean): Verdict {
-        val upper = answer.uppercase()
         val decision = parseDecision(answer, allowClarify)
-        val minutesMatch = Regex("MINUTES\\s*:?\\s*(\\d{1,3})").find(upper)
-        val minutes = if (decision == "YES") {
-            (minutesMatch?.groupValues?.get(1)?.toIntOrNull() ?: 5).coerceIn(1, 60)
-        } else {
-            0
+        // الدقايق بتتقرأ من السطر اللي بيبدأ بـ MINUTES بس، مش من أي كلمة MINUTES في نص الرد.
+        val minutesLine = answer.lineSequence()
+            .map { it.trim().trimStart('*', '-', '_', '>', '#', '`', ' ') }
+            .firstOrNull { it.uppercase().startsWith("MINUTES") }
+        val parsedMinutes = minutesLine?.let {
+            Regex("^MINUTES" + "\\s*[:\\-]?\\s*(\\d{1,3})")
+                .find(it.uppercase())?.groupValues?.get(1)?.toIntOrNull()
         }
+        val rawMinutes = if (decision == "YES") (parsedMinutes ?: 5).coerceIn(0, 60) else 0
+        // YES بصفر دقيقة معناها مفيش تصريح فعلي، فبترجع NO.
+        val effectiveDecision = if (decision == "YES" && rawMinutes <= 0) "NO" else decision
+        val minutes = if (effectiveDecision == "YES") rawMinutes.coerceAtLeast(1) else 0
         val replyMatch = Regex("REPLY\\s*:?\\s*(.+)", RegexOption.DOT_MATCHES_ALL).find(answer)
         val reply = replyMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: answer.trim()
-        return Verdict(decision, minutes, reply, answer.trim())
+        return Verdict(effectiveDecision, minutes, reply, answer.trim())
     }
 }

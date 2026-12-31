@@ -15,6 +15,8 @@ object TicketTearAudio {
 
     private const val SAMPLE_RATE = 44100
     private val executor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var tickBusy = false
 
     private val attributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -137,10 +139,18 @@ object TicketTearAudio {
     }
 
     fun playFiberTick() {
+        // السحب السريع بيدخل ١٢ تكة ورا بعض؛ لو التكة اللي قبلها لسه شغّالة بنتخطاها
+        // عشان صوت التمزّق النهائي ميتأخرش.
+        if (tickBusy) return
+        tickBusy = true
         executor.execute {
-            ensureBuffers()
-            val pcm = tickPcm ?: return@execute
-            playStaticBuffer(pcm, 0.65f, 60L)
+            try {
+                ensureBuffers()
+                val pcm = tickPcm ?: return@execute
+                playStaticBuffer(pcm, 0.65f, 60L)
+            } finally {
+                tickBusy = false
+            }
         }
     }
 

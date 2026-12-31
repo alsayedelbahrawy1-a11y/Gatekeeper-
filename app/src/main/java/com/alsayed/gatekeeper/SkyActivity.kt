@@ -11,11 +11,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.airbnb.lottie.LottieAnimationView
-import com.airbnb.lottie.LottieDrawable
 
 /**
  * سماء النجوم: لوحة غامقة بلون التطبيق، النجوم اللي اتجمّعت، والمستوى واللقب وغبار النجوم.
@@ -51,13 +48,7 @@ class SkyActivity : Activity() {
         }
         this.root = root
 
-        val starry = LottieAnimationView(this).apply {
-            setAnimation(R.raw.starry)
-            repeatCount = LottieDrawable.INFINITE
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.20f
-            playAnimation()
-        }
+        val starry = LottieViews.view(this, R.raw.starry, loop = true, alphaValue = 0.20f)
         root.addView(
             starry,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -213,13 +204,7 @@ class SkyActivity : Activity() {
             background = ColorDrawable(Color.argb(150, 7, 8, 10))
             isClickable = true
         }
-        val constellation = LottieAnimationView(this).apply {
-            setAnimation(R.raw.constellation)
-            repeatCount = 0
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.95f
-            playAnimation()
-        }
+        val constellation = LottieViews.view(this, R.raw.constellation, loop = false, alphaValue = 0.95f)
         overlay.addView(
             constellation,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SkyActivity, 280), Gravity.CENTER)

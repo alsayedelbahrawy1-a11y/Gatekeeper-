@@ -16,7 +16,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import com.airbnb.lottie.LottieAnimationView
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -1726,11 +1725,7 @@ class SessionActivity : Activity() {
             )
             setPadding(Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 14), Ui.dp(this@SessionActivity, 6))
             addView(
-                LottieAnimationView(this@SessionActivity).apply {
-                    setAnimation(R.raw.sparkle)
-                    repeatCount = 0
-                    playAnimation()
-                },
+                LottieViews.view(this@SessionActivity, R.raw.sparkle, loop = false),
                 LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 40), Ui.dp(this@SessionActivity, 40))
             )
             addView(LinearLayout(this@SessionActivity).apply {
@@ -1783,12 +1778,7 @@ class SessionActivity : Activity() {
             isClickable = true
         }
         overlay.addView(
-            LottieAnimationView(this).apply {
-                setAnimation(R.raw.constellation)
-                repeatCount = 0
-                alpha = 0.95f
-                playAnimation()
-            },
+            LottieViews.view(this, R.raw.constellation, loop = false, alphaValue = 0.95f),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SessionActivity, 260), Gravity.CENTER)
         )
         overlay.addView(LinearLayout(this).apply {

@@ -117,7 +117,9 @@ class MainActivity : Activity() {
         openDialogs.clear()
     }
 
-    private lateinit var contentHost: FrameLayout
+    private lateinit var tabPager: TabPagerView
+    private val pageHosts = ArrayList<FrameLayout>(5)
+    private val pageBuiltSigs = Array(5) { "" }
     private lateinit var tabContainers: List<LinearLayout>
     private var tabBarWrapRef: FrameLayout? = null
     private var tabBarScrimRef: View? = null
@@ -179,7 +181,7 @@ class MainActivity : Activity() {
         } else {
             val receiptDate = Ui.safeDateKey(intent?.getStringExtra(EXTRA_OPEN_RECEIPT_DATE))
             if (receiptDate != null) {
-                currentTab = 1
+                currentTab = STATS_TAB
                 pendingReceiptOpenDate = receiptDate
             } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
                 currentTab = SETTINGS_TAB
@@ -196,7 +198,8 @@ class MainActivity : Activity() {
         refreshInstalledApps()
         skipNextAppRefresh = true
         buildShell(isColdStart = savedInstanceState == null)
-        renderCurrentTab()
+        ensurePageBuilt(currentTab)
+        tabPager.setCurrentItem(currentTab, smooth = false)
         pendingReceiptOpenDate?.let { date ->
             pendingReceiptOpenDate = null
             handler.post { openReceiptPreview(date) }
@@ -218,7 +221,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (currentTab == 1 && statsStack.size > 1) {
+        if (currentTab == STATS_TAB && statsStack.size > 1) {
             popStatsScreen()
             return
         }
@@ -248,7 +251,18 @@ class MainActivity : Activity() {
         } else {
             refreshInstalledApps()
         }
-        renderCurrentTab()
+        if (::tabPager.isInitialized) {
+            if (pendingPermissionsScroll ||
+                pageHosts[currentTab].childCount == 0 ||
+                pageBuiltSigs[currentTab] != computeUiSig()
+            ) {
+                rebuildPage(currentTab)
+            } else if (currentTab == TODAY_TAB) {
+                updateLiveTimers()
+            } else if (currentTab == APPS_TAB) {
+                populateAppsList()
+            }
+        }
         if (pendingPermissionsScroll) {
             pendingPermissionsScroll = false
             scrollToPermissions()
@@ -262,28 +276,19 @@ class MainActivity : Activity() {
         setIntent(intent)
         val receiptDate = Ui.safeDateKey(intent.getStringExtra(EXTRA_OPEN_RECEIPT_DATE))
         if (receiptDate != null) {
-            currentTab = 1
             resetStatsStack()
-            updateTabStyles()
-            renderCurrentTab()
-            restartTicker()
+            selectTab(STATS_TAB, smooth = true)
             openReceiptPreview(receiptDate)
             return
         }
         if (intent.getBooleanExtra(EXTRA_SHOW_FOCUS, false)) {
-            currentTab = FOCUS_TAB
-            updateTabStyles()
-            renderCurrentTab()
-            restartTicker()
+            selectTab(FOCUS_TAB, smooth = true)
             return
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false)) {
-            currentTab = SETTINGS_TAB
             accPermissionsOpen = true
             pendingPermissionsScroll = true
-            updateTabStyles()
-            renderCurrentTab()
-            restartTicker()
+            selectTab(SETTINGS_TAB, smooth = false)
             pendingPermissionsScroll = false
             scrollToPermissions()
         }
@@ -314,7 +319,7 @@ class MainActivity : Activity() {
         val name = queryDisplayName(uri) ?: "Custom audio"
         Prefs.setSoundCustom(this, uri.toString(), name)
         Toast.makeText(this, "Custom audio saved: $name", Toast.LENGTH_SHORT).show()
-        if (currentTab == SETTINGS_TAB) renderSettingsTab()
+        refreshTab(SETTINGS_TAB)
     }
 
     private fun queryDisplayName(uri: Uri): String? {
@@ -511,7 +516,8 @@ class MainActivity : Activity() {
                     }
                     restoredDialog.show()
                     trackDialog(restoredDialog)
-                    renderCurrentTab()
+                    invalidateAllPages()
+                    refreshTab()
                 }.onFailure { err ->
                     trackDialog(
                         AlertDialog.Builder(this)
@@ -677,7 +683,7 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed || token != iconLoaderToken) return@runOnUiThread
                 appIconCache.putAll(loaded)
                 missingIconPkgs.addAll(missing)
-                if (currentTab == 2 && loaded.isNotEmpty()) {
+                if (loaded.isNotEmpty()) {
                     loaded.forEach { (pkg, drawable) ->
                         appIconViews[pkg]?.setImageDrawable(drawable)
                     }
@@ -727,6 +733,10 @@ class MainActivity : Activity() {
             appIconCache.keys.retainAll(keep)
             missingIconPkgs.retainAll(keep)
             preloadAppIcons(apps.map { it.second })
+            if (::tabPager.isInitialized && appsListContainerRef != null) {
+                populateAppsList()
+                invalidatePage(APPS_TAB)
+            }
         }
     }
 
@@ -750,9 +760,38 @@ class MainActivity : Activity() {
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.34f)
         }
 
-        contentHost = FrameLayout(this)
+        pageHosts.clear()
+        for (i in 0 until 5) {
+            pageHosts.add(FrameLayout(this))
+            pageBuiltSigs[i] = ""
+        }
+
+        tabPager = TabPagerView(this).apply {
+            setPages(pageHosts)
+            onPageWillShow = { idx -> ensurePageBuilt(idx) }
+            onPageScrolled = { pos ->
+                val indicator = tabIndicatorRef
+                if (indicator != null && tabCellWidthPx > 0) {
+                    indicator.animate().cancel()
+                    indicator.translationX = pos * tabCellWidthPx.toFloat()
+                }
+            }
+            onPageSelected = { idx ->
+                val changed = currentTab != idx
+                currentTab = idx
+                if (changed) {
+                    ensurePageBuilt(idx)
+                    updateTabStyles(animateIndicator = false)
+                    tabContainers.getOrNull(idx)?.let { item ->
+                        (item.getChildAt(0) as? VectorIconView)?.playTabAnimation()
+                    }
+                    swipeEnabled = (idx != STATS_TAB || statsStack.size <= 1)
+                    restartTicker()
+                }
+            }
+        }
         root.addView(
-            contentHost,
+            tabPager,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
@@ -833,15 +872,10 @@ class MainActivity : Activity() {
                     IconAnim.tapBounce(this)
                     iconView.playTabAnimation()
                     if (currentTab != idx) {
-                        val slideDir = if (idx > currentTab) 1 else -1
-                        currentTab = idx
-                        if (idx == 1) resetStatsStack()
-                        updateTabStyles(animateIndicator = true)
-                        renderCurrentTab(slideDir)
-                        restartTicker()
-                    } else if (idx == 1 && statsStack.size > 1) {
+                        selectTab(idx, smooth = true)
+                    } else if (idx == STATS_TAB && statsStack.size > 1) {
                         resetStatsStack()
-                        renderStatsCurrent()
+                        rebuildPage(STATS_TAB)
                     }
                 }
             }
@@ -928,10 +962,14 @@ class MainActivity : Activity() {
     private fun resetStatsStack() {
         statsStack.clear()
         statsStack.add(StatsScreen.Overview)
+        if (::tabPager.isInitialized && currentTab == STATS_TAB) {
+            tabPager.swipeEnabled = true
+        }
     }
 
     private fun pushStatsScreen(screen: StatsScreen) {
         statsStack.add(screen)
+        if (::tabPager.isInitialized) tabPager.swipeEnabled = false
         renderStatsCurrent()
     }
 
@@ -939,53 +977,136 @@ class MainActivity : Activity() {
         if (statsStack.size > 1) {
             statsStack.removeAt(statsStack.lastIndex)
         }
+        if (::tabPager.isInitialized) tabPager.swipeEnabled = statsStack.size <= 1
         renderStatsCurrent()
     }
 
-    private fun renderCurrentTab(slideDir: Int = 0) {
-        handler.removeCallbacks(searchDebounceRunnable)
-        statsLoadToken++
-        openWindowTimerRefs.clear()
-        openWindowDrainRefs.clear()
-        appIconViews.clear()
-        sessionCtaTextRef = null
-        appsCountLabelRef = null
-        appsListContainerRef = null
-        focusEndsRef = null
-        settingsScrollRef = null
-        permissionsCardRef = null
-        when (currentTab) {
-            0 -> renderTodayTab()
-            1 -> renderStatsCurrent()
-            2 -> renderAppsTab()
-            3 -> renderFocusTab()
-            4 -> renderSettingsTab()
-        }
-        contentHost.getChildAt(0)?.let { child ->
-            child.animate().cancel()
-            if (slideDir != 0) {
-                val dist = if (contentHost.width > 0) contentHost.width * 0.28f else Ui.dpf(this, 96f)
-                child.alpha = 0.25f
-                child.translationY = 0f
-                child.translationX = slideDir * dist
-                child.animate()
-                    .alpha(1f)
-                    .translationX(0f)
-                    .setDuration(300L)
-                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
-                    .start()
-            } else {
-                child.alpha = 0f
-                child.translationX = 0f
-                child.translationY = Ui.dpf(this, 8f)
-                child.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(220L)
-                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
-                    .start()
+    private var sigCacheValue = ""
+    private var sigCacheAt = 0L
+
+    /** بصمة مختصرة لحالة الواجهة؛ الصفحة بتتبني من جديد بس لما البصمة تتغير. */
+    private fun computeUiSig(): String {
+        val now = System.currentTimeMillis()
+        if (sigCacheValue.isNotEmpty() && now - sigCacheAt < 400L) return sigCacheValue
+        val (permsReady, permsTotal) = permissionsProgress()
+        val activeUnlocks = selectedPackages.count { Prefs.getExpiry(this, it) > now }
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+        val statsKey = statsStack.joinToString(",") { s ->
+            when (s) {
+                is StatsScreen.AppDetail -> "d:" + s.pkg
+                is StatsScreen.AllApps -> "a"
+                is StatsScreen.Lifetime -> "l"
+                else -> "o"
             }
         }
+        val sig = listOf(
+            today,
+            Prefs.themeMode(this),
+            Ui.resolveIsLight(this),
+            Prefs.focusMinutesToday(this),
+            Prefs.blocksToday(this),
+            Prefs.passesToday(this),
+            Prefs.passMinutesToday(this),
+            Prefs.dailyGoalMinutes(this),
+            Prefs.streakCount(this),
+            Prefs.isRestShieldReady(this),
+            selectedPackages.sorted().joinToString(","),
+            activeUnlocks,
+            Prefs.isSessionActive(this),
+            Prefs.isSessionPaused(this),
+            Prefs.isFlowActive(this),
+            Prefs.isFlowPaused(this),
+            Prefs.isBreakActive(this),
+            Prefs.pendingBreakPlan(this) != null,
+            Prefs.continueTask(this),
+            Prefs.tomorrowPriority(this),
+            Prefs.getTemplates(this).size,
+            permsReady,
+            permsTotal,
+            AppPermissions.dndPolicyState(this).name,
+            selectedDayIdx,
+            appsFilter,
+            searchQuery,
+            statsKey
+        ).joinToString("|")
+        sigCacheValue = sig
+        sigCacheAt = now
+        return sig
+    }
+
+    private fun invalidateAllPages() {
+        for (i in pageBuiltSigs.indices) pageBuiltSigs[i] = ""
+    }
+
+    private fun invalidatePage(tabIdx: Int) {
+        if (tabIdx in pageBuiltSigs.indices) pageBuiltSigs[tabIdx] = ""
+    }
+
+    private fun setPageView(tabIdx: Int, view: View) {
+        val host = pageHosts.getOrNull(tabIdx) ?: return
+        host.removeAllViews()
+        host.addView(
+            view,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+    }
+
+    private fun ensurePageBuilt(tabIdx: Int) {
+        if (tabIdx !in 0..4 || tabIdx >= pageHosts.size) return
+        if (pageHosts[tabIdx].childCount == 0 || pageBuiltSigs[tabIdx] != computeUiSig()) {
+            rebuildPage(tabIdx)
+        }
+    }
+
+    private fun rebuildPage(tabIdx: Int) {
+        if (tabIdx !in 0..4 || tabIdx >= pageHosts.size) return
+        when (tabIdx) {
+            TODAY_TAB -> {
+                openWindowTimerRefs.clear()
+                openWindowDrainRefs.clear()
+                sessionCtaTextRef = null
+                renderTodayTab()
+            }
+            STATS_TAB -> {
+                statsLoadToken++
+                renderStatsCurrent()
+            }
+            APPS_TAB -> {
+                handler.removeCallbacks(searchDebounceRunnable)
+                appIconViews.clear()
+                appsCountLabelRef = null
+                appsListContainerRef = null
+                renderAppsTab()
+            }
+            FOCUS_TAB -> {
+                focusEndsRef = null
+                renderFocusTab()
+            }
+            SETTINGS_TAB -> {
+                settingsScrollRef = null
+                permissionsCardRef = null
+                renderSettingsTab()
+            }
+        }
+        pageBuiltSigs[tabIdx] = computeUiSig()
+    }
+
+    /** يعيد بناء تاب واحد لو محتاجه، من غير ما يلمس باقي الصفحات المحفوظة. */
+    private fun refreshTab(tabIdx: Int = currentTab) {
+        if (tabIdx !in 0..4 || tabIdx >= pageHosts.size) return
+        invalidatePage(tabIdx)
+        if (tabIdx == currentTab) rebuildPage(tabIdx)
+    }
+
+    private fun selectTab(idx: Int, smooth: Boolean = true, animateIndicator: Boolean = false) {
+        if (idx !in 0..4) return
+        if (idx == STATS_TAB && currentTab != STATS_TAB) resetStatsStack()
+        currentTab = idx
+        ensurePageBuilt(idx)
+        tabPager.swipeEnabled = (idx != STATS_TAB || statsStack.size <= 1)
+        tabPager.setCurrentItem(idx, smooth = smooth)
+        updateTabStyles(animateIndicator = animateIndicator)
+        restartTicker()
     }
 
     private fun newTabScroll(): Pair<ScrollView, LinearLayout> {
@@ -1212,11 +1333,8 @@ class MainActivity : Activity() {
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    currentTab = SETTINGS_TAB
                     accPermissionsOpen = true
-                    updateTabStyles()
-                    renderCurrentTab()
-                    restartTicker()
+                    selectTab(SETTINGS_TAB, smooth = false)
                     scrollToPermissions()
                 }
                 addView(
@@ -1468,11 +1586,8 @@ class MainActivity : Activity() {
                     setTextColor(Ui.SAGE)
                     isClickable = true
                     setOnClickListener {
-                        currentTab = 1
                         resetStatsStack()
-                        updateTabStyles()
-                        renderCurrentTab()
-                        restartTicker()
+                        selectTab(STATS_TAB, smooth = true)
                     }
                 }))
             })
@@ -1553,8 +1668,7 @@ class MainActivity : Activity() {
         scrollFrame.addView(fadeStrip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 18), Gravity.TOP))
 
         outer.addView(scrollFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        contentHost.removeAllViews()
-        contentHost.addView(outer)
+        setPageView(TODAY_TAB, outer)
     }
 
     private fun renderStatsCurrent() {
@@ -1573,7 +1687,7 @@ class MainActivity : Activity() {
                     val dates = sessions.map { it.date }.distinct().sortedDescending().take(60)
                     val tasksByDate = dates.map { it to HistoryStore.groupedTasksForDate(appCtx, it) }
                     runOnUiThread {
-                        if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                        if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
                         val view = StatsSubViews.buildLifetimeDetailView(
                             this,
                             lifetime,
@@ -1584,8 +1698,7 @@ class MainActivity : Activity() {
                             onBack = { popStatsScreen() },
                             onOpenReceipt = { date -> openReceiptPreview(date) }
                         )
-                        contentHost.removeAllViews()
-                        contentHost.addView(view)
+                        setPageView(STATS_TAB, view)
                     }
                 }.start()
             }
@@ -1593,7 +1706,7 @@ class MainActivity : Activity() {
                 Thread {
                     val apps = HistoryStore.appSummaries(appCtx)
                     runOnUiThread {
-                        if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                        if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
                         val view = StatsSubViews.buildAllAppsDetailView(
                             this,
                             apps,
@@ -1601,8 +1714,7 @@ class MainActivity : Activity() {
                             onBack = { popStatsScreen() },
                             onOpenApp = { app -> pushStatsScreen(StatsScreen.AppDetail(app.pkg, app.appLabel)) }
                         )
-                        contentHost.removeAllViews()
-                        contentHost.addView(view)
+                        setPageView(STATS_TAB, view)
                     }
                 }.start()
             }
@@ -1611,7 +1723,7 @@ class MainActivity : Activity() {
                     val summary = HistoryStore.appSummaries(appCtx).firstOrNull { it.pkg == screen.pkg }
                     val checkIns = HistoryStore.checkInsForApp(appCtx, screen.pkg)
                     runOnUiThread {
-                        if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                        if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
                         val view = StatsSubViews.buildSingleAppDetailView(
                             this,
                             summary?.appLabel ?: screen.appLabel,
@@ -1620,8 +1732,7 @@ class MainActivity : Activity() {
                             checkIns,
                             onBack = { popStatsScreen() }
                         )
-                        contentHost.removeAllViews()
-                        contentHost.addView(view)
+                        setPageView(STATS_TAB, view)
                     }
                 }.start()
             }
@@ -1638,6 +1749,7 @@ class MainActivity : Activity() {
         val totalBlocks = week.sumOf { it.blocks }
         val totalPasses = week.sumOf { it.passes }
         val avgFocus = if (week.isNotEmpty()) (totalFocus.toFloat() / week.size.toFloat()).roundToInt() else 0
+        val avgColor = if (Ui.isLight) Color.parseColor("#4A677D") else Color.parseColor("#94B4CC")
         val bestDay = week.maxByOrNull { it.focusMinutes }
         val hasAnyData = totalFocus > 0 || totalPassMin > 0 || totalBlocks > 0
         val safeSel = selectedDayIdx.coerceIn(0, (week.size - 1).coerceAtLeast(0))
@@ -1704,6 +1816,10 @@ class MainActivity : Activity() {
                 addView(Ui.dotLabel(act, Ui.SAGE, "Focus", Ui.MUTED, 11.5f))
                 addView(View(act), LinearLayout.LayoutParams(Ui.dp(act, 12), 1))
                 addView(Ui.dotLabel(act, Ui.ALLOW, "Allowed", Ui.MUTED, 11.5f))
+                if (avgFocus > 0) {
+                    addView(View(act), LinearLayout.LayoutParams(Ui.dp(act, 12), 1))
+                    addView(Ui.dotLabel(act, avgColor, "Avg", Ui.MUTED, 11.5f))
+                }
             })
             if (week.isNotEmpty()) {
                 addView(GroupedWeekChartView(act, week, goalMin, safeSel) { idx ->
@@ -1966,7 +2082,11 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(Ui.capsLabel(act, "Goal & Average", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(Ui.pillAction(act, "Edit Goal") {
-                    trackDialog(Ui.showGoalEditorDialog(act) { renderStatsCurrent() })
+                    trackDialog(Ui.showGoalEditorDialog(act) {
+                        invalidatePage(TODAY_TAB)
+                        invalidatePage(STATS_TAB)
+                        rebuildPage(STATS_TAB)
+                    })
                 })
             })
             addView(LinearLayout(act).apply {
@@ -1997,8 +2117,7 @@ class MainActivity : Activity() {
             addView(goalTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 6)))
         }, cardLp(12))
 
-        contentHost.removeAllViews()
-        contentHost.addView(scroll)
+        setPageView(STATS_TAB, scroll)
 
         val appCtx = applicationContext
         Thread {
@@ -2007,7 +2126,7 @@ class MainActivity : Activity() {
             val cross = HistoryStore.crossAppContext(appCtx, "")
             val ft = HistoryStore.followThrough30d(appCtx)
             runOnUiThread {
-                if (isFinishing || isDestroyed || token != statsLoadToken || currentTab != 1) return@runOnUiThread
+                if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
                 lifetimeSubTv.text = "${Ui.formatDuration(lifetime.totalFocusMinutes)} total \u00B7 Best streak ${lifetime.bestStreak}d"
 
                 val peakLabel = cross.peakFocusWindow.ifBlank { "Need 5+ sessions" }
@@ -2052,6 +2171,13 @@ class MainActivity : Activity() {
                         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 5) }
                     )
                 })
+
+                patternsBodyHolder.addView(
+                    DailyRhythmWaveView(act, cross.focusByHour30d, cross.driftByHour30d),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 118)).apply {
+                        bottomMargin = Ui.dp(act, 8)
+                    }
+                )
 
                 patternsBodyHolder.addView(TextView(act).apply {
                     text = if (ftTotal > 0) {
@@ -2206,7 +2332,7 @@ class MainActivity : Activity() {
                 emptyMap<String, AppTodayStats>()
             }
             runOnUiThread {
-                if (isFinishing || isDestroyed || currentTab != 2) return@runOnUiThread
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 appsTodayMap = map
                 populateAppsList()
             }
@@ -2222,8 +2348,7 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        contentHost.removeAllViews()
-        contentHost.addView(scroll)
+        setPageView(APPS_TAB, scroll)
     }
 
     private fun populateAppsList() {
@@ -2310,13 +2435,10 @@ class MainActivity : Activity() {
                 val openDetail = VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 1.9f).apply {
                     isClickable = true
                     setOnClickListener {
-                        currentTab = 1
                         statsStack.clear()
                         statsStack.add(StatsScreen.Overview)
                         statsStack.add(StatsScreen.AppDetail(pkg, label))
-                        updateTabStyles()
-                        renderCurrentTab()
-                        restartTicker()
+                        selectTab(STATS_TAB, smooth = true)
                     }
                 }
                 row.addView(openDetail, LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)).apply {
@@ -3056,8 +3178,7 @@ class MainActivity : Activity() {
         }
         refreshFocusUi()
 
-        contentHost.removeAllViews()
-        contentHost.addView(scroll)
+        setPageView(FOCUS_TAB, scroll)
     }
 
     private fun accordionCard(
@@ -3995,8 +4116,7 @@ class MainActivity : Activity() {
             })
         }, cardLp(12))
 
-        contentHost.removeAllViews()
-        contentHost.addView(scroll)
+        setPageView(SETTINGS_TAB, scroll)
     }
 
     companion object {
@@ -4004,8 +4124,11 @@ class MainActivity : Activity() {
         const val EXTRA_SHOW_FOCUS = "show_focus_tab"
         const val EXTRA_OPEN_RECEIPT_DATE = "open_receipt_date"
         const val EXTRA_SKIP_SPLASH = "skip_splash"
-        private const val SETTINGS_TAB = 4
+        private const val TODAY_TAB = 0
+        private const val STATS_TAB = 1
+        private const val APPS_TAB = 2
         private const val FOCUS_TAB = 3
+        private const val SETTINGS_TAB = 4
 
         private const val REQ_PICK_AUDIO = 5101
         private const val REQ_EXPORT_BACKUP = 5102

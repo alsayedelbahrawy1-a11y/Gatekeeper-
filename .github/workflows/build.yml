@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='48' versionName='5.8'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='49' versionName='5.9'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -84,7 +84,7 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BreakAlarmService SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith HadithTicket LaunchRitualView TicketTearAudio DailyReceipt ReceiptLine ReceiptModel TimelineEvent AppMemoryStats CrossAppContext WeeklyDigest WeeklyDigestModel; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BreakAlarmService SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith HadithTicket LaunchRitualView TicketTearAudio DailyReceipt ReceiptLine ReceiptModel TimelineEvent AppMemoryStats CrossAppContext WeeklyDigest WeeklyDigestModel TabPagerView DailyRhythmWaveView; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
@@ -146,14 +146,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.8.0
-          name: Awareness 5.8.0
+          tag_name: v5.9.0
+          name: Awareness 5.9.0
           body: |
-            نسخة 5.8: صقل الواجهة والحركة · هالة الساعة اتشالت، أيقونات جديدة، وتفاعل أنعم.
-            - **الشاشات:** الهالة اللي كانت ورا الساعة واللوجو اتشالت من شاشة الجلسة وFlow والبريك، فالخلفية المتحركة بقت متّصلة.
-            - **اللمس:** تموّج خفيف على الأزرار وحدود أوضح في الوضع الفاتح.
-            - **الإيصال:** تبديل `Day | Week` في مكان واحد، و`Tomorrow's Priority` بقى تحت الإيصال بدل الإعدادات، ومفيش `Loading…` عالق.
-            - **تذكرة الحديث:** اختيار `Cream / Obsidian` للتذكرة نفسها من غير ما يغيّر ثيم التطبيق.
-            - **الجلسة:** الأزرار بتختفي لوحدها بعد ٥ ثواني، والعدادات بأرقام ثابتة العرض، وشريط التابات بقى بينزلق، وتقليب الصفحات أفقي.
-            - **أيقونات:** WAVE وSPEAKER وSPEAKER_OFF، واللوجو بقى أكبر في شاشات البريك والإتمام.
+            نسخة 5.9: تابات محفوظة بتتبدّل من غير إعادة بناء، وساعة اللاندسكيب بقت مقاسها مظبوط.
+            - **التابات:** `TabPagerView` بيبني كل تاب مرة واحدة ويحتفظ بيه، فالتنقّل بقى فوري، والسحب الأفقي بيحرّك نفس مؤشّر التابات، ومفيش أنيميشنين بيتخانقوا.
+            - **الجلسة (لاندسكيب):** الساعة بقت 60sp من غير `includeFontPadding` فمفيش قطع، والأزرار 48dp حوالين علامة الـ88dp. البورتريه زي ما هو.
+            - **الإحصائيات:** خط `Avg` متقطّع مع مفتاح في رسم الأسبوع، وموجة الإيقاع اليومي (Peak / Drift على 24 ساعة) في كارت الأنماط.
+            - **الكاش:** كل صفحة بتتبني تاني لما بصمة الحالة تتغير (جلسة، بلوكات، تصاريح، ثيم، هدف، يوم مختار)، والإحصاءات بتتحدّث لما الجلسة تخلص أو بلوك يتسجّل.
           files: app/build/outputs/apk/debug/app-debug.apk

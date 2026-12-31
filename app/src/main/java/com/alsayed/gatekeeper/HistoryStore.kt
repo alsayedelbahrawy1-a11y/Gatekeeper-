@@ -77,7 +77,9 @@ data class CrossAppContext(
     val weakDriftWindow: String, // مثال: "23:00-03:00" أو "" لو بيانات قليلة
     val todayDoneAllApps: Int,
     val todayCutoffAllApps: Int,
-    val todayDriftedAllApps: Int
+    val todayDriftedAllApps: Int,
+    val focusByHour30d: IntArray = IntArray(24),
+    val driftByHour30d: IntArray = IntArray(24)
 )
 
 data class TaskSummary(
@@ -766,7 +768,9 @@ object HistoryStore {
                 weakDriftWindow = weakWin,
                 todayDoneAllApps = tDone,
                 todayCutoffAllApps = tCutoff,
-                todayDriftedAllApps = tDrift
+                todayDriftedAllApps = tDrift,
+                focusByHour30d = focusByHour,
+                driftByHour30d = driftByHour
             )
         }
     }

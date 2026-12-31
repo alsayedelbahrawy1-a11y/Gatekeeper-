@@ -3,8 +3,11 @@ package com.alsayed.gatekeeper
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
@@ -84,6 +87,169 @@ class ActivityHeatmapView(
             if (i == days.lastIndex) {
                 canvas.drawRoundRect(rect, rad, rad, todayStroke)
             }
+        }
+    }
+}
+
+class DailyRhythmWaveView(
+    context: Context,
+    focusByHour: IntArray,
+    driftByHour: IntArray
+) : View(context) {
+
+    private val focusSeries = smoothCircular(focusByHour)
+    private val driftSeries = smoothCircular(driftByHour)
+    private val hasFocus = focusByHour.any { it > 0 }
+    private val hasDrift = driftByHour.any { it > 0 }
+
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = Ui.dpf(context, 0.75f)
+    }
+    private val focusLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = Ui.dpf(context, 2.1f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val driftLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = Ui.dpf(context, 1.85f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = Ui.MONO
+        textSize = Ui.dpf(context, 9.5f)
+    }
+    private val strokePath = Path()
+    private val fillPath = Path()
+
+    private fun smoothCircular(raw: IntArray): FloatArray {
+        val cur = FloatArray(24) { if (it < raw.size) raw[it].toFloat() else 0f }
+        val tmp = FloatArray(24)
+        repeat(2) {
+            for (h in 0 until 24) {
+                val prev = cur[(h + 23) % 24]
+                val next = cur[(h + 1) % 24]
+                tmp[h] = prev * 0.22f + cur[h] * 0.56f + next * 0.22f
+            }
+            for (h in 0 until 24) cur[h] = tmp[h]
+        }
+        return cur
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, Ui.dp(context, 118))
+    }
+
+    private fun drawSmoothWave(
+        canvas: Canvas,
+        values: FloatArray,
+        maxVal: Float,
+        left: Float,
+        right: Float,
+        top: Float,
+        bottom: Float,
+        color: Int,
+        linePaint: Paint,
+        drawPeakDot: Boolean
+    ) {
+        val w = right - left
+        val h = bottom - top
+        val xs = FloatArray(24)
+        val ys = FloatArray(24)
+        var peakIdx = 0
+        for (i in 0 until 24) {
+            xs[i] = left + (i / 23f) * w
+            val norm = (values[i] / maxVal).coerceIn(0f, 1f)
+            ys[i] = bottom - norm * h
+            if (values[i] > values[peakIdx]) peakIdx = i
+        }
+
+        strokePath.reset()
+        strokePath.moveTo(xs[0], ys[0])
+        for (i in 0 until 23) {
+            val cx = (xs[i] + xs[i + 1]) * 0.5f
+            strokePath.cubicTo(cx, ys[i], cx, ys[i + 1], xs[i + 1], ys[i + 1])
+        }
+
+        fillPath.reset()
+        fillPath.addPath(strokePath)
+        fillPath.lineTo(right, bottom)
+        fillPath.lineTo(left, bottom)
+        fillPath.close()
+
+        fillPaint.shader = LinearGradient(
+            0f, top, 0f, bottom,
+            intArrayOf(
+                Color.argb(66, Color.red(color), Color.green(color), Color.blue(color)),
+                Color.argb(0, Color.red(color), Color.green(color), Color.blue(color))
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(fillPath, fillPaint)
+        fillPaint.shader = null
+
+        linePaint.color = color
+        canvas.drawPath(strokePath, linePaint)
+
+        if (drawPeakDot && values[peakIdx] > 0.01f) {
+            haloPaint.color = Color.argb(56, Color.red(color), Color.green(color), Color.blue(color))
+            canvas.drawCircle(xs[peakIdx], ys[peakIdx], Ui.dpf(context, 7.5f), haloPaint)
+            dotPaint.color = color
+            canvas.drawCircle(xs[peakIdx], ys[peakIdx], Ui.dpf(context, 3.2f), dotPaint)
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val padL = Ui.dpf(context, 4f)
+        val padR = Ui.dpf(context, 4f)
+        val top = Ui.dpf(context, 14f)
+        val bottom = h - Ui.dpf(context, 24f)
+
+        gridPaint.color = Ui.LINE_STRONG
+        canvas.drawLine(padL, bottom, w - padR, bottom, gridPaint)
+        gridPaint.color = Ui.LINE
+        val midY = top + (bottom - top) * 0.5f
+        canvas.drawLine(padL, midY, w - padR, midY, gridPaint)
+
+        val axisLabels = listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18", 23 to "24")
+        axisPaint.color = Ui.DIM
+        for ((idx, label) in axisLabels) {
+            val x = padL + (idx / 23f) * (w - padL - padR)
+            if (idx in listOf(6, 12, 18)) {
+                canvas.drawLine(x, top, x, bottom, gridPaint)
+            }
+            axisPaint.textAlign = when (idx) {
+                0 -> Paint.Align.LEFT
+                23 -> Paint.Align.RIGHT
+                else -> Paint.Align.CENTER
+            }
+            canvas.drawText(label, x, h - Ui.dpf(context, 7f), axisPaint)
+        }
+
+        if (hasFocus) {
+            val maxFocus = (focusSeries.maxOrNull() ?: 1f).coerceAtLeast(1f)
+            drawSmoothWave(canvas, focusSeries, maxFocus, padL, w - padR, top, bottom, Ui.SAGE, focusLinePaint, true)
+        }
+        if (hasDrift) {
+            val maxDrift = (driftSeries.maxOrNull() ?: 1f).coerceAtLeast(1f)
+            drawSmoothWave(canvas, driftSeries, maxDrift, padL, w - padR, top, bottom, Ui.RED, driftLinePaint, true)
+        }
+        if (!hasFocus && !hasDrift) {
+            val idleWave = FloatArray(24) { i ->
+                (0.28f + 0.14f * kotlin.math.sin(i * 0.55)).toFloat()
+            }
+            drawSmoothWave(canvas, idleWave, 1f, padL, w - padR, top, bottom, Ui.LINE_STRONG, driftLinePaint, false)
         }
     }
 }

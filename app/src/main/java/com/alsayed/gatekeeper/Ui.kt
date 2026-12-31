@@ -1797,11 +1797,22 @@ class GroupedWeekChartView(
 
     init {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
+        val avgMinutes = if (days.isNotEmpty()) {
+            (days.sumOf { it.focusMinutes }.toFloat() / days.size.toFloat()).roundToInt()
+        } else {
+            0
+        }
         val maxData = days.maxOfOrNull { maxOf(it.focusMinutes, it.passMinutes) } ?: 0
-        val maxScale = maxOf((goalMinutes * 1.15f).roundToInt(), maxData, 60)
+        val maxScale = maxOf((goalMinutes * 1.15f).roundToInt(), maxData, avgMinutes, 60)
         val maxBarPx = Ui.dp(context, 110)
         val labelZonePx = Ui.dp(context, 24)
         val goalPx = ((goalMinutes.toFloat() / maxScale.toFloat()) * maxBarPx).roundToInt().coerceIn(Ui.dp(context, 10), maxBarPx)
+        val avgPx = if (avgMinutes > 0) {
+            ((avgMinutes.toFloat() / maxScale.toFloat()) * maxBarPx).roundToInt().coerceIn(Ui.dp(context, 6), maxBarPx)
+        } else {
+            -1
+        }
+        val avgColor = if (Ui.isLight) Color.parseColor("#4A677D") else Color.parseColor("#94B4CC")
 
         val goalTag = TextView(context).apply {
             text = "Goal ${Ui.formatDuration(goalMinutes)}"
@@ -1815,7 +1826,24 @@ class GroupedWeekChartView(
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         )
-        val tagReservePx = goalTag.measuredWidth + Ui.dp(context, 6)
+        val avgTag = if (avgMinutes > 0) {
+            TextView(context).apply {
+                text = "Avg ${Ui.formatDuration(avgMinutes)}"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 10.5f
+                setTextColor(avgColor)
+                setPadding(Ui.dp(context, 4), 0, 0, 0)
+                Ui.noBreak(this)
+            }.also {
+                it.measure(
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                )
+            }
+        } else {
+            null
+        }
+        val tagReservePx = maxOf(goalTag.measuredWidth, avgTag?.measuredWidth ?: 0) + Ui.dp(context, 6)
         val tagHalfH = goalTag.measuredHeight / 2
 
         val dashLine = DashedGoalLineView(context)
@@ -1824,8 +1852,32 @@ class GroupedWeekChartView(
             marginEnd = tagReservePx
         })
 
+        var goalLabelMargin = (labelZonePx + goalPx - tagHalfH).coerceAtLeast(labelZonePx)
+        if (avgTag != null && avgPx >= 0) {
+            val avgLine = DashedAvgLineView(context, avgColor)
+            addView(avgLine, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(context, 2), Gravity.BOTTOM).apply {
+                bottomMargin = labelZonePx + avgPx
+                marginEnd = tagReservePx
+            })
+            var avgLabelMargin = (labelZonePx + avgPx - tagHalfH).coerceAtLeast(labelZonePx)
+            val minGap = avgTag.measuredHeight + Ui.dp(context, 2)
+            if (abs(avgLabelMargin - goalLabelMargin) < minGap) {
+                if (avgPx <= goalPx) {
+                    avgLabelMargin = (goalLabelMargin - minGap).coerceAtLeast(labelZonePx)
+                    if (goalLabelMargin - avgLabelMargin < minGap) {
+                        goalLabelMargin = (avgLabelMargin + minGap).coerceAtMost(labelZonePx + maxBarPx - tagHalfH)
+                    }
+                } else {
+                    avgLabelMargin = (goalLabelMargin + minGap).coerceAtMost(labelZonePx + maxBarPx - tagHalfH)
+                }
+            }
+            addView(avgTag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+                bottomMargin = avgLabelMargin
+            })
+        }
+
         addView(goalTag, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-            bottomMargin = (labelZonePx + goalPx - tagHalfH).coerceAtLeast(labelZonePx)
+            bottomMargin = goalLabelMargin
         })
 
         val colsRow = LinearLayout(context).apply {
@@ -1910,7 +1962,20 @@ class DashedGoalLineView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        paint.color = if (Ui.isLight) Color.argb(115, 68, 100, 55) else Color.argb(115, 198, 213, 176)
+        paint.color = if (Ui.isLight) Color.argb(128, 68, 100, 55) else Color.argb(120, 198, 213, 176)
+        val y = height * 0.5f
+        canvas.drawLine(0f, y, width.toFloat(), y, paint)
+    }
+}
+
+class DashedAvgLineView(context: Context, private val lineColor: Int) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(175, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor))
+        strokeWidth = Ui.dpf(context, 1.15f)
+        pathEffect = DashPathEffect(floatArrayOf(Ui.dpf(context, 2.5f), Ui.dpf(context, 4f)), 0f)
+    }
+
+    override fun onDraw(canvas: Canvas) {
         val y = height * 0.5f
         canvas.drawLine(0f, y, width.toFloat(), y, paint)
     }

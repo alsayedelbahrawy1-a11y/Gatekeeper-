@@ -1064,7 +1064,7 @@ class SessionActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 16))
+            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 10))
         }
 
         val header = TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
@@ -1118,7 +1118,8 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 78f
+            textSize = 60f
+            includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.START
@@ -1126,16 +1127,16 @@ class SessionActivity : Activity() {
         }
         val sub = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
+            textSize = 12f
             setTextColor(flowSubColor())
             gravity = Gravity.START
-            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
+            setPadding(0, Ui.dp(this@SessionActivity, 2), 0, Ui.dp(this@SessionActivity, 4))
             Ui.noBreak(this)
         }
         subtitleTv = sub
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
-            bottomMargin = Ui.dp(this@SessionActivity, 8)
+            bottomMargin = Ui.dp(this@SessionActivity, 4)
         })
         root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1145,8 +1146,8 @@ class SessionActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(View(this@SessionActivity), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(buildFlowPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)))
-            addView(buildFlowHoldButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 164), Ui.dp(this@SessionActivity, 52)).apply {
+            addView(buildFlowPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 48), Ui.dp(this@SessionActivity, 48)))
+            addView(buildFlowHoldButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 160), Ui.dp(this@SessionActivity, 48)).apply {
                 marginStart = Ui.dp(this@SessionActivity, 10)
             })
         }
@@ -1422,7 +1423,7 @@ class SessionActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 16))
+            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 10))
         }
 
         // في اللاندسكيب، TitleHeaderRow بيسيب الاتنين في صف واحد لو المكان كافي:
@@ -1473,7 +1474,8 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 78f
+            textSize = 60f
+            includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.START
@@ -1481,17 +1483,17 @@ class SessionActivity : Activity() {
         }
         val sub = TextView(this).apply {
             typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
+            textSize = 12f
             setTextColor(sessionSubColor())
             gravity = Gravity.START
-            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 10))
+            setPadding(0, Ui.dp(this@SessionActivity, 2), 0, Ui.dp(this@SessionActivity, 4))
             Ui.noBreak(this)
         }
         subtitleTv = sub
 
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
-            bottomMargin = Ui.dp(this@SessionActivity, 8)
+            bottomMargin = Ui.dp(this@SessionActivity, 4)
         })
         root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1501,16 +1503,15 @@ class SessionActivity : Activity() {
         chromeViews.add(track)
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
-        // صف الأزرار في اللاندسكيب (الميتاداتا فوق في الهيدر، مفيش بيل تحت).
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(View(this@SessionActivity), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(buildPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)))
-            addView(buildHoldToEndButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 164), Ui.dp(this@SessionActivity, 52)).apply {
+            addView(buildPauseButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 48), Ui.dp(this@SessionActivity, 48)))
+            addView(buildHoldToEndButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 160), Ui.dp(this@SessionActivity, 48)).apply {
                 marginStart = Ui.dp(this@SessionActivity, 10)
             })
-            addView(buildAddFiveButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 52), Ui.dp(this@SessionActivity, 52)).apply {
+            addView(buildAddFiveButton(), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 48), Ui.dp(this@SessionActivity, 48)).apply {
                 marginStart = Ui.dp(this@SessionActivity, 10)
             })
         }

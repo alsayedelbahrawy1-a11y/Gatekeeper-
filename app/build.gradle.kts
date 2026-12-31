@@ -15,8 +15,8 @@ android {
         applicationId = "com.alsayed.gatekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "5.10"
+        versionCode = 51
+        versionName = "5.11"
     }
 
     signingConfigs {

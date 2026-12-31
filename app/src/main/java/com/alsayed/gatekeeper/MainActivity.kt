@@ -3328,7 +3328,6 @@ class MainActivity : Activity() {
                 textSize = 29f
                 setTextColor(Ui.TEXT)
             }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.statusBadge(act, "$permsReady/$permsTotal Ready", permsReady == permsTotal))
         })
 
         // Appearance

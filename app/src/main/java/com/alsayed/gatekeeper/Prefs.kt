@@ -1079,7 +1079,23 @@ object Prefs {
         val minutes = s.getInt(KEY_PENDING_BREAK_MINUTES, 0)
         if (minutes <= 0) return null
         val setAt = s.getLong(KEY_PENDING_BREAK_AT, 0L)
-        if (setAt <= 0L || System.currentTimeMillis() - setAt > PENDING_BREAK_TTL_MS) return null
+        if (setAt <= 0L || System.currentTimeMillis() - setAt > PENDING_BREAK_TTL_MS) {
+            // الاستراحة المعلّقة عدّى عليها أكتر من ٣ ساعات: مفاتيحها بتتشال بدل ما تفضل سايبة.
+            if (setAt > 0L) {
+                s.edit()
+                    .remove(KEY_PENDING_BREAK_MINUTES)
+                    .remove(KEY_PENDING_BREAK_LONG)
+                    .remove(KEY_PENDING_BREAK_SESSION)
+                    .remove(KEY_PENDING_BREAK_DONE)
+                    .remove(KEY_PENDING_BREAK_AT)
+                    .remove(KEY_PENDING_BREAK_TASK)
+                    .remove(KEY_PENDING_BREAK_SESSION_ID)
+                    .remove(KEY_PENDING_BREAK_TASK_DONE)
+                    .remove(KEY_PENDING_BREAK_FROM_FLOW)
+                    .apply()
+            }
+            return null
+        }
         return BreakPlan(
             minutes,
             s.getBoolean(KEY_PENDING_BREAK_LONG, false),

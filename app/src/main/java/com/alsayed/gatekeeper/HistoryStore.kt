@@ -719,8 +719,18 @@ object HistoryStore {
             var sessionCount30d = 0
             for (s in sessions) {
                 if (s.timestamp >= cut30d) {
-                    cal.timeInMillis = s.timestamp
-                    focusByHour[cal.get(Calendar.HOUR_OF_DAY)] += s.minutes
+                    // الجلسة بتتوزّع على الساعات اللي اشتغلت فيها فعلاً، مش كلها في ساعة نهايتها.
+                    var remaining = s.minutes
+                    var cursor = s.timestamp - s.minutes * 60_000L
+                    while (remaining > 0) {
+                        cal.timeInMillis = cursor
+                        val hour = cal.get(Calendar.HOUR_OF_DAY)
+                        val hourEnd = cursor - (cursor % 3_600_000L) + 3_600_000L
+                        val slice = minOf(remaining, ((hourEnd - cursor) / 60_000L).toInt().coerceAtLeast(1))
+                        focusByHour[hour] += slice
+                        remaining -= slice
+                        cursor += slice * 60_000L
+                    }
                     sessionCount30d++
                 }
             }

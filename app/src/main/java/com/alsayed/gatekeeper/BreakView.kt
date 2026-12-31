@@ -353,7 +353,8 @@ internal class BreakCalmCanvasView(
             val steps = 68
             for (i in 0 until bands) {
                 val f = i / (bands - 1f)
-                val yc = h * lerp(0.69f, 0.82f, f)
+                // نفس الارتفاع الصافي المستخدم في تدرّج الموجات، مش الارتفاع الكلي.
+                val yc = usableH * lerp(0.69f, 0.82f, f)
                 val amp = lerp(16f, 24f, sin(f * piF)) * s
                 val spd = (if (i % 2 == 0) 0.22f else -0.17f) + i * 0.02f
                 val isHero = i == 0 || i == 2

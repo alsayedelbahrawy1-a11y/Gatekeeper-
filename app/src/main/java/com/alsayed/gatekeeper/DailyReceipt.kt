@@ -970,12 +970,15 @@ object DailyReceipt {
             currentDate = targetDate
             updateNavLabels()
             val token = ++renderToken
+            // بندى الإيصال القديم شفافية خفيفة لحد ما الجديد يخلص، بدل ما الشاشة تفضل ساكتة.
+            previewImg.alpha = 0.35f
             Thread {
                 val model = buildModel(appCtx, targetDate)
                 activity.runOnUiThread {
                     if (!dialog.isShowing || token != renderToken) return@runOnUiThread
                     loadedModel = model
                     rerender(slideDir)
+                    previewImg.alpha = 1f
                 }
             }.start()
         }
@@ -1087,6 +1090,8 @@ object DailyReceipt {
                 toggles.visibility = View.GONE
                 if (loadedWeeklyModel != null) {
                     renderWeekly()
+                } else if (weeklyLoading) {
+                    previewImg.alpha = 0.35f
                 } else if (!weeklyLoading) {
                     weeklyLoading = true
                     val anchor = currentDate
@@ -1101,6 +1106,7 @@ object DailyReceipt {
                             if (wm == null) return@runOnUiThread
                             loadedWeeklyModel = wm
                             if (showingWeekly) renderWeekly()
+                            previewImg.alpha = 1f
                         }
                     }.start()
                 }
@@ -1167,6 +1173,11 @@ object DailyReceipt {
             setPadding(0, Ui.dp(activity, 12), 0, 0)
         }
         actionRow.addView(Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
+            // لسه بيرسم: بنقول للمستخدم بدل ما الزرار يسكت من غير أي رد فعل.
+            if ((showingWeekly && loadedWeeklyModel == null) || (!showingWeekly && loadedModel == null)) {
+                Toast.makeText(activity, "Still rendering \u00B7 one moment", Toast.LENGTH_SHORT).show()
+                return@pillAction
+            }
             if (showingWeekly) {
                 val wm = loadedWeeklyModel ?: return@pillAction
                 if (onRequestSaveWeekly != null) {

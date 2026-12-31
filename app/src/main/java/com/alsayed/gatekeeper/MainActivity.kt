@@ -1069,7 +1069,8 @@ class MainActivity : Activity() {
                     Prefs.isBreakActive(this),
                     Prefs.pendingBreakPlan(this) != null,
                     permsReady,
-                    permsTotal
+                    permsTotal,
+                    ArchiveStore.signature(this)
                 ).joinToString("|")
             }
             FOCUS_TAB -> listOf(
@@ -1105,7 +1106,8 @@ class MainActivity : Activity() {
                     Prefs.dailyGoalMinutes(this),
                     Prefs.streakCount(this),
                     selectedDayIdx,
-                    statsKey
+                    statsKey,
+                    ArchiveStore.signature(this)
                 ).joinToString("|")
             }
             APPS_TAB -> listOf(
@@ -1593,80 +1595,97 @@ class MainActivity : Activity() {
                 })
             }
         }
-        // سماء النجوم: تقدّم التركيز المتراكم، وباب الدخول للسما الكاملة.
-        val skyStars = SkyStore.stars(act)
-        val skyDust = SkyStore.stardust(act)
-        val skyLevel = SkyStore.levelFor(skyDust)
-        val skyTitle = SkyStore.titleFor(skyLevel)
-        val skyProgress = SkyStore.levelProgress(skyDust)
-        val skyCard = LinearLayout(act).apply {
+        val ownedArchive = ArchiveStore.unlockedCount(act)
+        val totalArchive = ArchiveCatalog.totalCollectibles(act)
+        val pendingDispatches = ArchiveStore.pendingCount(act)
+        val deflectionsToday = ArchiveStore.deflectionsToday(act)
+        val archiveCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(act, Ui.SURFACE, 22)
-            setPadding(Ui.dp(act, 14), Ui.dp(act, 14), Ui.dp(act, 14), Ui.dp(act, 14))
+            background = Ui.cardBg(
+                act,
+                if (pendingDispatches > 0) Ui.GOLD_SOFT else Ui.SURFACE,
+                22,
+                if (pendingDispatches > 0) Ui.GOLD_BORDER else Ui.LINE
+            )
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 14))
             isClickable = true
             isFocusable = true
             setOnClickListener {
                 IconAnim.tapBounce(this)
-                startActivity(Intent(this@MainActivity, SkyActivity::class.java))
+                if (pendingDispatches > 0) {
+                    startActivity(Intent(this@MainActivity, DispatchActivity::class.java))
+                } else {
+                    startActivity(Intent(this@MainActivity, ArchiveActivity::class.java))
+                }
             }
         }
-        val skyPreview = FrameLayout(act).apply {
-            background = Ui.roundRect(Color.parseColor(if (Ui.isLight) "#101208" else "#0A0C0A"), Ui.dpf(act, 16f))
-            clipToOutline = true
-        }
-        skyPreview.addView(
-            SkyView(act).apply {
-                animateTwinkle = false
-                setStars(skyStars)
-            },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        )
-        skyCard.addView(
-            skyPreview,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 92))
-        )
-        skyCard.addView(LinearLayout(act).apply {
+        archiveCard.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(act, 11), 0, 0)
+            addView(MeridianMarkView(act, if (pendingDispatches > 0) MeridianState.COMPLETE else MeridianState.IDLE, 0.8f), LinearLayout.LayoutParams(Ui.dp(act, 26), Ui.dp(act, 26)).apply {
+                marginEnd = Ui.dp(act, 10)
+            })
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.noBreak(TextView(act).apply {
-                    text = "Level $skyLevel \u00B7 $skyTitle"
+                    text = if (pendingDispatches > 0) "$pendingDispatches Sealed Dispatch${if (pendingDispatches == 1) "" else "es"}" else "The Obsidian Archive"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
-                    setTextColor(Ui.TEXT)
+                    setTextColor(if (pendingDispatches > 0) Ui.GOLD else Ui.TEXT)
                 }))
                 addView(Ui.noBreak(TextView(act).apply {
-                    text = if (skyStars.isEmpty()) {
-                        "Finish a session to light your first star"
+                    text = if (pendingDispatches > 0) {
+                        "Tap to tear \u00B7 $ownedArchive/$totalArchive collected"
                     } else {
-                        "$skyDust stardust \u00B7 ${skyStars.size} stars"
+                        "$ownedArchive/$totalArchive collected \u00B7 Bounty $deflectionsToday/${ArchiveStore.DEFLECTIONS_FOR_SEAL}"
                     }
                     typeface = Ui.SANS
                     textSize = 11f
-                    setTextColor(Ui.DIM)
-                    setPadding(0, Ui.dp(act, 2), 0, 0)
+                    setTextColor(Ui.MUTED)
                 }))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)))
+            addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, if (pendingDispatches > 0) Ui.GOLD else Ui.DIM, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)))
         })
-        val skyTrack = LinearLayout(act).apply {
+        val recentPlates = ArchiveStore.recentUnlockedPlateIds(act, 3)
+        if (recentPlates.isNotEmpty()) {
+            val strip = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, Ui.dp(act, 10), 0, 0)
+            }
+            recentPlates.forEachIndexed { idx, pid ->
+                val pItem = ArchiveCatalog.itemById(act, pid) ?: return@forEachIndexed
+                val thumb = FrameLayout(act).apply {
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 10f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+                    clipToOutline = true
+                }
+                ArchiveCatalog.loadPlateBitmap(act, pItem.image, 240)?.let { bmp ->
+                    thumb.addView(ImageView(act).apply {
+                        setImageBitmap(bmp)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                    }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                }
+                strip.addView(thumb, LinearLayout.LayoutParams(0, Ui.dp(act, 56), 1f).apply {
+                    if (idx < recentPlates.lastIndex) marginEnd = Ui.dp(act, 6)
+                })
+            }
+            archiveCard.addView(strip)
+        }
+        val archTrack = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             background = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 3f))
             clipToOutline = true
         }
-        val skyRatio = if (skyProgress.third <= 0) 0f else (skyProgress.second.toFloat() / skyProgress.third.toFloat()).coerceIn(0f, 1f)
-        if (skyRatio > 0f) {
-            skyTrack.addView(View(act).apply { setBackgroundColor(Ui.GOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, skyRatio))
+        val archRatio = if (totalArchive <= 0) 0f else (ownedArchive.toFloat() / totalArchive.toFloat()).coerceIn(0f, 1f)
+        if (archRatio > 0f) {
+            archTrack.addView(View(act).apply { setBackgroundColor(Ui.GOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, archRatio))
         }
-        if (skyRatio < 1f) {
-            skyTrack.addView(View(act), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - skyRatio))
+        if (archRatio < 1f) {
+            archTrack.addView(View(act), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - archRatio))
         }
-        skyCard.addView(skyTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 3)).apply {
-            topMargin = Ui.dp(act, 9)
+        archiveCard.addView(archTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 3)).apply {
+            topMargin = Ui.dp(act, 10)
         })
-        body.addView(skyCard, cardLp(14))
+        body.addView(archiveCard, cardLp(14))
 
         body.addView(weekCard, cardLp(14))
 
@@ -2190,10 +2209,50 @@ class MainActivity : Activity() {
             addView(lifetimeSubTv)
         }
 
+        val archiveTile = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(act, Ui.GOLD_SOFT, 18, Ui.GOLD_BORDER)
+            setPadding(Ui.dp(act, 12), Ui.dp(act, 13), Ui.dp(act, 12), Ui.dp(act, 13))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                startActivity(Intent(this@MainActivity, ArchiveActivity::class.java))
+            }
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, Ui.dp(act, 9))
+                addView(FrameLayout(act).apply {
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 10f), Ui.GOLD_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
+                    addView(MeridianMarkView(act, MeridianState.COMPLETE, 1f), FrameLayout.LayoutParams(Ui.dp(act, 17), Ui.dp(act, 17), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(Ui.dp(act, 30), Ui.dp(act, 30)))
+                addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
+                addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.GOLD, strokeDp = 2.0f), LinearLayout.LayoutParams(Ui.dp(act, 14), Ui.dp(act, 14)))
+            })
+            addView(Ui.singleLineEllipsize(TextView(act).apply {
+                text = "Archive"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13f
+                setTextColor(Ui.TEXT)
+            }))
+            addView(Ui.singleLineEllipsize(TextView(act).apply {
+                text = "${ArchiveStore.unlockedCount(act)}/${ArchiveCatalog.totalCollectibles(act)}"
+                typeface = Ui.MONO
+                textSize = 10.5f
+                setTextColor(Ui.GOLD)
+                setPadding(0, Ui.dp(act, 1), 0, 0)
+            }))
+        }
+
         body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(receiptsTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 5) })
-            addView(activityLogTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 5) })
+            addView(archiveTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 4) })
+            addView(receiptsTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = Ui.dp(act, 2)
+                marginEnd = Ui.dp(act, 2)
+            })
+            addView(activityLogTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 4) })
         }, cardLp(12))
 
         // Zone 3: Patterns · 30d (visual first, minimal words)

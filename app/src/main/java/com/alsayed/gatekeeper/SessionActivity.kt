@@ -1702,117 +1702,63 @@ class SessionActivity : Activity() {
             )
         )
         setContentView(host)
-        showStarMoment(host)
+        showDispatchMoment(host)
     }
 
-    private fun showStarMoment(host: FrameLayout) {
-        val gained = Prefs.skyLastGain(this)
-        val gainedAt = Prefs.skyLastGainAt(this)
-        if (gained <= 0 || System.currentTimeMillis() - gainedAt > 180_000L) return
-        val level = SkyStore.level(this)
-        val title = SkyStore.titleFor(level)
-        val seen = Prefs.skyLastLevelSeen(this)
-        val levelUp = seen > 0 && level > seen
-
+    private fun showDispatchMoment(host: FrameLayout) {
+        val pending = ArchiveStore.pendingCount(this)
+        val (lastAt, lastLabel) = ArchiveStore.lastEarnedSummary(this)
+        if (pending <= 0 || System.currentTimeMillis() - lastAt > 180_000L) return
+        val dark = sessionIsDark()
         val chip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.roundRect(
-                Color.parseColor(if (darkLock()) "#1D2016" else "#FFFDF6"),
+                Color.parseColor(if (dark) "#211E14" else "#F7F0DE"),
                 Ui.dpf(this@SessionActivity, 99f),
-                Color.parseColor(if (darkLock()) "#3C4332" else "#D9D2BE"),
+                Ui.GOLD_BORDER,
                 Ui.dp(this@SessionActivity, 1).coerceAtLeast(1)
             )
-            setPadding(Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 14), Ui.dp(this@SessionActivity, 6))
-            addView(
-                LottieViews.view(this@SessionActivity, R.raw.sparkle, loop = false),
-                LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 40), Ui.dp(this@SessionActivity, 40))
-            )
+            setPadding(Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 14), Ui.dp(this@SessionActivity, 8))
+            isClickable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                startActivity(Intent(this@SessionActivity, DispatchActivity::class.java))
+            }
+            addView(MeridianMarkView(this@SessionActivity, MeridianState.COMPLETE, 1f), LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 24), Ui.dp(this@SessionActivity, 24)).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(Ui.dp(this@SessionActivity, 4), 0, 0, 0)
                 addView(Ui.noBreak(TextView(this@SessionActivity).apply {
-                    text = "Star born \u00B7 +$gained stardust"
+                    text = lastLabel.ifBlank { "Sealed Dispatch earned" }
                     typeface = Ui.SANS_MEDIUM
-                    textSize = 12.5f
+                    textSize = 12f
                     setTextColor(Ui.GOLD)
                 }))
                 addView(Ui.noBreak(TextView(this@SessionActivity).apply {
-                    text = "Level $level \u00B7 $title"
+                    text = "Tap to tear now \u00B7 or open later ($pending waiting)"
                     typeface = Ui.SANS
-                    textSize = 11f
-                    setTextColor(if (darkLock()) Color.parseColor("#C2CABA") else Color.parseColor("#52584B"))
+                    textSize = 10.5f
+                    setTextColor(if (dark) Color.parseColor("#C2CABA") else Color.parseColor("#52584B"))
                 }))
             })
         }
         host.addView(
             chip,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = Ui.dp(this@SessionActivity, 34)
+                topMargin = Ui.dp(this@SessionActivity, 38)
             }
         )
         chip.alpha = 0f
-        chip.translationY = -Ui.dpf(this@SessionActivity, 8f)
-        chip.animate().alpha(1f).translationY(0f).setDuration(280L).start()
+        chip.translationY = -Ui.dpf(this@SessionActivity, 10f)
+        chip.animate().alpha(1f).translationY(0f).setDuration(300L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             host.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         } else {
             host.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
-        handler.postDelayed({
-            chip.animate().alpha(0f).setDuration(420L).withEndAction {
-                (chip.parent as? android.view.ViewGroup)?.removeView(chip)
-            }.start()
-        }, 4200L)
-
-        if (levelUp) {
-            Prefs.setSkyLastLevelSeen(this, level)
-            showConstellationMoment(host, level, title)
-        }
     }
-
-    /** الكونستيليشن بيتكوّن مرة واحدة لحظة الترقية. */
-    private fun showConstellationMoment(host: FrameLayout, level: Int, title: String) {
-        val overlay = FrameLayout(this).apply {
-            background = ColorDrawable(Color.argb(140, 7, 8, 10))
-            isClickable = true
-        }
-        overlay.addView(
-            LottieViews.view(this, R.raw.constellation, loop = false, alphaValue = 0.95f),
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SessionActivity, 260), Gravity.CENTER)
-        )
-        overlay.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            addView(TextView(this@SessionActivity).apply {
-                text = "Level $level"
-                typeface = Ui.SERIF
-                textSize = 32f
-                setTextColor(Ui.CREAM)
-                gravity = Gravity.CENTER
-            })
-            addView(TextView(this@SessionActivity).apply {
-                text = title
-                typeface = Ui.SERIF
-                textSize = 18f
-                setTextColor(Ui.GOLD)
-                gravity = Gravity.CENTER
-            })
-        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        host.addView(
-            overlay,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        )
-        overlay.alpha = 0f
-        overlay.animate().alpha(1f).setDuration(240L).start()
-        handler.postDelayed({
-            overlay.animate().alpha(0f).setDuration(400L).withEndAction {
-                (overlay.parent as? android.view.ViewGroup)?.removeView(overlay)
-            }.start()
-        }, 3000L)
-    }
-
-    private fun darkLock(): Boolean = sessionIsDark()
 
     private fun showBreakScreen() {
         if (!Prefs.isBreakActive(this)) {

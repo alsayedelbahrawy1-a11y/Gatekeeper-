@@ -47,6 +47,7 @@ object BackupManager {
             put("days", daysObj)
             put("sessions", sessionsArr)
             put("checkins", checkInsArr)
+            put("archive", ArchiveStore.exportToJson(context))
         }
         return root.toString(2)
     }
@@ -167,6 +168,7 @@ object BackupManager {
 
             val apiKeyImported = Prefs.importPrefsJson(context, prefsObj, skipRuntimeTimers = liveNow)
             HistoryStore.restoreFromJson(context, daysObj, sessionsArr, checkInsArr)
+            root.optJSONObject("archive")?.let { ArchiveStore.restoreFromJson(context, it) }
             // مفاتيح آخر ٧ أيام مش جزء من الإعدادات، فبنعيد بناءها من الأيام المستعادة
             // عشان رسم الأسبوع في Today و Stats يظهر بدل ما يفضل فاضي.
             Prefs.importDayStatKeys(context, daysObj, skipToday = liveNow)

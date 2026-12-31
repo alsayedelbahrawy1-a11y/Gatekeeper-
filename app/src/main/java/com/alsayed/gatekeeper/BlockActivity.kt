@@ -1534,7 +1534,7 @@ class BlockActivity : Activity() {
             gravity = Gravity.CENTER
         }
         val revealSub = TextView(this).apply {
-            text = "Auto-locks cleanly at 00:00 ($minutes min)"
+            text = "Permit only \u00B7 0 Archive reward \u00B7 locks at 00:00 ($minutes min)"
             typeface = Ui.SANS
             textSize = 11.5f
             setTextColor(Ui.MUTED)
@@ -1987,6 +1987,19 @@ class BlockActivity : Activity() {
             }
         })
 
+        val defsToday = ArchiveStore.deflectionsToday(this)
+        ticket.addView(Ui.noBreak(TextView(this).apply {
+            text = if (defsToday >= ArchiveStore.DEFLECTIONS_FOR_SEAL) {
+                "Shield Bounty complete today (${defsToday}/${ArchiveStore.DEFLECTIONS_FOR_SEAL})"
+            } else {
+                "Shield Bounty: $defsToday/${ArchiveStore.DEFLECTIONS_FOR_SEAL} clean holds \u2192 Brass Seal"
+            }
+            typeface = Ui.MONO
+            textSize = 10f
+            setTextColor(Ui.TICKET_MUTED)
+            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 10))
+        }))
+
         ticket.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2238,6 +2251,17 @@ class BlockActivity : Activity() {
     }
 
     private fun goHomeAndFinish() {
+        val holdUntil = getHoldUntil(targetPkg)
+        if (targetPkg.isNotBlank() && holdUntil > System.currentTimeMillis()) {
+            val sealEarned = ArchiveStore.recordCleanDeflection(this, targetPkg, holdUntil)
+            if (sealEarned) {
+                android.widget.Toast.makeText(
+                    this,
+                    "5/5 Shield Bounty \u2014 Brass Seal Dispatch earned!",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
         val home = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK

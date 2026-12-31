@@ -54,12 +54,7 @@ object Prefs {
     private const val KEY_BREAK_ALARM_MIN = "break_alarm_ringing_minutes"
     private const val KEY_BREAK_ALARM_LONG = "break_alarm_ringing_is_long"
 
-    /** سماء التطبيق: النجوم وغبار النجوم وآخر مكافأة. */
-    private const val KEY_SKY_STARS = "sky_stars"
-    private const val KEY_SKY_STARDUST = "sky_stardust"
-    private const val KEY_SKY_LAST_GAIN = "sky_last_gain"
-    private const val KEY_SKY_LAST_GAIN_AT = "sky_last_gain_at"
-    private const val KEY_SKY_LAST_LEVEL = "sky_last_level_seen"
+
 
     /** عدّاد الجلسات الكاملة في اليوم، عشان استراحة كل ٤ جلسات. */
     private const val KEY_SESSIONS_DAY = "sessions_day"
@@ -346,6 +341,12 @@ object Prefs {
         if (elapsedMin < 1) return null
         addFocusMinutes(c, elapsedMin)
         HistoryStore.recordSession(c, sid, now, elapsedMin, elapsedMin, partial = false, task = task, taskDone = false)
+        if (elapsedMin >= ArchiveStore.MIN_SESSION_MINUTES) {
+            try {
+                ArchiveStore.recordSessionCompleted(c, sid, elapsedMin, clean = true, fromFlow = true)
+            } catch (_: Throwable) {
+            }
+        }
         if (task.isNotBlank()) setContinueTask(c, task)
         val done = noteCompletedSession(c)
         val isLong = done % SESSIONS_PER_LONG_BREAK == 0
@@ -790,6 +791,10 @@ object Prefs {
                 task = task,
                 taskDone = false
             )
+            try {
+                ArchiveStore.recordDraftSketch(c, sid, now, elapsed, total, task)
+            } catch (_: Throwable) {
+            }
             if (task.isNotBlank()) setContinueTask(c, task)
         }
         return elapsed
@@ -1098,13 +1103,17 @@ object Prefs {
             s.edit().putString(KEY_EXT_BASE_DAY, endDay).apply()
         }
 
-        // نجمة الجلسة: بتتولد هنا في نفس اللحظة الذرية اللي الجلسة بتخلص فيها،
-        // فمش مستنية إن حد يفتح التطبيق.
         try {
-            val starId = if (isExtension) "${sid}_x$end" else sid
-            val starMinutes = if (isExtension) pendingMinutes else loggedMinutes
-            if (starMinutes > 0) {
-                SkyStore.awardForSession(c, starId, starMinutes, sessionWasClean(c, end, starMinutes))
+            val awardId = if (isExtension) "${sid}_x$end" else sid
+            val awardMinutes = if (isExtension) pendingMinutes else loggedMinutes
+            if (awardMinutes >= ArchiveStore.MIN_SESSION_MINUTES) {
+                ArchiveStore.recordSessionCompleted(
+                    c,
+                    awardId,
+                    awardMinutes,
+                    sessionWasClean(c, end, awardMinutes),
+                    fromFlow = false
+                )
             }
         } catch (_: Throwable) {
         }
@@ -1715,39 +1724,6 @@ object Prefs {
         }
     }
 
-    // ---------- سماء التطبيق ----------
-
-    fun skyStarsRaw(c: Context): String = sp(c).getString(KEY_SKY_STARS, "") ?: ""
-
-    fun setSkyStarsRaw(c: Context, raw: String) {
-        sp(c).edit().putString(KEY_SKY_STARS, raw).apply()
-    }
-
-    fun skyStardust(c: Context): Int = sp(c).getInt(KEY_SKY_STARDUST, 0).coerceAtLeast(0)
-
-    fun setSkyStardust(c: Context, total: Int) {
-        sp(c).edit().putInt(KEY_SKY_STARDUST, total.coerceAtLeast(0)).apply()
-    }
-
-    /** آخر مكافأة اتاخدت: الغبار اللي اتضاف ووقته، عشان شاشة نهاية الجلسة تعرضها. */
-    fun setSkyLastAward(c: Context, gained: Int, level: Int) {
-        sp(c).edit()
-            .putInt(KEY_SKY_LAST_GAIN, gained.coerceAtLeast(0))
-            .putLong(KEY_SKY_LAST_GAIN_AT, System.currentTimeMillis())
-            .apply()
-    }
-
-    fun skyLastGain(c: Context): Int = sp(c).getInt(KEY_SKY_LAST_GAIN, 0)
-
-    fun skyLastGainAt(c: Context): Long = sp(c).getLong(KEY_SKY_LAST_GAIN_AT, 0L)
-
-    /** آخر مستوى اتشاف، عشان لحظة الترقية تتعرض مرة واحدة. */
-    fun skyLastLevelSeen(c: Context): Int = sp(c).getInt(KEY_SKY_LAST_LEVEL, 0)
-
-    fun setSkyLastLevelSeen(c: Context, level: Int) {
-        sp(c).edit().putInt(KEY_SKY_LAST_LEVEL, level.coerceAtLeast(0)).apply()
-    }
-
     fun exportPrefsJson(c: Context, includeApiKey: Boolean): JSONObject {
         val s = sp(c)
         val blockedArr = JSONArray()
@@ -1786,9 +1762,6 @@ object Prefs {
             put(KEY_STREAK_COUNT, s.getInt(KEY_STREAK_COUNT, 0))
             put(KEY_STREAK_GRACE_WEEK, s.getString(KEY_STREAK_GRACE_WEEK, "") ?: "")
             put(KEY_FAV_HADITHS, s.getString(KEY_FAV_HADITHS, "") ?: "")
-            put(KEY_SKY_STARS, skyStarsRaw(c))
-            put(KEY_SKY_STARDUST, skyStardust(c))
-            put(KEY_SKY_LAST_LEVEL, skyLastLevelSeen(c))
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))
             }
@@ -1851,24 +1824,6 @@ object Prefs {
         if (obj.has(KEY_RECEIPT_NOTIF_HOUR)) editor.putInt(KEY_RECEIPT_NOTIF_HOUR, obj.optInt(KEY_RECEIPT_NOTIF_HOUR, 22).coerceIn(0, 23))
         if (obj.has(KEY_RECEIPT_NOTIF_MINUTE)) editor.putInt(KEY_RECEIPT_NOTIF_MINUTE, obj.optInt(KEY_RECEIPT_NOTIF_MINUTE, 0).coerceIn(0, 59))
         if (obj.has(KEY_BEST_STREAK)) editor.putInt(KEY_BEST_STREAK, obj.optInt(KEY_BEST_STREAK, 0).coerceAtLeast(0))
-        if (obj.has(KEY_SKY_STARS)) {
-            val rawSky = obj.optString(KEY_SKY_STARS, "")
-            if (rawSky.isBlank()) {
-                editor.remove(KEY_SKY_STARS)
-            } else {
-                try {
-                    JSONArray(rawSky)
-                    editor.putString(KEY_SKY_STARS, rawSky)
-                } catch (_: Throwable) {
-                }
-            }
-        }
-        if (obj.has(KEY_SKY_STARDUST)) {
-            editor.putInt(KEY_SKY_STARDUST, obj.optInt(KEY_SKY_STARDUST, 0).coerceAtLeast(0))
-        }
-        if (obj.has(KEY_SKY_LAST_LEVEL)) {
-            editor.putInt(KEY_SKY_LAST_LEVEL, obj.optInt(KEY_SKY_LAST_LEVEL, 0).coerceAtLeast(0))
-        }
         if (obj.has(KEY_TEMPLATES)) {
             val rawTpl = obj.optString(KEY_TEMPLATES, "[]")
             try {

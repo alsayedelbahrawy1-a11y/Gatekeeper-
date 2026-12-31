@@ -17,6 +17,9 @@ android {
         targetSdk = 35
         versionCode = 53
         versionName = "6.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -55,5 +58,7 @@ dependencies {
     // NotificationManagerCompat.areNotificationsEnabled() لقراءة حالة إذن الإشعارات.
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
-    implementation("com.airbnb.android:lottie:6.4.0")
+    implementation("com.google.android.filament:filament-android:1.71.5")
+    implementation("com.google.android.filament:gltfio-android:1.71.5")
+    implementation("com.google.android.filament:filament-utils-android:1.71.5")
 }

@@ -76,6 +76,7 @@ class SessionActivity : Activity() {
     private var holdEndAction: (() -> Unit)? = null
 
     private var launchRitualRef: LaunchRitualView? = null
+    private var launchRitualCancelled = false
     private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
 
     /** جلسات Focus/Flow فاتحة افتراضياً في اللايت مود، إلا لو المستخدم ثبّتها غامقة. */
@@ -229,9 +230,10 @@ class SessionActivity : Activity() {
     }
 
     private fun showLaunchRitualAndStart(onStart: () -> Unit) {
+        launchRitualCancelled = false
         val ritual = LaunchRitualView(this, darkMode = sessionIsDark()) {
             launchRitualRef = null
-            if (!isFinishing && !isDestroyed) {
+            if (!isFinishing && !isDestroyed && !launchRitualCancelled) {
                 onStart()
             }
         }
@@ -305,6 +307,11 @@ class SessionActivity : Activity() {
         super.onResume()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
+        if (launchRitualCancelled) {
+            launchRitualCancelled = false
+            refreshScreen()
+            return
+        }
         val endedAt = Prefs.getSessionEnd(this)
         when {
             Prefs.isFlowActive(this) || Prefs.isFlowPaused(this) -> {
@@ -379,8 +386,11 @@ class SessionActivity : Activity() {
     }
 
     override fun onPause() {
-        launchRitualRef?.finishImmediately()
-        launchRitualRef = null
+        if (launchRitualRef != null) {
+            launchRitualRef?.cancel()
+            launchRitualRef = null
+            launchRitualCancelled = true
+        }
         cancelHoldToEnd()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
@@ -727,7 +737,11 @@ class SessionActivity : Activity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun buildHoldToEndButton(labelText: String = "Hold to end"): FrameLayout {
+    private fun buildHoldToEndButton(
+        labelText: String = "Hold to end",
+        onConfirm: (() -> Unit)? = null
+    ): FrameLayout {
+        holdEndAction = onConfirm
         val fill = View(this).apply {
             background = Ui.roundRect(
                 Color.parseColor("#55D9756B"),
@@ -898,8 +912,7 @@ class SessionActivity : Activity() {
     }
 
     private fun buildFlowHoldButton(): FrameLayout {
-        holdEndAction = { finishFlowSession() }
-        return buildHoldToEndButton("Hold to finish")
+        return buildHoldToEndButton("Hold to finish") { finishFlowSession() }
     }
 
     private fun buildFlowControls(): View {

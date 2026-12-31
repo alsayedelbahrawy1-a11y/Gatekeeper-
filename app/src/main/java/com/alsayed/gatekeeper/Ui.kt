@@ -48,6 +48,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 object Ui {
+    /** نسخة التطبيق من packageManager — المصدر الوحيد لرقم النسخة في الواجهة والتذاكر. */
+    fun appVersionName(ctx: Context): String = try {
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
+    } catch (_: Exception) {
+        ""
+    }
+
     /** الوضع الحالي بعد [applyTheme]: true لما الثيم فاتح. */
     var isLight: Boolean = false
 
@@ -964,7 +971,8 @@ object Ui {
         return wrap
     }
 
-    fun showGoalEditorDialog(activity: Activity, onSaved: (Int) -> Unit) {
+    fun showGoalEditorDialog(activity: Activity, onSaved: (Int) -> Unit): Dialog? {
+        if (activity.isFinishing || activity.isDestroyed) return null
         val current = Prefs.dailyGoalMinutes(activity).let { if (it <= 0) 120 else it }
         var picked = current
         val dialog = Dialog(activity)
@@ -1009,6 +1017,7 @@ object Ui {
         dialog.setContentView(frame)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.show()
+        return dialog
     }
 
     fun containsArabic(text: String): Boolean {
@@ -1139,7 +1148,7 @@ object Ui {
     fun canDrawOverlays(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
     fun isBatteryUnrestricted(ctx: Context): Boolean {
-        val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return pm.isIgnoringBatteryOptimizations(ctx.packageName)
     }
 

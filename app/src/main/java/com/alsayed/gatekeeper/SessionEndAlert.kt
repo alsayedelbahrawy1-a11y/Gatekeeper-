@@ -222,6 +222,9 @@ object SessionEndAlert {
                     .setBufferSizeInBytes(byteCount)
                     .build()
 
+                if (track.state != AudioTrack.STATE_INITIALIZED) {
+                    throw IllegalStateException("AudioTrack not initialized")
+                }
                 track.write(pcm, 0, pcm.size)
                 track.setVolume(0.65f)
                 track.play()

@@ -41,6 +41,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
@@ -95,6 +96,31 @@ class MainActivity : Activity() {
     private val appIconViews = HashMap<String, ImageView>()
     private var iconLoaderToken = 0
     private val searchDebounceRunnable = Runnable { populateAppsList() }
+    private val openDialogs = ArrayList<WeakReference<Dialog>>()
+
+    private fun trackDialog(dialog: Dialog?): Dialog? {
+        if (dialog != null) {
+            openDialogs.removeAll {
+                val cur = it.get()
+                cur == null || (cur !== dialog && !cur.isShowing)
+            }
+            openDialogs.add(WeakReference(dialog))
+        }
+        return dialog
+    }
+
+    private fun dismissOpenDialogs() {
+        for (ref in openDialogs) {
+            val d = ref.get() ?: continue
+            if (d.isShowing) {
+                try {
+                    d.dismiss()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        openDialogs.clear()
+    }
 
     private lateinit var contentHost: FrameLayout
     private lateinit var tabContainers: List<LinearLayout>
@@ -316,67 +342,73 @@ class MainActivity : Activity() {
                 res.onSuccess {
                     Toast.makeText(this, "Backup exported successfully", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    AlertDialog.Builder(this)
-                        .setTitle("Export failed")
-                        .setMessage(err.message ?: "Unknown error.")
-                        .setPositiveButton("OK", null)
-                        .show()
+                    trackDialog(
+                        AlertDialog.Builder(this)
+                            .setTitle("Export failed")
+                            .setMessage(err.message ?: "Unknown error.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    )
                 }
             }
         }.start()
     }
 
     private fun openReceiptPreview(date: String) {
-        DailyReceipt.showPreviewDialog(
-            this,
-            date,
-            onRequestSaveWeekly = { weeklyModel, darkTicket ->
-                pendingWeeklyModel = weeklyModel
-                pendingWeeklyDarkTicket = darkTicket
+        trackDialog(
+            DailyReceipt.showPreviewDialog(
+                this,
+                date,
+                onRequestSaveWeekly = { weeklyModel, darkTicket ->
+                    pendingWeeklyModel = weeklyModel
+                    pendingWeeklyDarkTicket = darkTicket
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_TITLE, "awareness-weekly-${weeklyModel.endDate}.png")
+                    }
+                    try {
+                        startActivityForResult(intent, REQ_SAVE_WEEKLY_RECEIPT)
+                    } catch (_: Throwable) {
+                        Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            ) { model, includeExcuses, showStamps, darkTicket ->
+                pendingReceiptModel = model
+                pendingReceiptIncludeExcuses = includeExcuses
+                pendingReceiptShowStamps = showStamps
+                pendingReceiptDarkTicket = darkTicket
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "image/png"
-                    putExtra(Intent.EXTRA_TITLE, "awareness-weekly-${weeklyModel.endDate}.png")
+                    putExtra(Intent.EXTRA_TITLE, "awareness-receipt-${model.date}.png")
                 }
                 try {
-                    startActivityForResult(intent, REQ_SAVE_WEEKLY_RECEIPT)
+                    startActivityForResult(intent, REQ_SAVE_RECEIPT)
                 } catch (_: Throwable) {
                     Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
                 }
             }
-        ) { model, includeExcuses, showStamps, darkTicket ->
-            pendingReceiptModel = model
-            pendingReceiptIncludeExcuses = includeExcuses
-            pendingReceiptShowStamps = showStamps
-            pendingReceiptDarkTicket = darkTicket
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/png"
-                putExtra(Intent.EXTRA_TITLE, "awareness-receipt-${model.date}.png")
-            }
-            try {
-                startActivityForResult(intent, REQ_SAVE_RECEIPT)
-            } catch (_: Throwable) {
-                Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
-            }
-        }
+        )
     }
 
     private fun openHadithCard(entry: Hadith.HadithEntry) {
-        HadithTicket.showReadingDialog(this, entry) { item, darkTicket ->
-            pendingHadithEntry = item
-            pendingHadithDarkTicket = darkTicket
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/png"
-                putExtra(Intent.EXTRA_TITLE, "awareness-hadith-${item.id}.png")
+        trackDialog(
+            HadithTicket.showReadingDialog(this, entry) { item, darkTicket ->
+                pendingHadithEntry = item
+                pendingHadithDarkTicket = darkTicket
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_TITLE, "awareness-hadith-${item.id}.png")
+                }
+                try {
+                    startActivityForResult(intent, REQ_SAVE_HADITH)
+                } catch (_: Throwable) {
+                    Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+                }
             }
-            try {
-                startActivityForResult(intent, REQ_SAVE_HADITH)
-            } catch (_: Throwable) {
-                Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
-            }
-        }
+        )
     }
 
     private fun handleHadithSave(uri: Uri) {
@@ -390,11 +422,13 @@ class MainActivity : Activity() {
                 res.onSuccess {
                     Toast.makeText(this, "Hadith card saved", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    AlertDialog.Builder(this)
-                        .setTitle("Save failed")
-                        .setMessage(err.message ?: "Could not save hadith card.")
-                        .setPositiveButton("OK", null)
-                        .show()
+                    trackDialog(
+                        AlertDialog.Builder(this)
+                            .setTitle("Save failed")
+                            .setMessage(err.message ?: "Could not save hadith card.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    )
                 }
             }
         }.start()
@@ -413,11 +447,13 @@ class MainActivity : Activity() {
                 res.onSuccess {
                     Toast.makeText(this, "Receipt saved", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    AlertDialog.Builder(this)
-                        .setTitle("Save failed")
-                        .setMessage(err.message ?: "Could not save receipt.")
-                        .setPositiveButton("OK", null)
-                        .show()
+                    trackDialog(
+                        AlertDialog.Builder(this)
+                            .setTitle("Save failed")
+                            .setMessage(err.message ?: "Could not save receipt.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    )
                 }
             }
         }.start()
@@ -434,11 +470,13 @@ class MainActivity : Activity() {
                 res.onSuccess {
                     Toast.makeText(this, "Weekly digest saved", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    AlertDialog.Builder(this)
-                        .setTitle("Save failed")
-                        .setMessage(err.message ?: "Could not save weekly digest.")
-                        .setPositiveButton("OK", null)
-                        .show()
+                    trackDialog(
+                        AlertDialog.Builder(this)
+                            .setTitle("Save failed")
+                            .setMessage(err.message ?: "Could not save weekly digest.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    )
                 }
             }
         }.start()
@@ -463,18 +501,22 @@ class MainActivity : Activity() {
                         if (report.apiKeyImported) append("\nGemini API key updated.")
                         if (report.skippedLiveTimers) append("\nActive timer/pass state was kept running untouched.")
                     }
-                    AlertDialog.Builder(this)
-                        .setTitle("Backup restored")
-                        .setMessage(msg)
-                        .setPositiveButton("OK", null)
-                        .show()
+                    trackDialog(
+                        AlertDialog.Builder(this)
+                            .setTitle("Backup restored")
+                            .setMessage(msg)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    )
                     renderCurrentTab()
                 }.onFailure { err ->
-                    AlertDialog.Builder(this)
-                        .setTitle("Import failed")
-                        .setMessage(err.message ?: "Could not read backup file.")
-                        .setPositiveButton("OK", null)
-                        .show()
+                    trackDialog(
+                        AlertDialog.Builder(this)
+                            .setTitle("Import failed")
+                            .setMessage(err.message ?: "Could not read backup file.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    )
                 }
             }
         }.start()
@@ -496,6 +538,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        dismissOpenDialogs()
+        UnblockChallenge.dismissIfFor(this)
         iconLoaderToken++
         statsLoadToken++
         seasonSaveRunnable?.let { handler.removeCallbacks(it) }
@@ -1809,7 +1853,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(Ui.capsLabel(act, "Goal & Average", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(Ui.pillAction(act, "Edit Goal") {
-                    Ui.showGoalEditorDialog(act) { renderStatsCurrent() }
+                    trackDialog(Ui.showGoalEditorDialog(act) { renderStatsCurrent() })
                 })
             })
             addView(LinearLayout(act).apply {
@@ -2526,6 +2570,7 @@ class MainActivity : Activity() {
         }
         dialog.setContentView(frame)
         dialog.show()
+        trackDialog(dialog)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
@@ -3257,7 +3302,7 @@ class MainActivity : Activity() {
             isClickable = true
             setOnClickListener {
                 IconAnim.tapBounce(this)
-                TimePickerDialog(
+                val picker = TimePickerDialog(
                     act,
                     { _, h, m ->
                         Prefs.setReceiptNotifTime(act, h, m)
@@ -3267,7 +3312,9 @@ class MainActivity : Activity() {
                     Prefs.receiptNotifHour(act),
                     Prefs.receiptNotifMinute(act),
                     false
-                ).show()
+                )
+                picker.show()
+                trackDialog(picker)
             }
         })
         body.addView(LinearLayout(act).apply {
@@ -3818,11 +3865,7 @@ class MainActivity : Activity() {
             cardLp(14)
         )
 
-        val versionName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "5.0"
-        } catch (_: Exception) {
-            "5.0"
-        }
+        val versionName = Ui.appVersionName(this)
         body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

@@ -53,6 +53,7 @@ class OnboardingActivity : Activity() {
                 selectedGoals = saved.toMutableList()
             }
             goalMinutes = savedInstanceState.getInt(STATE_GOAL_MINUTES, goalMinutes).coerceIn(5, 960)
+            apiKeyDraft = savedInstanceState.getString(STATE_API_KEY, apiKeyDraft) ?: apiKeyDraft
         }
         renderStep()
     }
@@ -65,6 +66,7 @@ class OnboardingActivity : Activity() {
         outState.putString(STATE_NAME, userName)
         outState.putStringArrayList(STATE_GOALS, ArrayList(selectedGoals))
         outState.putInt(STATE_GOAL_MINUTES, goalMinutes)
+        outState.putString(STATE_API_KEY, apiKeyDraft)
     }
 
     override fun onResume() {
@@ -659,5 +661,6 @@ class OnboardingActivity : Activity() {
         private const val STATE_NAME = "onb_name"
         private const val STATE_GOALS = "onb_goals"
         private const val STATE_GOAL_MINUTES = "onb_goal_minutes"
+        private const val STATE_API_KEY = "onb_api_key"
     }
 }

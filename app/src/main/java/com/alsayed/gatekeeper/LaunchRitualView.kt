@@ -203,6 +203,7 @@ class LaunchRitualView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (finished.get()) return
         animate()
             .alpha(1f)
             .setDuration(300L)
@@ -233,6 +234,7 @@ class LaunchRitualView(
                 .alpha(0f)
                 .setDuration(160L)
                 .withEndAction {
+                    if (finished.get()) return@withEndAction
                     captionTv.text = "Let go & begin\u2026"
                     captionTv.animate()
                         .alpha(0.94f)
@@ -264,6 +266,15 @@ class LaunchRitualView(
 
     fun finishImmediately() {
         completeOnce(immediate = true)
+    }
+
+    fun cancel() {
+        if (!finished.compareAndSet(false, true)) return
+        handler.removeCallbacksAndMessages(null)
+        animate().cancel()
+        ringView.animate().cancel()
+        shieldView.animate().cancel()
+        captionTv.animate().cancel()
     }
 
     override fun onDetachedFromWindow() {

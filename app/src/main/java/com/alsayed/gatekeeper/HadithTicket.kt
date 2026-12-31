@@ -305,7 +305,7 @@ object HadithTicket {
         textPaint.textSize = 8.8f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, footY, textPaint)
-        canvas.drawText("AWARENESS 5.2", contentLeft, footY + 12f * scale, textPaint)
+        canvas.drawText("AWARENESS " + Ui.appVersionName(context), contentLeft, footY + 12f * scale, textPaint)
 
         val stampLabel = "REFLECT"
         textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
@@ -411,8 +411,8 @@ object HadithTicket {
         activity: Activity,
         entry: Hadith.HadithEntry,
         onRequestSave: (Hadith.HadithEntry, Boolean) -> Unit
-    ) {
-        if (activity.isFinishing || activity.isDestroyed) return
+    ): Dialog? {
+        if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
         val darkTicket = Ui.isLight
         var shownBitmap: Bitmap? = null
@@ -541,5 +541,6 @@ object HadithTicket {
                 previewImg.setImageBitmap(bmp)
             }
         }.start()
+        return dialog
     }
 }

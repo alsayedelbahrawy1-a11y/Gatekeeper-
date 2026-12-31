@@ -347,7 +347,10 @@ object Prefs {
     fun getApiKey(c: Context): String = sp(c).getString(KEY_API, "") ?: ""
 
     fun setApiKey(c: Context, key: String) {
-        sp(c).edit().putString(KEY_API, key.trim()).apply()
+        val cleaned = key.filterNot {
+            it.isWhitespace() || it.isISOControl() || it == '\u200B' || it == '\uFEFF'
+        }
+        sp(c).edit().putString(KEY_API, cleaned).apply()
     }
 
     // ---------- التطبيقات المقيدة ----------

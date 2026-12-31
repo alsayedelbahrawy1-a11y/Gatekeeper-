@@ -443,6 +443,9 @@ object DailyReceipt {
         return y
     }
 
+    private const val BASE_SCALE = 3.5f
+    private const val MAX_BITMAP_HEIGHT_PX = 4096
+
     fun renderBitmap(
         context: Context,
         model: ReceiptModel,
@@ -452,54 +455,75 @@ object DailyReceipt {
     ): Bitmap {
         Ui.initFonts(context)
         val pal = paletteFor(darkTicket)
-        val scale = 3.5f
         val logW = 360f
-        val px = 14f * scale
-        val py = 14f * scale
-        val pw = (logW - 28f) * scale
-        val innerPad = 18f * scale
-        val contentLeft = px + innerPad
-        val contentRight = px + pw - innerPad
-        val timeColW = 42f * scale
-        val labelLeft = contentLeft + timeColW
-        val excuseWidth = (contentRight - labelLeft - 14f * scale).roundToInt()
-
-        val excusePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            color = pal.excuseTxt
-            textSize = 11.2f * scale
-            typeface = Ui.SANS
-        }
-
-        val excuseLayouts = ArrayList<StaticLayout?>(model.lines.size)
-        var linesHeight = 0f
-        if (model.lines.isEmpty()) {
-            linesHeight = 46f * scale
-        } else {
-            for (item in model.lines) {
-                var rowH = 22f * scale
-                val hasSub = item.subText.isNotBlank() || (showStamps && item.outcome.isNotBlank())
-                if (hasSub) rowH += 14f * scale
-                if (includeExcuses && item.excuse.isNotBlank()) {
-                    val lay = buildExcuseLayout(item.excuse, excuseWidth, excusePaint)
-                    excuseLayouts.add(lay)
-                    rowH += lay.height + 16f * scale
-                } else {
-                    excuseLayouts.add(null)
-                }
-                rowH += 7f * scale
-                linesHeight += rowH
-            }
-        }
-
         val hasStampTotals = showStamps && (model.doneCount + model.cutoffCount + model.driftedCount > 0)
-        val headerHeight = 98f * scale
-        val timelineBlockHeight = 58f * scale
-        val notchY = py + headerHeight + linesHeight + timelineBlockHeight + 12f * scale
-        val stubHeight = (if (hasStampTotals) 178f else 160f) * scale
-        val paperBottom = notchY + stubHeight
-        val bottomMargin = 16f * scale
-        val totalW = (logW * scale).roundToInt()
-        val totalH = (paperBottom + bottomMargin).roundToInt()
+
+        var scale = BASE_SCALE
+        var px = 0f
+        var py = 0f
+        var pw = 0f
+        var contentLeft = 0f
+        var contentRight = 0f
+        var labelLeft = 0f
+        var excuseLayouts = ArrayList<StaticLayout?>(model.lines.size)
+        var timelineBlockHeight = 0f
+        var notchY = 0f
+        var paperBottom = 0f
+        var totalW = 1
+        var totalH = 1
+
+        for (attempt in 0 until 4) {
+            px = 14f * scale
+            py = 14f * scale
+            pw = (logW - 28f) * scale
+            val innerPad = 18f * scale
+            contentLeft = px + innerPad
+            contentRight = px + pw - innerPad
+            val timeColW = 42f * scale
+            labelLeft = contentLeft + timeColW
+            val excuseWidth = (contentRight - labelLeft - 14f * scale).roundToInt()
+
+            val excusePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                color = pal.excuseTxt
+                textSize = 11.2f * scale
+                typeface = Ui.SANS
+            }
+
+            excuseLayouts = ArrayList<StaticLayout?>(model.lines.size)
+            var linesHeight = 0f
+            if (model.lines.isEmpty()) {
+                linesHeight = 46f * scale
+            } else {
+                for (item in model.lines) {
+                    var rowH = 22f * scale
+                    val hasSub = item.subText.isNotBlank() || (showStamps && item.outcome.isNotBlank())
+                    if (hasSub) rowH += 14f * scale
+                    if (includeExcuses && item.excuse.isNotBlank()) {
+                        val lay = buildExcuseLayout(item.excuse, excuseWidth, excusePaint)
+                        excuseLayouts.add(lay)
+                        rowH += lay.height + 16f * scale
+                    } else {
+                        excuseLayouts.add(null)
+                    }
+                    rowH += 7f * scale
+                    linesHeight += rowH
+                }
+            }
+
+            val headerHeight = 98f * scale
+            timelineBlockHeight = 58f * scale
+            notchY = py + headerHeight + linesHeight + timelineBlockHeight + 12f * scale
+            val stubHeight = (if (hasStampTotals) 178f else 160f) * scale
+            paperBottom = notchY + stubHeight
+            val bottomMargin = 16f * scale
+            totalW = (logW * scale).roundToInt().coerceAtLeast(1)
+            totalH = (paperBottom + bottomMargin).roundToInt().coerceAtLeast(1)
+
+            if (totalH <= MAX_BITMAP_HEIGHT_PX || scale <= 0.5f) break
+            val shrink = (MAX_BITMAP_HEIGHT_PX * 0.96f) / totalH.toFloat()
+            scale = (scale * shrink).coerceAtLeast(0.5f)
+        }
+        totalH = totalH.coerceAtMost(MAX_BITMAP_HEIGHT_PX)
 
         val bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -678,7 +702,7 @@ object DailyReceipt {
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
-        canvas.drawText("AWARENESS 5.2", contentLeft, y + 12f * scale, textPaint)
+        canvas.drawText("AWARENESS " + Ui.appVersionName(context), contentLeft, y + 12f * scale, textPaint)
 
         val stampColor = when (model.stampTone) {
             "CLEAN" -> pal.green
@@ -804,8 +828,8 @@ object DailyReceipt {
         date: String,
         onRequestSaveWeekly: ((WeeklyDigestModel, Boolean) -> Unit)? = null,
         onRequestSave: (ReceiptModel, Boolean, Boolean, Boolean) -> Unit
-    ) {
-        if (activity.isFinishing || activity.isDestroyed) return
+    ): Dialog? {
+        if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
         val darkTicket = Ui.isLight
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -1181,5 +1205,6 @@ object DailyReceipt {
         dialog.show()
 
         loadDate(currentDate, slideDir = 0)
+        return dialog
     }
 }

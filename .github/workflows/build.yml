@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='42' versionName='5.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='43' versionName='5.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -146,8 +146,8 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.2.0
-          name: Awareness 5.2.0
+          tag_name: v5.3.0
+          name: Awareness 5.3.0
           body: |
             نسخة 5.1: مراجعة سطر بسطر لـ 5.0 — محرك صوت مزدوج، مذنّب Meridian وهالة الإتمام، إصلاح جذري للايت مود مع تثبيت الجلسات غامقة، +5 دقائق تركيز بعد الجلسة، تنبيه قبل انتهاء التصريح، وملخص أسبوعي موحّد.
             - **إصلاح اللايت مود:** لما `Keep Focus sessions dark` يكون شغّال، الجلسة والاستراحة وشاشة الإتمام وشاشة الحجب بقت تحترم التباين الصح — مفيش نص غامق على خلفية غامقة تاني، و`SessionSceneView` بقى بيكيّف ألوانه للوضعين.

@@ -546,7 +546,10 @@ class GatekeeperService : AccessibilityService() {
                     addCategory(Intent.CATEGORY_HOME)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
-                startActivity(home)
+                try {
+                    startActivity(home)
+                } catch (_: Throwable) {
+                }
             }
         }, 350L)
     }
@@ -560,7 +563,11 @@ class GatekeeperService : AccessibilityService() {
         }.start()
 
         performGlobalAction(GLOBAL_ACTION_HOME)
-        handler.postDelayed({ showBlockActivity(pkg) }, 300L)
+        handler.postDelayed({
+            if (isScreenInteractive()) {
+                showBlockActivity(pkg)
+            }
+        }, 300L)
     }
 
     private fun showBlockActivity(pkg: String) {

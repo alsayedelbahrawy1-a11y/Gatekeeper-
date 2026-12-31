@@ -51,6 +51,10 @@ class BlockActivity : Activity() {
     private var draftReason: String = ""
     private var lastError: String? = null
     private var skipFirstResume = false
+    private var pendingStampAdvance = false
+    private var pendingTearLaunch = false
+    private var needsRebuildOnResume = false
+    private var needsFinishOnResume = false
 
     private var pendingVerdict: Prefs.PendingVerdict? = null
     private var stampAnimLock = false
@@ -253,16 +257,88 @@ class BlockActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val incomingPkg = intent?.getStringExtra(EXTRA_PACKAGE) ?: ""
+        if (incomingPkg.isBlank()) {
+            finish()
+            return
+        }
         Ui.applyDarkWindow(this)
-        resetAndRead(intent)
+        val restoreMatches = savedInstanceState != null &&
+            savedInstanceState.getString(STATE_PKG, "") == incomingPkg
+        resetAndRead(intent, runBreath = !restoreMatches)
+        if (restoreMatches && savedInstanceState != null) {
+            restoreUiState(savedInstanceState)
+        }
         buildScreen()
         skipFirstResume = true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PKG, targetPkg)
+        outState.putBooleanArray(STATE_CHAT_FROM, BooleanArray(chatMessages.size) { chatMessages[it].fromUser })
+        outState.putStringArrayList(STATE_CHAT_TEXT, ArrayList(chatMessages.map { it.text }))
+        outState.putBooleanArray(STATE_TURN_FROM, BooleanArray(conversationTurns.size) { conversationTurns[it].fromUser })
+        outState.putStringArrayList(STATE_TURN_TEXT, ArrayList(conversationTurns.map { it.text }))
+        outState.putBoolean(STATE_CLARIFY_USED, clarificationUsed)
+        outState.putString(STATE_DRAFT, draftReason)
+        outState.putString(STATE_ERROR, lastError)
+        outState.putInt(STATE_PASS_MIN, passMinutes)
+        outState.putString(STATE_PASS_REPLY, passReply)
+        outState.putBoolean(STATE_PASS_EMERG, passIsEmergency)
+        outState.putBoolean(STATE_BREATH_DONE, breathDone)
+        outState.putLong(STATE_BREATH_END, breathEndsAtMs)
+        outState.putLong(STATE_BREATH_TOTAL, breathTotalMs)
+        outState.putString(STATE_BREATH_PROMPT, breathPromptText)
+    }
+
+    private fun restoreUiState(state: Bundle) {
+        val chatFrom = state.getBooleanArray(STATE_CHAT_FROM)
+        val chatText = state.getStringArrayList(STATE_CHAT_TEXT)
+        if (chatFrom != null && chatText != null) {
+            chatMessages.clear()
+            val count = minOf(chatFrom.size, chatText.size)
+            for (i in 0 until count) {
+                chatMessages.add(ChatBubble(chatFrom[i], chatText[i] ?: ""))
+            }
+        }
+        val turnFrom = state.getBooleanArray(STATE_TURN_FROM)
+        val turnText = state.getStringArrayList(STATE_TURN_TEXT)
+        if (turnFrom != null && turnText != null) {
+            conversationTurns.clear()
+            val count = minOf(turnFrom.size, turnText.size)
+            for (i in 0 until count) {
+                conversationTurns.add(GeminiClient.Turn(turnFrom[i], turnText[i] ?: ""))
+            }
+        }
+        clarificationUsed = state.getBoolean(STATE_CLARIFY_USED, false)
+        draftReason = state.getString(STATE_DRAFT, "") ?: ""
+        lastError = state.getString(STATE_ERROR, null)
+        val savedPassMin = state.getInt(STATE_PASS_MIN, 0)
+        val savedPassReply = state.getString(STATE_PASS_REPLY, null)
+        if (savedPassMin > 0 && savedPassReply != null && Prefs.isUnlocked(this, targetPkg)) {
+            passMinutes = savedPassMin
+            passReply = savedPassReply
+            passIsEmergency = state.getBoolean(STATE_PASS_EMERG, false)
+        } else {
+            passMinutes = 0
+            passReply = savedPassReply.takeIf { getHoldUntil(targetPkg) > System.currentTimeMillis() }
+            passIsEmergency = false
+        }
+        breathDone = state.getBoolean(STATE_BREATH_DONE, breathDone)
+        breathEndsAtMs = state.getLong(STATE_BREATH_END, breathEndsAtMs)
+        breathTotalMs = state.getLong(STATE_BREATH_TOTAL, breathTotalMs)
+        breathPromptText = state.getString(STATE_BREATH_PROMPT, breathPromptText) ?: breathPromptText
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         resetAndRead(intent)
+        if (targetPkg.isBlank()) {
+            finish()
+            return
+        }
         buildScreen()
         skipFirstResume = true
     }
@@ -273,10 +349,20 @@ class BlockActivity : Activity() {
             skipFirstResume = false
             return
         }
+        if (needsFinishOnResume) {
+            needsFinishOnResume = false
+            finish()
+            return
+        }
         handler.removeCallbacks(holdTick)
         handler.removeCallbacks(sessionTick)
         handler.removeCallbacks(breakTick)
         handler.removeCallbacks(breathTick)
+        if (needsRebuildOnResume) {
+            needsRebuildOnResume = false
+            buildScreen()
+            return
+        }
 
         if (completeExpiredSessionIfNeeded()) {
             buildScreen()
@@ -324,15 +410,26 @@ class BlockActivity : Activity() {
     }
 
     override fun onPause() {
-        handler.removeCallbacks(holdTick)
-        handler.removeCallbacks(sessionTick)
-        handler.removeCallbacks(breakTick)
-        handler.removeCallbacks(breathTick)
+        handler.removeCallbacksAndMessages(null)
+        if (pendingStampAdvance) {
+            pendingStampAdvance = false
+            stampAnimLock = false
+            pendingVerdict = null
+            scheduleFrictionBreath()
+            needsRebuildOnResume = true
+        }
+        if (pendingTearLaunch) {
+            pendingTearLaunch = false
+            needsFinishOnResume = true
+        }
         super.onPause()
     }
 
     override fun onDestroy() {
         requestToken++
+        pendingStampAdvance = false
+        pendingTearLaunch = false
+        UnblockChallenge.dismissIfFor(this)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -342,9 +439,13 @@ class BlockActivity : Activity() {
         goHomeAndFinish()
     }
 
-    private fun resetAndRead(intent: Intent?) {
+    private fun resetAndRead(intent: Intent?, runBreath: Boolean = true) {
         requestToken++
         handler.removeCallbacksAndMessages(null)
+        pendingStampAdvance = false
+        pendingTearLaunch = false
+        needsRebuildOnResume = false
+        needsFinishOnResume = false
         isSending = false
         passMinutes = 0
         passReply = null
@@ -364,7 +465,9 @@ class BlockActivity : Activity() {
         } else {
             null
         }
-        scheduleFrictionBreath()
+        if (runBreath) {
+            scheduleFrictionBreath()
+        }
     }
 
     private fun scheduleFrictionBreath() {
@@ -701,6 +804,8 @@ class BlockActivity : Activity() {
                         .start()
 
                     Prefs.clearPendingVerdict(this@BlockActivity, verdict.pkg)
+                    pendingVerdict = null
+                    pendingStampAdvance = true
                     val appCtx = applicationContext
                     val id = verdict.checkInId
                     Thread {
@@ -708,8 +813,8 @@ class BlockActivity : Activity() {
                     }.start()
 
                     handler.postDelayed({
+                        pendingStampAdvance = false
                         if (isFinishing || isDestroyed) return@postDelayed
-                        pendingVerdict = null
                         stampAnimLock = false
                         scheduleFrictionBreath()
                         buildScreen()
@@ -1529,7 +1634,9 @@ class BlockActivity : Activity() {
                 .setDuration(280L)
                 .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
                 .start()
+            pendingTearLaunch = true
             handler.postDelayed({
+                pendingTearLaunch = false
                 if (!isFinishing && !isDestroyed) launchUnlockedApp()
             }, 460L)
         }
@@ -1739,6 +1846,7 @@ class BlockActivity : Activity() {
                     this,
                     appLabel,
                     onPassed = {
+                        if (isFinishing || isDestroyed) return@request
                         completeExpiredSessionIfNeeded()
                         if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
                             buildScreen()
@@ -1981,5 +2089,20 @@ class BlockActivity : Activity() {
         private const val BREATH_MID_MS = 7_000L
         private const val BREATH_LONG_MS = 12_000L
         private const val EMERGENCY_PASS_MIN = 3
+        private const val STATE_PKG = "blk_pkg"
+        private const val STATE_CHAT_FROM = "blk_chat_from"
+        private const val STATE_CHAT_TEXT = "blk_chat_text"
+        private const val STATE_TURN_FROM = "blk_turn_from"
+        private const val STATE_TURN_TEXT = "blk_turn_text"
+        private const val STATE_CLARIFY_USED = "blk_clarify"
+        private const val STATE_DRAFT = "blk_draft"
+        private const val STATE_ERROR = "blk_error"
+        private const val STATE_PASS_MIN = "blk_pass_min"
+        private const val STATE_PASS_REPLY = "blk_pass_reply"
+        private const val STATE_PASS_EMERG = "blk_pass_emerg"
+        private const val STATE_BREATH_DONE = "blk_breath_done"
+        private const val STATE_BREATH_END = "blk_breath_end"
+        private const val STATE_BREATH_TOTAL = "blk_breath_total"
+        private const val STATE_BREATH_PROMPT = "blk_breath_prompt"
     }
 }

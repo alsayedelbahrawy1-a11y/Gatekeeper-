@@ -2,10 +2,10 @@ package com.alsayed.gatekeeper
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
 
 data class ImportReport(
@@ -25,6 +25,7 @@ object BackupManager {
 
     private const val FORMAT_ID = "awareness_backup"
     private const val FORMAT_VERSION = 1
+    private const val MAX_BACKUP_BYTES = 10L * 1024L * 1024L
 
     fun buildBackupJson(context: Context, includeApiKey: Boolean): String {
         val prefsObj = Prefs.exportPrefsJson(context, includeApiKey)
@@ -64,10 +65,32 @@ object BackupManager {
 
     fun importFromUri(context: Context, uri: Uri): Result<ImportReport> {
         return try {
+            val declaredSize = try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
+                } ?: -1L
+            } catch (_: Throwable) {
+                -1L
+            }
+            if (declaredSize > MAX_BACKUP_BYTES) {
+                return Result.failure(IllegalStateException("Backup file is too large (max 10 MB)."))
+            }
             val stream = context.contentResolver.openInputStream(uri)
                 ?: return Result.failure(IllegalStateException("Could not open selected file."))
             val raw = stream.use { input ->
-                BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { it.readText() }
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buf)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_BACKUP_BYTES) {
+                        return Result.failure(IllegalStateException("Backup file is too large (max 10 MB)."))
+                    }
+                    out.write(buf, 0, read)
+                }
+                String(out.toByteArray(), Charsets.UTF_8)
             }
             if (raw.isBlank()) {
                 return Result.failure(IllegalStateException("Backup file is empty."))

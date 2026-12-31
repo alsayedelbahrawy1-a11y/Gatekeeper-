@@ -37,6 +37,26 @@ object UnblockChallenge {
 
     /** dialog واحد بس في نفس الوقت، من غير تسريب مرجع للـActivity. */
     private var activeDialog: WeakReference<Dialog>? = null
+    private var activeOwner: WeakReference<Activity>? = null
+
+    fun dismissIfFor(activity: Activity) {
+        if (activeOwner?.get() !== activity) return
+        val dialog = activeDialog?.get()
+        activeDialog = null
+        activeOwner = null
+        if (dialog != null) {
+            try {
+                dialog.setOnDismissListener(null)
+            } catch (_: Throwable) {
+            }
+            if (dialog.isShowing) {
+                try {
+                    dialog.dismiss()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
 
     /**
      * نقطة الدخول الوحيدة: بيفتح التحدي لـ [appLabel].
@@ -66,6 +86,7 @@ object UnblockChallenge {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = Ui.cardBg(ctx, Ui.SURFACE, 22)
             setPadding(
                 Ui.dp(ctx, 20), Ui.dp(ctx, 20), Ui.dp(ctx, 20), Ui.dp(ctx, 18)
@@ -97,6 +118,8 @@ object UnblockChallenge {
             setTextColor(Ui.TEXT)
             letterSpacing = 0.06f
             gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            textDirection = View.TEXT_DIRECTION_LTR
             setTextIsSelectable(false)
             isLongClickable = false
             setPadding(
@@ -139,6 +162,8 @@ object UnblockChallenge {
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
             typeface = Typeface.MONOSPACE
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            textDirection = View.TEXT_DIRECTION_LTR
             textSize = 16f
             letterSpacing = 0.04f
             isSingleLine = false
@@ -193,6 +218,7 @@ object UnblockChallenge {
         ))
 
         val scroller = ScrollView(ctx).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             clipToPadding = false
             setPadding(Ui.dp(ctx, 18), Ui.dp(ctx, 18), Ui.dp(ctx, 18), Ui.dp(ctx, 18))
             addView(root)
@@ -204,6 +230,7 @@ object UnblockChallenge {
         dialog.setOnDismissListener {
             if (activeDialog?.get() === dialog) {
                 activeDialog = null
+                activeOwner = null
             }
             code = ""
             if (passed) onPassed()
@@ -217,8 +244,8 @@ object UnblockChallenge {
         }
         try {
             activeDialog = WeakReference(dialog)
+            activeOwner = WeakReference(activity)
             dialog.show()
-            // بعد show() عشان العرض ميتلغيش.
             dialog.window?.setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT
@@ -226,6 +253,7 @@ object UnblockChallenge {
         } catch (_: Throwable) {
             if (activeDialog?.get() === dialog) {
                 activeDialog = null
+                activeOwner = null
             }
             onClosed()
         }

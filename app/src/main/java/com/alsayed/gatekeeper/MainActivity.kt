@@ -1617,7 +1617,7 @@ class MainActivity : Activity() {
         skyPreview.addView(
             SkyView(act).apply {
                 animateTwinkle = false
-                setSky(skyStars, SkyStore.shapes(act))
+                setStars(skyStars)
             },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
@@ -1637,17 +1637,11 @@ class MainActivity : Activity() {
                     textSize = 13.5f
                     setTextColor(Ui.TEXT)
                 }))
-                val skyActiveDef = Constellations.byId(SkyStore.activeId(act))
-                val skyActiveLine = when {
-                    skyActiveDef == null -> "Choose a constellation"
-                    SkyStore.isCompleted(act, skyActiveDef.id) -> "${skyActiveDef.name} \u00B7 complete"
-                    else -> "${skyActiveDef.name} \u00B7 ${SkyStore.filledCount(act, skyActiveDef.id)} of ${skyActiveDef.starCount}"
-                }
                 addView(Ui.noBreak(TextView(act).apply {
                     text = if (skyStars.isEmpty()) {
                         "Finish a session to light your first star"
                     } else {
-                        "$skyDust stardust \u00B7 $skyActiveLine"
+                        "$skyDust stardust \u00B7 ${skyStars.size} stars"
                     }
                     typeface = Ui.SANS
                     textSize = 11f

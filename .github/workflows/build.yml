@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='54' versionName='6.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='53' versionName='6.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -84,14 +84,14 @@ jobs:
           echo "--- classes"
           rm -rf /tmp/apkdex && mkdir -p /tmp/apkdex
           unzip -q -o "$APK" 'classes*.dex' -d /tmp/apkdex
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BreakAlarmService SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith HadithTicket LaunchRitualView TicketTearAudio DailyReceipt ReceiptLine ReceiptModel TimelineEvent AppMemoryStats CrossAppContext WeeklyDigest WeeklyDigestModel TabPagerView DailyRhythmWaveView SkyActivity SkyView SkyStore SkyStar SkyAward ConstellationDef Constellations ConstellationProgress SkyShape ConstellationShopActivity; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BreakAlarmService SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith HadithTicket LaunchRitualView TicketTearAudio DailyReceipt ReceiptLine ReceiptModel TimelineEvent AppMemoryStats CrossAppContext WeeklyDigest WeeklyDigestModel TabPagerView DailyRhythmWaveView SkyActivity SkyView SkyStore SkyStar SkyAward; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment todayEntry toggleFavoriteHadith isRestShieldReady playFiberTick playPaperRip renderBitmap savePngToUri shareReceipt shareCard startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak levelFor titleFor levelProgress awardForSession stardustToReach sessionStardust purchase advanceActiveConstellation isOwned filledCount completedIds crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts extendSession extendCompletedSession fireBreakEnd tomorrowPriority consumeTomorrowPriorityIfDue checkInsForDates sessionsForDates shareDigest; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment todayEntry toggleFavoriteHadith isRestShieldReady playFiberTick playPaperRip renderBitmap savePngToUri shareReceipt shareCard startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak levelFor titleFor levelProgress awardForSession stardustToReach sessionStardust crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts extendSession extendCompletedSession fireBreakEnd tomorrowPriority consumeTomorrowPriorityIfDue checkInsForDates sessionsForDates shareDigest; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -113,7 +113,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Night Sky" "Star born" "stardust" "Constellations" "Constellation"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Night Sky" "Star born" "stardust"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -146,14 +146,15 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v6.1.0
-          name: Awareness 6.1
+          tag_name: v6.0.0
+          name: Awareness 6.0 Orion
           body: |
-            نسخة 6.1: السما بقت كوكبات، والمتجر فتح.
-            - **١٢ كوكبة:** الجبار، ذات الكرسي، الدجاجة، القيثارة، العقرب، الدب الأكبر، الأسد، الثور، التوأمان، النسر، حامل رأس الغول، والمرأة المسلسلة — أشكالها حقيقية بخطوط رفيعة ذهبية.
-            - **المتجر:** كل كوكبة باسمها وسعرها بالمستوى اللي بتتفتح عنده. إما توصل مستواها وتاخدها ببلاش، أو تشتريها بدري بغبار النجوم.
-            - **الكوكبة النشطة:** تختار واحدة، وكل جلسة تكمّل نجمة فيها بالترتيب لحد ما الشكل يتم. ولما يتم بيتقفل ويعلّم في السما للأبد مع احتفال.
-            - **السما:** الكوكبات المكتملة بتظهر بخطوطها، والنشطة بتترسم نجمة ورا نجمة. نجوم 6.0 زي ما هي في مكانها.
-            - **اللغة:** كل نصوص السما والمتجر والشيب بقت إنجليزي زي باقي التطبيق، والألقاب: Stargazer، Watcher، Seeker، Keeper، Navigator، Sage، Meridian.
-            - **الشكل:** ذهبي واحد، خطوط رفيعة، مساحات أوسع، ومن غير أي زحمة.
+            نسخة 6.0 «Orion»: سماء نجوم بتتكوّن من تركيزك.
+            - **السماء:** لوحة غامقة بلون التطبيق، كل جلسة تركيز كاملة بتولّد نجمة ذهبية في مكانها، والسماء بتتحفظ مع كل نجومها.
+            - **لحظة الولادة:** أول ما الجلسة تخلص، نجمة بتنبض على شاشة الإتمام مع سباركل ولمسة هابتيك خفيفة، من غير ما تفتح حاجة.
+            - **غبار النجوم:** دقيقة تركيز = نقطة غبار، و+١٠ لو الجلسة خلصت من غير أي محاولة فتح لتطبيق محجوب. الرصيد ظاهر في كارت السما.
+            - **المستويات:** المستوى الأول ٣٠٠ غبار، وكل مستوى بعده بيكلّف ٢٥ زيادة (٣٠٠ ثم ٣٢٥ ثم ٣٥٠…). لحظة الترقية بتتعرض مرة واحدة بأنيميشن الكوكبة.
+            - **الألقاب:** سبعة ألقاب بالعربي من «راصد» لحد «مُرشد»، كل مستويين لقب.
+            - **الوصول:** كارت السما في تاب Today فوق رسم الأسبوع، والضغط عليه بيفتح الشاشة الكاملة.
+            - **الخلفية:** أنيميشن نجوم خفيف ورا السما، وبيتحفظ في النسخة الاحتياطية مع الغبار والمستوى.
           files: app/build/outputs/apk/debug/app-debug.apk

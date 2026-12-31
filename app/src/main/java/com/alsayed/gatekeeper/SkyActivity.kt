@@ -1,7 +1,6 @@
 package com.alsayed.gatekeeper
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -16,8 +15,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The sky: a dark panel in the app's palette with the stars you have gathered,
- * the constellations you finished, and the one filling up.
+ * سماء النجوم: لوحة غامقة بلون التطبيق، النجوم اللي اتجمّعت، والمستوى واللقب وغبار النجوم.
+ * الخلفية المتحركة (starry) ورا السما بشفافية خفيفة، والكونستيليشن بيتعرض لحظة الترقية.
  */
 class SkyActivity : Activity() {
 
@@ -29,31 +28,16 @@ class SkyActivity : Activity() {
     private val obsidianSoft = Color.parseColor("#101208")
     private val gold = Color.parseColor("#DDB06A")
     private val cream = Color.parseColor("#F3EFE2")
-    private val muted = Color.parseColor("#8E9487")
-    private val hair = Color.parseColor("#242A21")
+    private val muted = Color.parseColor("#9AA08F")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ui.applyDarkWindow(this)
-    }
 
-    override fun onResume() {
-        super.onResume()
-        build()
-    }
-
-    private fun build() {
-        SkyStore.syncLevelUnlocks(this)
         val stars = SkyStore.stars(this)
-        val shapes = SkyStore.shapes(this)
         val stardust = SkyStore.stardust(this)
         val (level, inLevel, need) = SkyStore.levelProgress(stardust)
         val title = SkyStore.titleFor(level)
-        val activeId = SkyStore.activeId(this)
-        val activeDef = Constellations.byId(activeId)
-        val activeFilled = if (activeDef != null) SkyStore.filledCount(this, activeDef.id) else 0
-        val activeDone = activeDef != null && SkyStore.isCompleted(this, activeDef.id)
-        val completedCount = SkyStore.completedIds(this).size
 
         val root = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -64,21 +48,25 @@ class SkyActivity : Activity() {
         }
         this.root = root
 
+        val starry = LottieViews.view(this, R.raw.starry, loop = true, alphaValue = 0.20f)
         root.addView(
-            LottieViews.view(this, R.raw.starry, loop = true, alphaValue = 0.16f),
+            starry,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
-        val sky = SkyView(this).apply { setSky(stars, shapes) }
+        val sky = SkyView(this).apply {
+            setStars(stars)
+        }
         root.addView(
             sky,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
+        // شريط علوي: رجوع + اسم الشاشة + شارة المستوى.
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(this@SkyActivity, 20), Ui.dp(this@SkyActivity, 16), Ui.dp(this@SkyActivity, 20), 0)
+            setPadding(Ui.dp(this@SkyActivity, 16), Ui.dp(this@SkyActivity, 14), Ui.dp(this@SkyActivity, 16), Ui.dp(this@SkyActivity, 8))
         }
         val back = VectorIconView(this, IconKind.CLOSE, muted, strokeDp = 2.0f).apply {
             isClickable = true
@@ -88,44 +76,39 @@ class SkyActivity : Activity() {
             }
         }
         top.addView(back, LinearLayout.LayoutParams(Ui.dp(this@SkyActivity, 22), Ui.dp(this@SkyActivity, 22)))
-        top.addView(Ui.capsLabel(this, "NIGHT SKY", muted, 10.5f).apply {
-            setPadding(Ui.dp(this@SkyActivity, 14), 0, 0, 0)
-            letterSpacing = 0.18f
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(TextView(this).apply {
-            text = if (completedCount == 0) "${stars.size} stars" else "$completedCount constellations"
-            typeface = Ui.SANS
-            textSize = 11f
-            setTextColor(muted)
-        })
+            text = "Night Sky"
+            typeface = Ui.SERIF
+            textSize = 20f
+            setTextColor(cream)
+            setPadding(Ui.dp(this@SkyActivity, 12), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(levelBadge(level, title))
         root.addView(top, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
-        // Bottom panel: one accent, thin hairlines, plenty of space.
-        val panel = LinearLayout(this).apply {
+        // بطاقة الحالة تحت: المستوى واللقب والغبار والتقدّم للمستوى اللي بعده.
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.TRANSPARENT, Color.parseColor("#E607080A"), obsidian)
-            )
-            setPadding(Ui.dp(this@SkyActivity, 24), Ui.dp(this@SkyActivity, 44), Ui.dp(this@SkyActivity, 24), Ui.dp(this@SkyActivity, 26))
+            background = Ui.roundRect(Color.parseColor("#1A1D15"), Ui.dpf(this@SkyActivity, 24f), Color.parseColor("#2C3126"), Ui.dp(this@SkyActivity, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(this@SkyActivity, 18), Ui.dp(this@SkyActivity, 16), Ui.dp(this@SkyActivity, 18), Ui.dp(this@SkyActivity, 16))
         }
-        panel.addView(LinearLayout(this).apply {
+        card.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
+            gravity = Gravity.CENTER_VERTICAL
             addView(LinearLayout(this@SkyActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@SkyActivity).apply {
-                    text = "$level"
+                    text = "Level $level"
                     typeface = Ui.SERIF
-                    textSize = 44f
+                    textSize = 26f
                     setTextColor(cream)
                 })
                 addView(TextView(this@SkyActivity).apply {
                     text = title
-                    typeface = Ui.SANS
-                    textSize = 12.5f
-                    letterSpacing = 0.08f
+                    typeface = Ui.SERIF
+                    textSize = 16f
                     setTextColor(gold)
+                    setPadding(0, Ui.dp(this@SkyActivity, 2), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(LinearLayout(this@SkyActivity).apply {
@@ -134,83 +117,52 @@ class SkyActivity : Activity() {
                 addView(TextView(this@SkyActivity).apply {
                     text = "$stardust"
                     typeface = Ui.SERIF
-                    textSize = 22f
+                    textSize = 24f
                     fontFeatureSettings = "tnum"
                     setTextColor(gold)
                     gravity = Gravity.END
                 })
                 addView(TextView(this@SkyActivity).apply {
-                    text = "STARDUST"
+                    text = "stardust"
                     typeface = Ui.SANS
-                    textSize = 9.5f
-                    letterSpacing = 0.16f
+                    textSize = 10.5f
                     setTextColor(muted)
                     gravity = Gravity.END
                 })
             })
         })
-        panel.addView(progressBar(inLevel, need), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
-            topMargin = Ui.dp(this@SkyActivity, 16)
+        card.addView(progressBar(inLevel, need), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SkyActivity, 4)).apply {
+            topMargin = Ui.dp(this@SkyActivity, 12)
         })
-        panel.addView(TextView(this).apply {
-            text = "${need - inLevel} to level ${level + 1}"
-            typeface = Ui.SANS
-            textSize = 10.5f
-            setTextColor(muted)
-            setPadding(0, Ui.dp(this@SkyActivity, 8), 0, 0)
-        })
-
-        panel.addView(View(this).apply { setBackgroundColor(hair) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
-            topMargin = Ui.dp(this@SkyActivity, 18)
-        })
-
-        val activeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            setPadding(0, Ui.dp(this@SkyActivity, 16), 0, 0)
-            setOnClickListener {
-                IconAnim.tapBounce(this)
-                startActivity(Intent(this@SkyActivity, ConstellationShopActivity::class.java))
-            }
-        }
-        activeRow.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(Ui.capsLabel(this@SkyActivity, "ACTIVE CONSTELLATION", muted, 9.5f).apply {
-                letterSpacing = 0.16f
-            })
-            addView(TextView(this).apply {
-                text = when {
-                    activeDef == null -> "Choose one"
-                    activeDone -> "${activeDef.name} \u00B7 complete"
-                    else -> "${activeDef.name} \u00B7 $activeFilled of ${activeDef.starCount}"
-                }
-                typeface = Ui.SERIF
-                textSize = 17f
-                setTextColor(if (activeDef == null) muted else cream)
-                setPadding(0, Ui.dp(this@SkyActivity, 5), 0, 0)
-            })
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        activeRow.addView(TextView(this).apply {
-            text = "CONSTELLATIONS"
+        card.addView(TextView(this).apply {
+            text = "${need - inLevel} to Level ${level + 1}"
             typeface = Ui.SANS_MEDIUM
-            textSize = 10f
-            letterSpacing = 0.12f
-            setTextColor(gold)
+            textSize = 11.5f
+            setTextColor(muted)
+            setPadding(0, Ui.dp(this@SkyActivity, 7), 0, 0)
         })
-        panel.addView(activeRow)
-
+        card.addView(Ui.divider(this, 12))
+        card.addView(TextView(this).apply {
+            text = if (stars.isEmpty()) {
+                "No stars yet. Finish a focus session and one appears here."
+            } else {
+                "${stars.size} stars \u00B7 last one ${Ui.formatDuration(stars.last().minutes)}"
+            }
+            typeface = Ui.SANS
+            textSize = 11.5f
+            setTextColor(muted)
+        })
         root.addView(
-            panel,
+            card,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-                bottomMargin = Ui.dp(this@SkyActivity, 10)
+                setMargins(Ui.dp(this@SkyActivity, 16), 0, Ui.dp(this@SkyActivity, 16), Ui.dp(this@SkyActivity, 22))
             }
         )
 
         setContentView(root)
         Ui.applyStatusBarInset(root)
 
+        // لحظة الترقية: لو المستوى طلع ومحدش شافه لسه، الكونستيليشن بيتكوّن مرة واحدة.
         val lastSeen = Prefs.skyLastLevelSeen(this)
         if (level > lastSeen && lastSeen > 0) {
             showLevelUp(level, title)
@@ -219,10 +171,21 @@ class SkyActivity : Activity() {
         }
     }
 
+    private fun levelBadge(level: Int, title: String): TextView {
+        return TextView(this).apply {
+            text = "$level \u00B7 $title"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11f
+            setTextColor(gold)
+            background = Ui.roundRect(Color.parseColor("#1F2218"), Ui.dpf(this@SkyActivity, 99f), Color.parseColor("#3A4030"), Ui.dp(this@SkyActivity, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(this@SkyActivity, 11), Ui.dp(this@SkyActivity, 5), Ui.dp(this@SkyActivity, 11), Ui.dp(this@SkyActivity, 5))
+        }
+    }
+
     private fun progressBar(inLevel: Int, need: Int): View {
         val track = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = ColorDrawable(Color.parseColor("#2A2F26"))
+            background = Ui.roundRect(Color.parseColor("#242A21"), Ui.dpf(this@SkyActivity, 3f))
             clipToOutline = true
         }
         val ratio = if (need <= 0) 0f else (inLevel.toFloat() / need.toFloat()).coerceIn(0f, 1f)
@@ -235,14 +198,15 @@ class SkyActivity : Activity() {
         return track
     }
 
-    /** The constellation forms once, then the sky goes quiet again. */
+    /** الكونستيليشن بيتكوّن فوق السما، وتحته سطر المستوى الجديد. */
     private fun showLevelUp(level: Int, title: String) {
         val overlay = FrameLayout(this).apply {
             background = ColorDrawable(Color.argb(150, 7, 8, 10))
             isClickable = true
         }
+        val constellation = LottieViews.view(this, R.raw.constellation, loop = false, alphaValue = 0.95f)
         overlay.addView(
-            LottieViews.view(this, R.raw.constellation, loop = false, alphaValue = 0.95f),
+            constellation,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SkyActivity, 280), Gravity.CENTER)
         )
         overlay.addView(LinearLayout(this).apply {
@@ -257,12 +221,11 @@ class SkyActivity : Activity() {
             })
             addView(TextView(this@SkyActivity).apply {
                 text = title
-                typeface = Ui.SANS
-                textSize = 12f
-                letterSpacing = 0.14f
+                typeface = Ui.SERIF
+                textSize = 19f
                 setTextColor(gold)
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(this@SkyActivity, 6), 0, 0)
+                setPadding(0, Ui.dp(this@SkyActivity, 4), 0, 0)
             })
         }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         rootAdd(overlay)

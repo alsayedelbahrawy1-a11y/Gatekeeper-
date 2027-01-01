@@ -74,12 +74,9 @@ object ArchiveCatalog {
     fun parseHadithId(itemId: String): Int? =
         if (isHadithItemId(itemId)) itemId.removePrefix(HADITH_PREFIX).toIntOrNull() else null
 
-    fun totalCollectibles(context: Context): Int {
-        val hadithCount = Hadith.entries(context).size.coerceAtLeast(TOTAL_HADITH_COUNT)
-        val trophies = loadTrophies(context).size
-        val stamps = 6
-        return hadithCount + trophies + stamps
-    }
+    /** عدد الكروت اللي فعلاً بتتجمع. التماثيل والطوابع شارات مش كروت، فمش بتتحسب في العدّ. */
+    fun totalCollectibles(context: Context): Int =
+        Hadith.entries(context).size.coerceAtLeast(TOTAL_HADITH_COUNT)
 
     fun loadCatalog(context: Context): ArchiveCatalogData {
         cachedCatalog?.let { return it }

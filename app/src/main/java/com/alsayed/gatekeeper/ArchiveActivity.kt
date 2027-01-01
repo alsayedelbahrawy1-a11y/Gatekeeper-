@@ -81,7 +81,7 @@ class ArchiveActivity : Activity() {
                 }))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                text = "$totalOwned/$totalAll"
+                text = "$totalOwned/$totalAll cards"
                 typeface = Ui.MONO
                 textSize = 11.5f
                 setTextColor(Ui.GOLD)
@@ -304,7 +304,7 @@ class ArchiveActivity : Activity() {
             setPadding(Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 7), Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 7))
             addView(TextView(this@ArchiveActivity).apply {
                 text = when {
-                    allGold -> "\u2605 SOVEREIGN FOLIO"
+                    allGold -> "\u2605 GILDED FOLIO"
                     earnedCount == 6 -> "\u2713 CANCELLED FOLIO"
                     else -> "${activeLedger.roman} \u00B7 IN PROGRESS"
                 }
@@ -399,6 +399,7 @@ class ArchiveActivity : Activity() {
                 setOnClickListener {
                     startActivity(Intent(this@ArchiveActivity, ArchiveInspectActivity::class.java).apply {
                         putExtra(ArchiveInspectActivity.EXTRA_WEEK_ID, relief.weekId)
+                        putExtra(ArchiveInspectActivity.EXTRA_WEEK_OFFSET, offset)
                     })
                 }
                 val box = FrameLayout(this@ArchiveActivity).apply {
@@ -429,7 +430,7 @@ class ArchiveActivity : Activity() {
                         })
                     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                        text = if (relief.allGoalClean) "SOVEREIGN" else "${relief.passesTotal}P"
+                        text = if (relief.allGoalClean) "GILDED" else "${relief.passesTotal}P"
                         typeface = Ui.MONO
                         textSize = 10f
                         setTextColor(if (relief.allGoalClean) Ui.GOLD else Ui.SAGE)
@@ -630,7 +631,7 @@ class ArchiveActivity : Activity() {
             Triple("standard", "Classic", "Default"),
             Triple("indigo", "Celestial Indigo", "Steady rank or 6 Archive cards"),
             Triple("parchment", "Aged Parchment", "Trusted rank or 12 cards"),
-            Triple("obsidian_gold", "Obsidian Gold", "Sovereign rank or 24 cards")
+            Triple("obsidian_gold", "Obsidian Gold", "Master rank or 24 cards")
         )
         for ((key, title, req) in paperSpecs) {
             val isUnlocked = key in unlockedPapers

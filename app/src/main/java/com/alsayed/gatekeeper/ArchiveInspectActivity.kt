@@ -255,7 +255,8 @@ class ArchiveInspectActivity : Activity() {
     }
 
     private fun buildWeekInspect(weekId: String) {
-        val relief = ArchiveStore.getWeeklyRelief(this, 0)
+        val offset = intent.getIntExtra(EXTRA_WEEK_OFFSET, 0).coerceIn(0, 12)
+        val relief = ArchiveStore.getWeeklyRelief(this, offset)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -414,6 +415,7 @@ class ArchiveInspectActivity : Activity() {
     companion object {
         const val EXTRA_ITEM_ID = "extra_archive_item_id"
         const val EXTRA_WEEK_ID = "extra_archive_week_id"
+        const val EXTRA_WEEK_OFFSET = "extra_archive_week_offset"
         const val EXTRA_STAMP_KEY = "extra_archive_stamp_key"
         const val EXTRA_MONTH_KEY = "extra_archive_month_key"
     }

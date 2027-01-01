@@ -1655,9 +1655,9 @@ class MainActivity : Activity() {
                 }))
                 addView(Ui.noBreak(TextView(act).apply {
                     text = if (pendingDispatches > 0) {
-                        "Tap to tear \u00B7 $ownedArchive/$totalArchive collected"
+                        "Tap to tear \u00B7 $ownedArchive/$totalArchive cards collected"
                     } else {
-                        "$ownedArchive/$totalArchive collected \u00B7 this week's contour is live"
+                        "$ownedArchive/$totalArchive cards collected \u00B7 this week's contour is live"
                     }
                     typeface = Ui.SANS
                     textSize = 11f
@@ -2281,7 +2281,7 @@ class MainActivity : Activity() {
                 setTextColor(Ui.TEXT)
             }))
             addView(Ui.singleLineEllipsize(TextView(act).apply {
-                text = "${ArchiveStore.unlockedCount(act)}/${ArchiveCatalog.totalCollectibles(act)}"
+                text = "${ArchiveStore.unlockedCount(act)}/${ArchiveCatalog.totalCollectibles(act)} cards"
                 typeface = Ui.MONO
                 textSize = 10.5f
                 setTextColor(Ui.GOLD)

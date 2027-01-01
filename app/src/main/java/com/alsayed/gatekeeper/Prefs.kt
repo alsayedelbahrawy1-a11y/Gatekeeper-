@@ -127,6 +127,7 @@ object Prefs {
     private const val KEY_BEST_STREAK = "best_streak_count"
     private const val KEY_STREAK_GRACE_WEEK = "streak_grace_week"
     private const val KEY_REST_SHIELD_USED_DATE = "rest_shield_used_date"
+    private const val KEY_REST_SHIELD_DATES = "rest_shield_dates"
     private const val KEY_FAV_HADITHS = "favorite_hadith_ids"
     const val STREAK_MIN_MINUTES = 30
 
@@ -1649,6 +1650,14 @@ object Prefs {
     fun restShieldUsedDate(c: Context): String =
         sp(c).getString(KEY_REST_SHIELD_USED_DATE, "") ?: ""
 
+    /** كل الأيام اللي اتستهلك فيها درع الراحة. */
+    fun restShieldUsedDates(c: Context): Set<String> {
+        val s = sp(c)
+        val set = s.getStringSet(KEY_REST_SHIELD_DATES, emptySet()) ?: emptySet()
+        val single = s.getString(KEY_REST_SHIELD_USED_DATE, "") ?: ""
+        return if (single.isBlank()) set.toSet() else (set + single)
+    }
+
     fun streakCount(c: Context): Int {
         val s = sp(c)
         val last = s.getString(KEY_STREAK_LAST, "") ?: ""
@@ -1685,6 +1694,9 @@ object Prefs {
             diff == 2 && graceReady -> {
                 editor.putString(KEY_STREAK_GRACE_WEEK, week)
                 editor.putString(KEY_REST_SHIELD_USED_DATE, today)
+                val used = (s.getStringSet(KEY_REST_SHIELD_DATES, emptySet()) ?: emptySet()).toMutableSet()
+                used.add(today)
+                editor.putStringSet(KEY_REST_SHIELD_DATES, used.toSet())
                 count + 1
             }
             else -> 1
@@ -1768,6 +1780,7 @@ object Prefs {
             put(KEY_STREAK_COUNT, s.getInt(KEY_STREAK_COUNT, 0))
             put(KEY_STREAK_GRACE_WEEK, s.getString(KEY_STREAK_GRACE_WEEK, "") ?: "")
             put(KEY_REST_SHIELD_USED_DATE, s.getString(KEY_REST_SHIELD_USED_DATE, "") ?: "")
+            put(KEY_REST_SHIELD_DATES, JSONArray(s.getStringSet(KEY_REST_SHIELD_DATES, emptySet()) ?: emptySet()))
             put(KEY_FAV_HADITHS, s.getString(KEY_FAV_HADITHS, "") ?: "")
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))
@@ -1849,6 +1862,14 @@ object Prefs {
             if (obj.has(KEY_STREAK_COUNT)) editor.putInt(KEY_STREAK_COUNT, obj.optInt(KEY_STREAK_COUNT, 0).coerceAtLeast(0))
             if (obj.has(KEY_STREAK_GRACE_WEEK)) editor.putString(KEY_STREAK_GRACE_WEEK, obj.optString(KEY_STREAK_GRACE_WEEK, ""))
             if (obj.has(KEY_REST_SHIELD_USED_DATE)) editor.putString(KEY_REST_SHIELD_USED_DATE, obj.optString(KEY_REST_SHIELD_USED_DATE, ""))
+            obj.optJSONArray(KEY_REST_SHIELD_DATES)?.let { arr ->
+                val set = HashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val d = arr.optString(i, "")
+                    if (d.isNotBlank()) set.add(d)
+                }
+                editor.putStringSet(KEY_REST_SHIELD_DATES, set)
+            }
         }
         if (obj.has(KEY_FAV_HADITHS)) editor.putString(KEY_FAV_HADITHS, obj.optString(KEY_FAV_HADITHS, ""))
         if (obj.has(KEY_API)) {

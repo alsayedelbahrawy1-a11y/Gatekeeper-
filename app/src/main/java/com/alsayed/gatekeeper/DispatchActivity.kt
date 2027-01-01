@@ -87,7 +87,7 @@ class DispatchActivity : Activity() {
                 setPadding(0, Ui.dp(this@DispatchActivity, 12), 0, 0)
             })
             addView(TextView(this@DispatchActivity).apply {
-                text = "Complete a 25m+ focus session or earn 5 clean deflections on a blocked app."
+                text = "Complete a 20m+ focus session or earn 5 clean deflections on a blocked app."
                 typeface = Ui.SANS
                 textSize = 12.5f
                 setTextColor(Ui.MUTED)

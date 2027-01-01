@@ -40,6 +40,10 @@ data class AppMemoryStats(
     val quickPasses1h: Int = 0
 )
 
+/**
+ * جلسة واحدة. [timestamp] هو وقت **نهاية** الجلسة، مش بدايتها:
+ * كل اللي بيسجل جلسة بيمرر وقت الخلوص، فأي قارئ بيحسب الساعة بيحسبها على إنها ساعة الخلوص.
+ */
 data class SessionEntry(
     val id: String,
     val timestamp: Long,

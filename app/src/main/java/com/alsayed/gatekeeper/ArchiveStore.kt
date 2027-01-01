@@ -82,7 +82,7 @@ enum class TrustRank(val label: String, val summary: String, val perk: String) {
     PROBATION("Probation", "Building follow-through record", "Standard strict Gatekeeper coaching"),
     STEADY("Steady", "Consistent honest check-ins", "Unlocks Weekly Dossier insight badge"),
     TRUSTED("Trusted", "Strong 30d follow-through", "Unlocks Celestial Indigo archive accent"),
-    SOVEREIGN("Sovereign", "Rare sustained mastery", "Unlocks Obsidian Gold & Secret mastery path")
+    MASTER("Master", "Rare sustained mastery", "Unlocks Obsidian Gold & Secret mastery path")
 }
 
 data class PassportStamp(
@@ -136,9 +136,8 @@ object ArchiveStore {
 
     private const val STAMP_FIRST_LIGHT = "first_light"
     private const val STAMP_UNBROKEN_90 = "unbroken_90"
-    private const val STAMP_ZERO_DRIFT = "zero_drift"
     private const val STAMP_IRON_WALL = "iron_wall"
-    private const val STAMP_SOVEREIGN_WEEK = "sovereign_week"
+    private const val STAMP_SEVEN_DAYS = "sovereign_week"
     private const val STAMP_QUIET_MIDNIGHT = "quiet_midnight"
 
     private data class State(
@@ -163,7 +162,6 @@ object ArchiveStore {
         var welcomeGranted: Boolean = false,
         val contractClaimedDates: MutableSet<String> = HashSet(),
         val sealedDates: MutableSet<String> = HashSet(),
-        val reboundDates: MutableSet<String> = HashSet()
     )
 
     private val lock = Any()
@@ -312,7 +310,7 @@ object ArchiveStore {
         out.add("standard")
         if (rank.ordinal >= TrustRank.STEADY.ordinal || totalCards >= 6) out.add("indigo")
         if (rank.ordinal >= TrustRank.TRUSTED.ordinal || totalCards >= 12) out.add("parchment")
-        if (rank == TrustRank.SOVEREIGN || totalCards >= 24) out.add("obsidian_gold")
+        if (rank == TrustRank.MASTER || totalCards >= 24) out.add("obsidian_gold")
         return out
     }
 
@@ -321,7 +319,7 @@ object ArchiveStore {
         val total = done + drifted
         val ratio = if (total > 0) done.toFloat() / total.toFloat() else 0f
         return when {
-            done >= 25 && ratio >= 0.85f -> TrustRank.SOVEREIGN
+            done >= 25 && ratio >= 0.85f -> TrustRank.MASTER
             done >= 12 && ratio >= 0.72f -> TrustRank.TRUSTED
             done >= 5 && ratio >= 0.55f -> TrustRank.STEADY
             else -> TrustRank.PROBATION
@@ -334,9 +332,8 @@ object ArchiveStore {
         listOf(
             PassportStamp(STAMP_FIRST_LIGHT, "06h", "First Light", "Finish a session before 07:00", false, ts(STAMP_FIRST_LIGHT)),
             PassportStamp(STAMP_UNBROKEN_90, "90m", "Unbroken", "Complete a 90m+ focus session", false, ts(STAMP_UNBROKEN_90)),
-            PassportStamp(STAMP_ZERO_DRIFT, "3/3", "Zero Drift", "3/3 DONE stamps in one day", false, ts(STAMP_ZERO_DRIFT)),
             PassportStamp(STAMP_IRON_WALL, "V", "Iron Wall", "5 clean deflections in one day", false, ts(STAMP_IRON_WALL)),
-            PassportStamp(STAMP_SOVEREIGN_WEEK, "VII", "Sovereign Week", "Reach a 7-day focus streak", false, ts(STAMP_SOVEREIGN_WEEK)),
+            PassportStamp(STAMP_SEVEN_DAYS, "VII", "Seven Days", "Reach a 7-day focus streak", false, ts(STAMP_SEVEN_DAYS)),
             PassportStamp(STAMP_QUIET_MIDNIGHT, "?", "????", "Hidden seal · keep focusing late", true, ts(STAMP_QUIET_MIDNIGHT))
         )
     }
@@ -474,7 +471,7 @@ object ArchiveStore {
                 st.stamps[STAMP_UNBROKEN_90] = now
             }
             if (Prefs.streakCount(context) >= 7) {
-                st.stamps[STAMP_SOVEREIGN_WEEK] = now
+                st.stamps[STAMP_SEVEN_DAYS] = now
             }
 
             if (st.dailyCount >= MAX_DISPATCHES_PER_DAY) {
@@ -543,8 +540,6 @@ object ArchiveStore {
             sealEarned
         }
     }
-
-    fun unlockSecretIfEligible(context: Context): String? = null
 
     fun tearDispatch(context: Context, dispatchId: String? = null): TearResult? = synchronized(lock) {
         val st = loadLocked(context)
@@ -621,10 +616,11 @@ object ArchiveStore {
         val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
 
         for (s in sessions) {
-            if (s.minutes > maxDepth) {
+            if (!s.partial && s.minutes > maxDepth) {
                 maxDepth = s.minutes
                 maxDepthDate = s.date
             }
+            // s.timestamp هو وقت نهاية الجلسة مش بدايتها، فالساعة دي هي ساعة الخلوص.
             cal.timeInMillis = s.timestamp
             val hr = cal.get(Calendar.HOUR_OF_DAY)
             if (hr in 4..6 && s.minutes >= 30) {
@@ -766,7 +762,7 @@ object ArchiveStore {
         goalMin: Int
     ): List<String> {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val shieldDate = Prefs.restShieldUsedDate(context)
+        val shieldDates = Prefs.restShieldUsedDates(context)
         val out = ArrayList<String>()
         for (d in 1..daysInMonth) {
             val dateStr = String.format(Locale.US, "%s-%02d", monthKey, d)
@@ -777,7 +773,8 @@ object ArchiveStore {
             val prevKey = fmt.format(prevCal.time)
             val prevFocus = dayStats[prevKey]?.focusMinutes
                 ?: try { HistoryStore.dayStatsForDate(context, prevKey).focusMinutes } catch (_: Throwable) { 0 }
-            if (prevFocus < goalMin || shieldDate == dateStr) out.add(dateStr)
+            val shielded = prevKey in shieldDates
+            if (prevFocus < goalMin || shielded) out.add(dateStr)
         }
         return out
     }
@@ -879,7 +876,11 @@ object ArchiveStore {
         val totalFMin = dayStats.values.sumOf { it.focusMinutes }
         val totalP = dayStats.values.sumOf { it.passes }
         val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
-        val allClean = dayStats.values.all { it.focusMinutes >= goalMin && it.passes == 0 }
+        // أسبوع كامل: الأيام السبعة موجودة، وكل واحد فيهم وصل الهدف ومن غير أي pass.
+        val allClean = weekDates.all { d ->
+            val ds = dayStats[d]
+            ds != null && ds.focusMinutes >= goalMin && ds.passes == 0
+        }
 
         return WeeklyRelief(
             weekId = weekId,
@@ -936,9 +937,6 @@ object ArchiveStore {
         for (d in st.sealedDates.toList().takeLast(120)) sdArr.put(d)
         put("sealedDates", sdArr)
 
-        val rbArr = JSONArray()
-        for (d in st.reboundDates.toList().takeLast(60)) rbArr.put(d)
-        put("reboundDates", rbArr)
 
         val dArr = JSONArray()
         for (d in st.dispatches) {
@@ -1017,12 +1015,6 @@ object ArchiveStore {
             for (i in 0 until arr.length()) {
                 val d = arr.optString(i, "")
                 if (d.isNotBlank()) st.sealedDates.add(d)
-            }
-        }
-        obj.optJSONArray("reboundDates")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val d = arr.optString(i, "")
-                if (d.isNotBlank()) st.reboundDates.add(d)
             }
         }
         obj.optJSONArray("dispatches")?.let { arr ->

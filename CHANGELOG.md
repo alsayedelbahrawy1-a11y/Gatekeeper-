@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.11 - 2027-01-01
+- Flow sessions get visual depth: the scene deepens as the session runs, and the elapsed time is in the notification.
+- Holding to finish a flow session takes two seconds now; holding to end a countdown still takes five.
+- The session header shows just the duration, without the "Regular ·" prefix.
+- The app remembers the last preset you used for countdown and for flow separately, and forgets it cleanly if you delete that preset.
+- One stamp per session, even when you extend: 15 plus 5 minutes is one stamp, not two. A countdown that finishes without being logged now records its stamp.
+- The weekly relief map moved into Stats with arrows for earlier weeks, and the old Patterns section is gone.
+- The Archive has two tabs, Library and Ledger. Kept specimens are back inside the book, four slots with their frozen grades, and the G1 to G5 ladder is a reference key in Ledger.
 ## 7.6.10 - 2027-01-01
 - Today is lighter: the Archive card, the morning briefing card, the contract card and the unlabelled contour picture are gone from it. The library card now lives in Stats.
 - The ring speaks plainly: faded with your goal when nothing is logged yet, the real fraction while you work, "Goal reached" when you get there.

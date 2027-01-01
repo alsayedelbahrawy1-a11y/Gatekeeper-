@@ -44,7 +44,7 @@ class ReliefAtlasView(context: Context) : View(context) {
                 isLight -> Color.parseColor("#3D5E31")
                 else -> Color.parseColor("#C6D5B0")
             }
-            val faultCol = Color.parseColor("#D9756B")
+            val faultCol = Color.parseColor("#D99B66")
             val textCol = when {
                 isGold -> Color.argb(190, 226, 190, 120)
                 isLight -> Color.argb(160, 22, 24, 15)

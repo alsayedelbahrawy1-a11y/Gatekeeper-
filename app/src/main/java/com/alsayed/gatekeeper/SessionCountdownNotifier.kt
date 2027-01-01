@@ -102,8 +102,8 @@ object SessionCountdownNotifier {
                 .setContentTitle("Flow session")
                 // الخدمة بتحدّث الإشعار كل دقيقة، فالثواني كانت بتظهر متجمّدة: بنعرض الدقايق بس.
                 .setContentText(
-                    if (paused) "Paused \u00B7 ${elapsedMs / 60_000L} min elapsed"
-                    else "${elapsedMs / 60_000L} min elapsed"
+                    if (paused) "Paused \u00B7 ${approxElapsedText(elapsedMs)}"
+                    else approxElapsedText(elapsedMs)
                 )
                 .setOngoing(true)
                 .setAutoCancel(false)

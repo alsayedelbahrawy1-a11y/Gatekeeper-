@@ -952,7 +952,7 @@ object ArchiveStore {
             }
         }
         for (c in checkIns) {
-            if (c.decision == "YES" || c.decision == "BLOCK") {
+            if (c.outcome == HistoryStore.OUTCOME_DRIFTED) {
                 cal.timeInMillis = c.timestamp
                 driftByHour[cal.get(Calendar.HOUR_OF_DAY)]++
             }

@@ -30,7 +30,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -491,6 +494,59 @@ class BookViewerView(
             })
         }
 
+        val keptIds = ArchiveStore.keptForMonth(context, summary.monthKey)
+        val keptSpecsAll = StampSpecs.monthSpecs(context, summary.monthKey)
+        val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+        val closedMonth = summary.monthKey < currentMonthKey
+        if (!(closedMonth && keptIds.isEmpty())) {
+            col.addView(Ui.capsLabel(
+                context,
+                "Kept Specimens \u00B7 ${keptIds.size}/${ArchiveStore.KEPT_SPECIMEN_CAP}",
+                Ui.MUTED,
+                8.6f
+            ))
+            val keptRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, Ui.dp(context, 6), 0, Ui.dp(context, 12))
+            }
+            for (slot in 0 until ArchiveStore.KEPT_SPECIMEN_CAP) {
+                val keptId = keptIds.getOrNull(slot)
+                val keptSpec = keptId?.let { id -> keptSpecsAll.firstOrNull { it.sessionId == id } }
+                val cell = FrameLayout(context).apply {
+                    background = if (keptSpec != null) {
+                        Ui.roundRect(0xFF1A1C18.toInt(), Ui.dpf(context, 8f), Ui.LINE, hairline())
+                    } else {
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = Ui.dpf(context, 8f)
+                            setColor(Color.TRANSPARENT)
+                            setStroke(hairline(), Ui.LINE_STRONG, Ui.dpf(context, 3f), Ui.dpf(context, 3f))
+                        }
+                    }
+                    setPadding(Ui.dp(context, 3), Ui.dp(context, 3), Ui.dp(context, 3), Ui.dp(context, 3))
+                }
+                if (keptSpec != null) {
+                    val cw = ((resources.displayMetrics.widthPixels - Ui.dp(context, 120)) / 4).coerceAtLeast(Ui.dp(context, 56))
+                    val ch = (cw * SessionStamp.aspect(keptSpec.format)).roundToInt().coerceAtLeast(1)
+                    val bmp = try {
+                        SessionStamp.bitmap(keptSpec, cw, ch)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    cell.addView(ImageView(context).apply {
+                        setImageBitmap(bmp)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        contentDescription = keptSpec.task
+                    }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                }
+                keptRow.addView(cell, LayoutParams(0, Ui.dp(context, 62), 1f).apply {
+                    if (slot < ArchiveStore.KEPT_SPECIMEN_CAP - 1) marginEnd = Ui.dp(context, 5)
+                })
+            }
+            col.addView(keptRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
         col.addView(Ui.capsLabel(context, "Notebook Seal \u00B7 W1\u2013W4", Ui.MUTED, 8.6f))
         val sealedCard = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -832,8 +888,25 @@ class BookViewerView(
                 setPadding(0, Ui.dp(context, 4), 0, 0)
             }))
         }
+        val keptNow = ArchiveStore.isKept(context, summary.monthKey, spec.sessionId)
+        card.addView(Ui.pillAction(
+            context,
+            if (keptNow) "Remove specimen" else "Keep specimen",
+            Ui.GOLD_SOFT,
+            Ui.GOLD,
+            Ui.GOLD_BORDER
+        ) {
+            val kept = ArchiveStore.toggleKept(context, summary.monthKey, spec.sessionId)
+            if (!kept && !keptNow) {
+                Toast.makeText(context, "4 specimens kept for this month", Toast.LENGTH_SHORT).show()
+            }
+            dlg.dismiss()
+            mountCurrentPage(0)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(context, 40)).apply {
+            topMargin = Ui.dp(context, 10)
+        })
         card.addView(Ui.creamButton(context, "Close") { dlg.dismiss() }, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(context, 46)).apply {
-            topMargin = Ui.dp(context, 12)
+            topMargin = Ui.dp(context, 8)
         })
 
         val wrapper = FrameLayout(context).apply {

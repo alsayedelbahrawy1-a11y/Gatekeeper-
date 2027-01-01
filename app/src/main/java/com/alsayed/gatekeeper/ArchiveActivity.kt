@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 class ArchiveActivity : Activity() {
 
-    private var activeTab = 0 // 0=Library, 1=Relief Atlas, 2=Passport (renamed Ledger in Batch 7)
+    private var activeTab = 0 // 0=Library, 1=Ledger
     private var selectedMonthKey = ""
     private var selectedBookKey = ""
     private var openBookKey: String? = null
@@ -36,7 +36,7 @@ class ArchiveActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ui.applyDarkWindow(this)
-        activeTab = savedInstanceState?.getInt(STATE_TAB, 0) ?: intent?.getIntExtra(EXTRA_TAB, 0) ?: 0
+        activeTab = (savedInstanceState?.getInt(STATE_TAB, 0) ?: intent?.getIntExtra(EXTRA_TAB, 0) ?: 0).coerceIn(0, 1)
         selectedMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
         selectedBookKey = savedInstanceState?.getString(STATE_BOOK_KEY, "") ?: ""
         if (selectedBookKey.isBlank()) selectedBookKey = selectedMonthKey
@@ -153,7 +153,7 @@ class ArchiveActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 99f), Ui.LINE, hairline())
             setPadding(Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3))
         }
-        val tabs = listOf("Library", "Relief Atlas", "Ledger")
+        val tabs = listOf("Library", "Ledger")
         tabs.forEachIndexed { idx, label ->
             val active = activeTab == idx
             val tv = Ui.noBreak(TextView(this).apply {
@@ -203,8 +203,6 @@ class ArchiveActivity : Activity() {
             }
             when (activeTab) {
                 0 -> buildStampsTab(body)
-                1 -> buildReliefAtlasTab(body)
-                2 -> buildPassportTab(body)
                 else -> buildPassportTab(body)
             }
             scroll.addView(body)
@@ -357,74 +355,6 @@ class ArchiveActivity : Activity() {
         })
     }
 
-
-    private fun buildReliefAtlasTab(body: LinearLayout) {
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 8))
-            addView(Ui.capsLabel(this@ArchiveActivity, "Weekly Relief Atlas", Ui.GOLD, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                text = "LIVE 24H CONTOUR"
-                typeface = Ui.MONO
-                textSize = 9.5f
-                setTextColor(Ui.SAGE)
-            }))
-        })
-
-        (0..3).forEach { offset ->
-            val relief = ArchiveStore.getWeeklyRelief(this, offset)
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 18, if (relief.allGoalClean) Ui.GOLD_BORDER else Ui.LINE_STRONG)
-                setPadding(Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 11))
-                isClickable = true
-                setOnClickListener {
-                    startActivity(Intent(this@ArchiveActivity, ArchiveInspectActivity::class.java).apply {
-                        putExtra(ArchiveInspectActivity.EXTRA_WEEK_ID, relief.weekId)
-                        putExtra(ArchiveInspectActivity.EXTRA_WEEK_OFFSET, offset)
-                    })
-                }
-                val box = FrameLayout(this@ArchiveActivity).apply {
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 12f))
-                    clipToOutline = true
-                }
-                box.addView(ReliefAtlasView(this@ArchiveActivity).apply {
-                    setRelief(relief)
-                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@ArchiveActivity, 150)))
-                addView(box)
-                addView(LinearLayout(this@ArchiveActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, Ui.dp(this@ArchiveActivity, 8), 0, 0)
-                    addView(LinearLayout(this@ArchiveActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        addView(TextView(this@ArchiveActivity).apply {
-                            text = if (offset == 0) "${relief.weekId} \u00B7 CURRENT WEEK LIVE" else "${relief.weekId} \u00B7 PAST WEEK"
-                            typeface = Ui.SANS_MEDIUM
-                            textSize = 12.5f
-                            setTextColor(if (offset == 0) Ui.GOLD else Ui.TEXT)
-                        })
-                        addView(TextView(this@ArchiveActivity).apply {
-                            text = "${relief.dateRange} \u00B7 ${relief.focusTotalDuration} focus"
-                            typeface = Ui.SANS
-                            textSize = 10.5f
-                            setTextColor(Ui.MUTED)
-                        })
-                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                        text = if (relief.allGoalClean) "GILDED" else "${relief.passesTotal}P"
-                        typeface = Ui.MONO
-                        textSize = 10f
-                        setTextColor(if (relief.allGoalClean) Ui.GOLD else Ui.SAGE)
-                    }))
-                })
-            }
-            body.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-            })
-        }
-    }
 
     private fun buildPassportTab(body: LinearLayout) {
         val rank = ArchiveStore.trustRank(this)
@@ -684,11 +614,44 @@ class ArchiveActivity : Activity() {
 
         val notes = listOf(
             "BOOKS & NOTEBOOKS" to "Format rotates by month (JAN/APR/JUL/OCT Portrait, FEB/MAY/AUG/NOV Landscape, MAR/JUN/SEP/DEC Wide). Four fixed notebooks per book: W1 (1\u20137), W2 (8\u201314), W3 (15\u201321), W4 (22\u2013end). Swipe day-by-day or tap W1\u2013W4 chips.",
-            "GRADES G1\u2013G5 (FROZEN)" to "G1 >= 20m \u00B7 G2 >= 45m clean \u00B7 G3 >= 60m clean \u00B7 G4 >= 90m clean \u00B7 G5 >= 90m clean + taskDone + 2nd clean 90m+ in last 7 days (frozen once earned).",
             "POSTMARK & ARC" to "Swiss Bridge postmark shows exact time window above, upright day/month in the bar (e.g. 4 JAN), and year below. Seal arc: diamond = hold resisted, hollow ring = pass.",
             "RARE HONORS" to "Imperforate Proof (>= 150m clean), Sovereign Day Folio (10h clean in one day), Se-tenant Pair (two clean 90m+ same day), and Golden Ex Libris (all 5 monthly stamps gilt).",
             "DAILY RECEIPT PAPER" to "Automatic by daily goal %: 0% Ash Vellum \u00B7 1\u201349% Cream \u00B7 50\u201399% Parchment \u00B7 100\u2013149% Indigo \u00B7 150%+ Obsidian Gilt."
         )
+        // سلّم الدرجات: مفتاح مرجعي ثابت بس، من غير أي عدّاد أو تقدّم.
+        card.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 12f), Ui.LINE, hairline())
+            setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9))
+            addView(Ui.capsLabel(this@ArchiveActivity, "Grade Ladder", Ui.SAGE, 8.8f))
+            for (g in 1..5) {
+                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                    text = StampSpecs.gradeLabel(g)
+                    typeface = Ui.MONO
+                    textSize = 10.5f
+                    setTextColor(if (g == 5) Ui.GOLD else Ui.TEXT)
+                    setPadding(0, Ui.dp(this@ArchiveActivity, 3), 0, 0)
+                }))
+            }
+            addView(TextView(this@ArchiveActivity).apply {
+                text = "Gold appears only at G5. No other grade shares it."
+                typeface = Ui.SANS
+                textSize = 10.5f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, 0)
+            })
+            addView(TextView(this@ArchiveActivity).apply {
+                text = "G1 >= 20m \u00B7 G2 >= 45m clean \u00B7 G3 >= 60m clean \u00B7 G4 >= 90m clean \u00B7 G5 >= 90m clean + taskDone + a second clean 90m+ in the last 7 days. Frozen once earned."
+                typeface = Ui.SANS
+                textSize = 10.5f
+                setTextColor(Ui.MUTED)
+                setLineSpacing(Ui.dpf(this@ArchiveActivity, 1.5f), 1.2f)
+                setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, 0)
+            })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@ArchiveActivity, 8)
+        })
+
         for ((heading, bodyText) in notes) {
             card.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

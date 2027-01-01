@@ -82,10 +82,10 @@ class MainActivity : Activity() {
     private var accSeasonOpen = false
     private var accGeminiOpen = false
     private var accBackupOpen = false
-    private var accPatternsOpen = false
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
     private var statsLoadToken = 0
+    private var reliefOffsetWeeks = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
@@ -194,6 +194,8 @@ class MainActivity : Activity() {
             selectedCountdownPresetId = savedInstanceState.getString(STATE_SEL_CD_PRESET)
             selectedFlowPresetId = savedInstanceState.getString(STATE_SEL_FLOW_PRESET)
         } else {
+            selectedCountdownPresetId = Prefs.lastPresetId(this, isFlow = false)
+            selectedFlowPresetId = Prefs.lastPresetId(this, isFlow = true)
             val receiptDate = Ui.safeDateKey(intent?.getStringExtra(EXTRA_OPEN_RECEIPT_DATE))
             if (receiptDate != null) {
                 currentTab = STATS_TAB
@@ -1028,6 +1030,7 @@ class MainActivity : Activity() {
     private fun resetStatsStack() {
         statsStack.clear()
         statsStack.add(StatsScreen.Overview)
+        reliefOffsetWeeks = 0
         if (::tabPager.isInitialized && currentTab == STATS_TAB) {
             tabPager.swipeEnabled = true
         }
@@ -1082,19 +1085,26 @@ class MainActivity : Activity() {
                     permsTotal
                 ).joinToString("|")
             }
-            FOCUS_TAB -> listOf(
-                TAB_LAYOUT_REV,
-                themeKey,
-                Prefs.isSessionActive(this),
-                Prefs.isSessionPaused(this),
-                Prefs.isFlowActive(this),
-                Prefs.isFlowPaused(this),
-                Prefs.isBreakActive(this),
-                Prefs.pendingBreakPlan(this) != null,
-                Prefs.continueTask(this),
-                Prefs.tomorrowPriority(this),
-                Prefs.getTemplates(this).size
-            ).joinToString("|")
+            FOCUS_TAB -> {
+                val tplSig = Prefs.getTemplates(this).joinToString(",") {
+                    "${it.id}:${it.name}:${it.minutes}:${it.sceneStyle}:${it.soundKey}:${it.isFlow}"
+                }
+                listOf(
+                    TAB_LAYOUT_REV,
+                    themeKey,
+                    Prefs.isSessionActive(this),
+                    Prefs.isSessionPaused(this),
+                    Prefs.isFlowActive(this),
+                    Prefs.isFlowPaused(this),
+                    Prefs.isBreakActive(this),
+                    Prefs.pendingBreakPlan(this) != null,
+                    Prefs.continueTask(this),
+                    Prefs.tomorrowPriority(this),
+                    tplSig,
+                    Prefs.lastPresetId(this, false) ?: "",
+                    Prefs.lastPresetId(this, true) ?: ""
+                ).joinToString("|")
+            }
             STATS_TAB -> {
                 val statsKey = statsStack.joinToString(",") { s ->
                     when (s) {
@@ -1900,11 +1910,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun compactHourWindow(raw: String): String {
-        if (raw.isBlank()) return ""
-        return raw.replace(":00-", "\u2013").removeSuffix(":00")
-    }
-
     private fun renderStatsOverview(token: Int) {
         val act = this
         val (scroll, body) = newTabScroll()
@@ -2232,22 +2237,86 @@ class MainActivity : Activity() {
             addView(activityLogTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 5) })
         }, cardLp(12))
 
-        // Zone 3: Patterns · 30d (visual first, minimal words)
-        val patternsBodyHolder = LinearLayout(act).apply {
+        // Zone 3: Relief Atlas (moved from Archive; Patterns removed)
+        val reliefCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(act, Ui.SURFACE, 22)
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 14))
         }
-        val patternsCard = accordionCard(
-            title = "Patterns \u00B7 30d",
-            subtitle = "Loading...",
-            trailingBadge = neutralPillBadge("Insights"),
-            initiallyOpen = accPatternsOpen,
-            onToggle = { accPatternsOpen = it }
-        ) { pBody ->
-            pBody.addView(patternsBodyHolder)
+        val reliefWeekLbl = Ui.noBreak(TextView(act).apply {
+            text = if (reliefOffsetWeeks == 0) "This week" else "\u2014"
+            typeface = Ui.MONO
+            textSize = 10.5f
+            setTextColor(Ui.MUTED)
+            setPadding(Ui.dp(act, 8), 0, Ui.dp(act, 8), 0)
+        })
+        val prevWeekBtn = Ui.noBreak(TextView(act).apply {
+            text = "\u2039"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 16f
+            setTextColor(Ui.TEXT)
+            setPadding(Ui.dp(act, 10), Ui.dp(act, 2), Ui.dp(act, 10), Ui.dp(act, 2))
+            background = Ui.rippleGhost(act, 99f)
+            isClickable = true
+            isFocusable = true
+        })
+        val nextWeekBtn = Ui.noBreak(TextView(act).apply {
+            text = "\u203A"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 16f
+            setTextColor(Ui.TEXT)
+            setPadding(Ui.dp(act, 10), Ui.dp(act, 2), Ui.dp(act, 10), Ui.dp(act, 2))
+            background = Ui.rippleGhost(act, 99f)
+            isClickable = true
+            isFocusable = true
+        })
+        reliefCard.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, Ui.dp(act, 10))
+            addView(Ui.capsLabel(act, "Relief Atlas", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(prevWeekBtn)
+            addView(reliefWeekLbl)
+            addView(nextWeekBtn)
+        })
+        val reliefView = ReliefAtlasView(act)
+        val reliefBox = FrameLayout(act).apply {
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 14f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            clipToOutline = true
+            addView(reliefView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 170)))
         }
-        val patternsSubTv = ((patternsCard.getChildAt(0) as LinearLayout).getChildAt(0) as LinearLayout)
-            .getChildAt(1) as TextView
-        body.addView(patternsCard, cardLp(12))
+        reliefCard.addView(reliefBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 170)))
+        body.addView(reliefCard, cardLp(12))
+
+        var reliefLoadToken = 0
+        val appCtx = applicationContext
+        fun refreshReliefWeek() {
+            val rTok = ++reliefLoadToken
+            val off = reliefOffsetWeeks.coerceAtLeast(0)
+            nextWeekBtn.isEnabled = off > 0
+            nextWeekBtn.alpha = if (off > 0) 1f else 0.3f
+            reliefWeekLbl.text = if (off == 0) "This week" else "Loading\u2026"
+            Thread {
+                val relief = ArchiveStore.getWeeklyRelief(appCtx, off)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || token != statsLoadToken || rTok != reliefLoadToken) return@runOnUiThread
+                    reliefWeekLbl.text = if (off == 0) "This week" else relief.weekId
+                    reliefView.setRelief(relief)
+                }
+            }.start()
+        }
+        prevWeekBtn.setOnClickListener {
+            IconAnim.tapBounce(prevWeekBtn)
+            reliefOffsetWeeks++
+            refreshReliefWeek()
+        }
+        nextWeekBtn.setOnClickListener {
+            if (reliefOffsetWeeks <= 0) return@setOnClickListener
+            IconAnim.tapBounce(nextWeekBtn)
+            reliefOffsetWeeks--
+            refreshReliefWeek()
+        }
+        refreshReliefWeek()
 
         // Zone 4: Top Apps
         val topAppsCard = LinearLayout(act).apply {
@@ -2283,108 +2352,12 @@ class MainActivity : Activity() {
 
         setPageView(STATS_TAB, scroll)
 
-        val appCtx = applicationContext
         Thread {
             val lifetime = HistoryStore.lifetimeStats(appCtx)
             val summaries = HistoryStore.appSummaries(appCtx)
-            val cross = HistoryStore.crossAppContext(appCtx, "")
-            val ft = HistoryStore.followThrough30d(appCtx)
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
                 lifetimeSubTv.text = "${Ui.formatDuration(lifetime.totalFocusMinutes)} \u00B7 ${lifetime.totalSessions} sessions"
-
-                val peakShort = compactHourWindow(cross.peakFocusWindow)
-                val driftShort = compactHourWindow(cross.weakDriftWindow)
-                val ftTotal = ft.first + ft.second + ft.third
-                patternsSubTv.text = when {
-                    peakShort.isNotEmpty() && driftShort.isNotEmpty() -> "$peakShort peak \u00B7 $driftShort drift"
-                    peakShort.isNotEmpty() -> "$peakShort peak"
-                    driftShort.isNotEmpty() -> "$driftShort drift"
-                    ftTotal > 0 -> "${ft.first} Done \u00B7 ${ft.third} Drifted"
-                    else -> "Building rhythm"
-                }
-                patternsBodyHolder.removeAllViews()
-
-                fun patternTile(lbl: String, value: String, valueColor: Int): LinearLayout {
-                    return LinearLayout(act).apply {
-                        orientation = LinearLayout.VERTICAL
-                        background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 13f), Ui.LINE, Ui.dpf(act, 0.75f).roundToInt().coerceAtLeast(1))
-                        setPadding(Ui.dp(act, 11), Ui.dp(act, 9), Ui.dp(act, 11), Ui.dp(act, 9))
-                        addView(Ui.capsLabel(act, lbl, Ui.DIM, 9f))
-                        addView(Ui.singleLineEllipsize(TextView(act).apply {
-                            text = value
-                            typeface = Ui.SERIF
-                            textSize = 16.5f
-                            setTextColor(valueColor)
-                            setPadding(0, Ui.dp(act, 2), 0, 0)
-                        }))
-                    }
-                }
-
-                patternsBodyHolder.addView(LinearLayout(act).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, Ui.dp(act, 8), 0, Ui.dp(act, 8))
-                    addView(
-                        patternTile("Peak", peakShort.ifEmpty { "\u2014" }, if (peakShort.isNotEmpty()) Ui.SAGE else Ui.MUTED),
-                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 5) }
-                    )
-                    addView(
-                        patternTile("Drift", driftShort.ifEmpty { "\u2014" }, if (driftShort.isNotEmpty()) Ui.RED else Ui.MUTED),
-                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 5) }
-                    )
-                })
-
-                patternsBodyHolder.addView(
-                    DailyRhythmWaveView(act, cross.focusByHour30d, cross.driftByHour30d),
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 130)).apply {
-                        bottomMargin = Ui.dp(act, 8)
-                    }
-                )
-
-                if (ftTotal > 0) {
-                    val bar = LinearLayout(act).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        background = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 4f))
-                        clipToOutline = true
-                    }
-                    if (ft.first > 0) bar.addView(View(act).apply { setBackgroundColor(Ui.GREEN) }, LinearLayout.LayoutParams(0, Ui.dp(act, 7), ft.first.toFloat()))
-                    if (ft.second > 0) bar.addView(View(act).apply { setBackgroundColor(Ui.AMBER) }, LinearLayout.LayoutParams(0, Ui.dp(act, 7), ft.second.toFloat()))
-                    if (ft.third > 0) bar.addView(View(act).apply { setBackgroundColor(Ui.RED) }, LinearLayout.LayoutParams(0, Ui.dp(act, 7), ft.third.toFloat()))
-                    patternsBodyHolder.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 7)))
-
-                    patternsBodyHolder.addView(LinearLayout(act).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        setPadding(0, Ui.dp(act, 6), 0, 0)
-                        addView(Ui.noBreak(TextView(act).apply {
-                            text = "${ft.first} Done"
-                            typeface = Ui.SANS_MEDIUM
-                            textSize = 11f
-                            setTextColor(Ui.GREEN)
-                        }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                        addView(Ui.noBreak(TextView(act).apply {
-                            text = "${ft.second} Cutoff"
-                            typeface = Ui.SANS_MEDIUM
-                            textSize = 11f
-                            gravity = Gravity.CENTER
-                            setTextColor(Ui.AMBER)
-                        }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                        addView(Ui.noBreak(TextView(act).apply {
-                            text = "${ft.third} Drifted"
-                            typeface = Ui.SANS_MEDIUM
-                            textSize = 11f
-                            gravity = Gravity.END
-                            setTextColor(Ui.RED)
-                        }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    })
-                } else {
-                    patternsBodyHolder.addView(Ui.noBreak(TextView(act).apply {
-                        text = "0 stamped passes"
-                        typeface = Ui.SANS
-                        textSize = 11f
-                        gravity = Gravity.CENTER
-                        setTextColor(Ui.DIM)
-                    }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-                }
 
                 topAppsRows.removeAllViews()
                 if (summaries.isEmpty()) {
@@ -3158,6 +3131,7 @@ class MainActivity : Activity() {
                     selectedCountdownPresetId = savedId
                     focusDurationMin = finalMin
                 }
+                Prefs.setLastPresetId(act, isFlow, savedId)
                 dialog.dismiss()
                 onSaved()
             },
@@ -3171,8 +3145,14 @@ class MainActivity : Activity() {
                 Ui.pillAction(act, "Delete Preset", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE) {
                     val remaining = Prefs.getTemplates(act).filterNot { it.id == existing.id }
                     Prefs.saveTemplates(act, remaining)
-                    if (isFlow && selectedFlowPresetId == existing.id) selectedFlowPresetId = null
-                    if (!isFlow && selectedCountdownPresetId == existing.id) selectedCountdownPresetId = null
+                    if (isFlow && selectedFlowPresetId == existing.id) {
+                        selectedFlowPresetId = null
+                        Prefs.setLastPresetId(act, true, null)
+                    }
+                    if (!isFlow && selectedCountdownPresetId == existing.id) {
+                        selectedCountdownPresetId = null
+                        Prefs.setLastPresetId(act, false, null)
+                    }
                     dialog.dismiss()
                     onSaved()
                 },
@@ -3403,6 +3383,7 @@ class MainActivity : Activity() {
             val sel = list.firstOrNull { it.id == currentSelId }
             if (sel == null) {
                 if (flow) selectedFlowPresetId = null else selectedCountdownPresetId = null
+                Prefs.setLastPresetId(act, flow, null)
             }
 
             presetsHeading.text = if (flow) "Flow Presets" else "Countdown Presets"
@@ -3489,6 +3470,7 @@ class MainActivity : Activity() {
                         setOnClickListener {
                             IconAnim.tapBounce(this)
                             if (flow) selectedFlowPresetId = tpl.id else selectedCountdownPresetId = tpl.id
+                            Prefs.setLastPresetId(act, flow, tpl.id)
                             refreshFocusUi()
                         }
                         setOnLongClickListener {

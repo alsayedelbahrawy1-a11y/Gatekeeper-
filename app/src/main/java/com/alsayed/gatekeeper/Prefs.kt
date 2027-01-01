@@ -108,6 +108,8 @@ object Prefs {
 
     /** قوالب الجلسات المفضلة (بدون مجموعات تطبيقات). */
     private const val KEY_TEMPLATES = "session_templates_json"
+    private const val KEY_LAST_CD_PRESET_ID = "last_countdown_preset_id"
+    private const val KEY_LAST_FLOW_PRESET_ID = "last_flow_preset_id"
 
     /** دليل الأذونات اللي بيظهر مرة واحدة بس عند بدء الجلسة. */
     private const val KEY_PERMISSION_RECAP = "permission_recap_shown"
@@ -345,7 +347,13 @@ object Prefs {
         HistoryStore.recordSession(c, sid, now, elapsedMin, elapsedMin, partial = false, task = task, taskDone = false)
         if (elapsedMin >= ArchiveStore.MIN_SESSION_MINUTES) {
             try {
-                ArchiveStore.recordSessionCompleted(c, sid, elapsedMin, clean = true, fromFlow = true)
+                ArchiveStore.recordSessionCompleted(
+                    c,
+                    sid,
+                    elapsedMin,
+                    sessionWasClean(c, now, elapsedMin),
+                    fromFlow = true
+                )
             } catch (_: Throwable) {
             }
         }
@@ -950,6 +958,18 @@ object Prefs {
         endSession(c)
         settleSession(c)
         HistoryStore.recordSession(c, sid, now, minutes, minutes, partial = false, task = task, taskDone = false)
+        if (minutes >= ArchiveStore.MIN_SESSION_MINUTES) {
+            try {
+                ArchiveStore.recordSessionCompleted(
+                    c,
+                    sid,
+                    minutes,
+                    sessionWasClean(c, now, minutes),
+                    fromFlow = false
+                )
+            } catch (_: Throwable) {
+            }
+        }
         if (task.isNotBlank()) setContinueTask(c, task)
         val done = noteCompletedSession(c)
         val isLong = done % SESSIONS_PER_LONG_BREAK == 0
@@ -1106,14 +1126,13 @@ object Prefs {
         }
 
         try {
-            val awardId = if (isExtension) "${sid}_x$end" else sid
-            val awardMinutes = if (isExtension) pendingMinutes else loggedMinutes
-            if (awardMinutes >= ArchiveStore.MIN_SESSION_MINUTES) {
+            // One stamp per session id: 15m + 5m earns one stamp; 25m + 20m does not mint a second.
+            if (loggedMinutes >= ArchiveStore.MIN_SESSION_MINUTES) {
                 ArchiveStore.recordSessionCompleted(
                     c,
-                    awardId,
-                    awardMinutes,
-                    sessionWasClean(c, end, awardMinutes),
+                    sid,
+                    loggedMinutes,
+                    sessionWasClean(c, end, loggedMinutes),
                     fromFlow = false
                 )
             }
@@ -1412,6 +1431,18 @@ object Prefs {
             )
         }
         sp(c).edit().putString(KEY_TEMPLATES, arr.toString()).apply()
+    }
+
+    fun lastPresetId(c: Context, isFlow: Boolean): String? {
+        val key = if (isFlow) KEY_LAST_FLOW_PRESET_ID else KEY_LAST_CD_PRESET_ID
+        return sp(c).getString(key, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setLastPresetId(c: Context, isFlow: Boolean, id: String?) {
+        val key = if (isFlow) KEY_LAST_FLOW_PRESET_ID else KEY_LAST_CD_PRESET_ID
+        val editor = sp(c).edit()
+        if (id.isNullOrBlank()) editor.remove(key) else editor.putString(key, id.trim())
+        editor.apply()
     }
 
     /** في جلسة شغالة أو استراحة أو مستنية تنبيه — الخدمة بتفضل صاحية عليها. */

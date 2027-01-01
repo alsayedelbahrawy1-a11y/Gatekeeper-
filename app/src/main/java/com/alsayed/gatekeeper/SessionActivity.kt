@@ -51,6 +51,7 @@ class SessionActivity : Activity() {
     private var holdEndLabelRef: TextView? = null
     private var holdEndBtnRef: FrameLayout? = null
     private var holdEndDefaultLabel: String = "Hold to end"
+    private var holdEndDurationMs: Long = HOLD_TO_END_MS
 
     private val chromeViews = mutableListOf<View>()
     private var focusMode = false
@@ -150,14 +151,14 @@ class SessionActivity : Activity() {
             if (!holdEndActive) return
             val btn = holdEndBtnRef ?: return
             val elapsed = SystemClock.elapsedRealtime() - holdEndStartElapsed
-            val frac = (elapsed.toFloat() / HOLD_TO_END_MS.toFloat()).coerceIn(0f, 1f)
+            val frac = (elapsed.toFloat() / holdEndDurationMs.toFloat()).coerceIn(0f, 1f)
             val fill = holdEndFillRef
             if (fill != null && btn.width > 0) {
                 val lp = fill.layoutParams
                 lp.width = (btn.width * frac).toInt()
                 fill.layoutParams = lp
             }
-            if (elapsed >= HOLD_TO_END_MS) {
+            if (elapsed >= holdEndDurationMs) {
                 holdEndActive = false
                 btn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 val action = holdEndAction
@@ -165,7 +166,7 @@ class SessionActivity : Activity() {
                 if (action != null) action() else performEndEarly()
                 return
             }
-            val secsLeft = (((HOLD_TO_END_MS - elapsed) + 999L) / 1000L).toInt().coerceAtLeast(1)
+            val secsLeft = (((holdEndDurationMs - elapsed) + 999L) / 1000L).toInt().coerceAtLeast(1)
             holdEndLabelRef?.text = "Hold \u00B7 ${secsLeft}s"
             handler.postDelayed(this, 50L)
         }
@@ -478,22 +479,17 @@ class SessionActivity : Activity() {
         finish()
     }
 
-    /** سطر الميتاداتا المدمج (الاختيار B): "Regular · 25m · [أيقونة] 1 app" بدون أي بيل منفصل. */
-    private fun formatSessionPrefix(totalMin: Int, blockedCount: Int): String {
-        val dur = Ui.formatDuration(totalMin)
-        return if (totalMin >= 60 && blockedCount >= 10) dur else "Regular \u00B7 $dur"
-    }
+    private fun formatSessionPrefix(totalMin: Int): String = Ui.formatDuration(totalMin)
 
     private fun updateSessionMetaText(totalMin: Int) {
-        val blockedCount = Prefs.getBlockedPackages(this).size
-        sessionLengthSubtitleRef?.text = formatSessionPrefix(totalMin, blockedCount)
+        sessionLengthSubtitleRef?.text = formatSessionPrefix(totalMin)
     }
 
     private fun buildInlineMetadataRow(totalMin: Int, textSizeSp: Float): LinearLayout {
         val blocked = Prefs.getBlockedPackages(this).toList()
         val metaCol = sessionMetaColor()
         val prefixTv = Ui.singleLineEllipsize(TextView(this).apply {
-            text = formatSessionPrefix(totalMin, blocked.size)
+            text = formatSessionPrefix(totalMin)
             typeface = Ui.SANS_MEDIUM
             textSize = textSizeSp
             setTextColor(metaCol)
@@ -793,13 +789,16 @@ class SessionActivity : Activity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildHoldToEndButton(
         labelText: String = "Hold to end",
+        durationMs: Long = HOLD_TO_END_MS,
+        fillColor: Int = Color.parseColor("#55D9756B"),
         onConfirm: (() -> Unit)? = null
     ): FrameLayout {
         holdEndAction = onConfirm
         holdEndDefaultLabel = labelText
+        holdEndDurationMs = durationMs
         val fill = View(this).apply {
             background = Ui.roundRect(
-                Color.parseColor("#55D9756B"),
+                fillColor,
                 Ui.dpf(this@SessionActivity, 26f)
             )
         }
@@ -957,7 +956,12 @@ class SessionActivity : Activity() {
     }
 
     private fun buildFlowHoldButton(): FrameLayout {
-        return buildHoldToEndButton("Hold to finish") { finishFlowSession() }
+        val calmFill = if (sessionIsDark()) Color.parseColor("#47C6D5B0") else Color.parseColor("#47446437")
+        return buildHoldToEndButton(
+            labelText = "Hold to finish",
+            durationMs = FLOW_HOLD_TO_FINISH_MS,
+            fillColor = calmFill
+        ) { finishFlowSession() }
     }
 
     private fun buildFlowControls(): View {
@@ -1187,7 +1191,9 @@ class SessionActivity : Activity() {
     }
 
     private fun updateFlowDisplay() {
-        countdownTv?.text = Ui.formatClock(Prefs.flowElapsedMs(this))
+        val elapsedMs = Prefs.flowElapsedMs(this)
+        countdownTv?.text = Ui.formatClock(elapsedMs)
+        flowSceneRef?.setElapsedMs(elapsedMs)
         val paused = Prefs.isFlowPaused(this)
         subtitleTv?.text = if (paused) "Paused \u00B7 counting up" else "counting up \u00B7 apps locked"
         sessionMarkRef?.setState(if (paused) MeridianState.PAUSED else MeridianState.FLOW)
@@ -1943,6 +1949,7 @@ class SessionActivity : Activity() {
         const val EXTRA_START_TASK = "extra_start_task"
         const val EXTRA_START_FLOW = "extra_start_flow"
         private const val HOLD_TO_END_MS = 5_000L
+        private const val FLOW_HOLD_TO_FINISH_MS = 2_000L
         private const val AUTO_HIDE_MS = 5_000L
         private const val REQ_NOTIFICATIONS = 4201
         private const val STATE_FOCUS = "session_focus_mode"

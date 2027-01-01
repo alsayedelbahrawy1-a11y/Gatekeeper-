@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='73' versionName='7.6.10'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='74' versionName='7.6.11'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -95,7 +95,7 @@ jobs:
           APK_BYTES=$(stat -c%s "$APK")
           echo "APK size bytes: $APK_BYTES"
           test "$APK_BYTES" -le 52428800 || { echo "FAIL: APK exceeds 50 MB limit"; exit 1; }
-          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BreakAlarmService SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith HadithTicket LaunchRitualView TicketTearAudio DailyReceipt ReceiptLine ReceiptModel TimelineEvent AppMemoryStats CrossAppContext WeeklyDigest WeeklyDigestModel TabPagerView DailyRhythmWaveView ArchiveCatalog Trophy3DItem ArchiveCatalogData ArchiveStore MonthlyStamp MonthLedger WeeklyRelief PendingDispatch ArchiveUnlock DraftSketch TrustRank PassportStamp GhostPace TearResult ArchiveAudio MonthlyStampView ReliefAtlasView DispatchTearView DispatchActivity ArchiveActivity ArchiveInspectActivity Artifact3DView SessionStamp StampIssue StampFormat StampSpec StampSpecs StampSpecimenActivity CrestPaths; do
+          for c in UnblockChallenge MainActivity OnboardingActivity SessionActivity BlockActivity Ui IconKind VectorIconView MeridianMarkView MeridianState MeridianColorMode SplashOverlayView FlowSceneView FlowSceneStyle DayStats BreakView SessionDoneView SessionEndAlert BreakPlan SessionSceneView SessionSceneStyle SessionScenePrefs SessionEndNotifier SessionCountdownNotifier SessionEndDispatch SessionAlarm SessionAlarmReceiver BreakAlarmService SessionActionReceiver ReceiptAlarm ReceiptAlarmReceiver BootReceiver SessionSound AppPermissions DndSync HistoryStore BackupManager StatsSubViews ActivityHeatmapView SessionTemplate CheckInEntry SessionEntry AppSummary TaskSummary LifetimeStats Hadith HadithTicket LaunchRitualView TicketTearAudio DailyReceipt ReceiptLine ReceiptModel TimelineEvent AppMemoryStats CrossAppContext WeeklyDigest WeeklyDigestModel TabPagerView ArchiveCatalog Trophy3DItem ArchiveCatalogData ArchiveStore MonthlyStamp MonthLedger WeeklyRelief PendingDispatch ArchiveUnlock DraftSketch TrustRank PassportStamp GhostPace TearResult ArchiveAudio MonthlyStampView ReliefAtlasView DispatchTearView DispatchActivity ArchiveActivity ArchiveInspectActivity Artifact3DView SessionStamp StampIssue StampFormat StampSpec StampSpecs StampSpecimenActivity CrestPaths; do
             if strings /tmp/apkdex/classes*.dex | grep -q "com/alsayed/gatekeeper/$c"; then
               echo "ok: $c"
             else
@@ -124,7 +124,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Sealed Dispatch" "Shield Bounty" "Draft" "catalog.json" "Seal Day" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Sealed Dispatch" "Shield Bounty" "Draft" "catalog.json" "Seal Day" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,15 +157,16 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.10
-          name: Awareness 7.6.10 Today
+          tag_name: v7.6.11
+          name: Awareness 7.6.11 Session
           body: |
-            نسخة 7.6.10: شاشة اليوم اتظبطت.
-            - **شيلنا اللي مش محتاجه:** كارت الأرشيف، و«صباح الخير» بالصدى، وكارت عقد الصبح، والصورة اللي كانت تحت كارت الأرشيف. كلهم اتشالوا من شاشة اليوم.
-            - **الحلقة بقت تتكلم:** لو لسه مفيش تركيز، بتظهر باهتة ومكتوب «هدفك». لو في تركيز، بتقول «X من Y». ولو وصلت الهدف، «الهدف اتحقق».
-            - **إيقاعك:** بقى يقارنك بنفس الوقت من الأسبوع اللي فات، مش باليوم كله. لو مفيش مقارنة، بيقولك رقم الأسبوع اللي فات وبس.
-            - **الأسبوع:** تاج الأسبوع بقى يقول إجمالي السبعة أيام بدل يوم واحد فاضي.
-            - **العدادات:** كارت التسجيل بقى سطر واحد لما مفيش حاجة، وسطر السلسلة بقى جوه نفس الكارت.
-            - **زر البدء:** لو مفيش جلسة شغالة، بياخدك لتاب Focus بدل ما يفتح جلسة فاضية.
-            - **المكتبة:** كارت المكتبة انتقل لتاب Stats. والحديث اليومي فضل آخر كارت في شاشة اليوم زي ما هو.
+            نسخة 7.6.11: الجلسة نفسها اتظبطت.
+            - **العمق في الفلو:** خلفية الفلو بتتحرك مع الوقت اللي عدّى، أعمق كل ما تطول.
+            - **إنهاء الفلو:** الضغط المطوّل بقى ثانيتين بدل خمسة، والعداد في الكونت داون فضل خمسة.
+            - **هيدر الجلسة:** بقى يقول المدة بس، من غير «Regular ·».
+            - **الإشعار:** بيقول الوقت اللي عدّى في الفلو بدل ما يسكت.
+            - **آخر بريست:** التطبيق بيفتكر آخر بريست استخدمته لكل نوع على حدة، ولو اتمسح بيرجع فاضي.
+            - **الطابع:** الجلسة الممتدة بتاخد طابع واحد بس، والكونت داون لو خلص من غير ما يتسجل بقى بيسجّل طبعه.
+            - **الإحصائيات:** خريطة الأسبوع اتنقلت لتاب Stats بأسهم للأسابيع، و«Patterns» اتشال.
+            - **الأرشيف:** تابين بس، Library و Ledger. ورجعنا ٤ محفوظات في الكتاب، وسلّم الدرجات كمفتاح مرجعي في Ledger.
           files: app/build/outputs/apk/debug/app-debug.apk

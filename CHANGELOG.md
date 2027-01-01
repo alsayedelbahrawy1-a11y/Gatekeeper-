@@ -2,6 +2,12 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.4 - 2027-01-01
+- The first Archive tab is now Library, and the month is a book on a shelf instead of a grid of stamps: spine with raised bands, headband, and a printed ticket with the month, the stamp count and the hours.
+- The selected book sits pulled a third of the way out, with its cover, its full name, and what is inside it, so the shelf reads as objects rather than cards.
+- An annual slipcase row under the shelf holds all twelve months of the year and marks the ones bound so far.
+- Each book shows its Notebook Seal count out of four.
+- OPEN BOOK opens the current stamp sheet; the book's own pages arrive in the next release.
 ## 7.6.3 - 2027-01-01
 - The envelope no longer advertises odds. "GILDED ODDS" and "BRASS POOL" are gone; the ticket now reads CLEAN or SEALED, which is what the session actually was.
 - Opening an envelope now shows the stamp you just printed, at its real size, with its grade and its issue, instead of a hadith card that no longer existed. The reveal header says Stamp Mounted with the grade, and the card opens the Specimen Sheet.

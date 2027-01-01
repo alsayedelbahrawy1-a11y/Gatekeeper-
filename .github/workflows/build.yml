@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='66' versionName='7.6.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='67' versionName='7.6.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -124,7 +124,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "The Obsidian Archive" "Sealed Dispatch" "Shield Bounty" "Focus Passport" "Draft" "catalog.json" "Seal Day" "Receipt Paper Styles" "Obsidian Gold" "GILDED FOLIO" "Relief Atlas" "MONUMENTS" "EQUIPPED" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "The Obsidian Archive" "Sealed Dispatch" "Shield Bounty" "Focus Passport" "Draft" "catalog.json" "Seal Day" "Receipt Paper Styles" "Obsidian Gold" "Relief Atlas" "MONUMENTS" "EQUIPPED" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,13 +157,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.3
-          name: Awareness 7.6.3 Quiet
+          tag_name: v7.6.4
+          name: Awareness 7.6.4 Quiet
           body: |
-            نسخة 7.6.3: إصلاحات، مفيش واجهة جديدة.
-            - **الظرف بقى يقول الحقيقة:** شيلنا «GILDED ODDS» و«BRASS POOL». الظرف دلوقتي مكتوب عليه CLEAN أو SEALED، على حسب الجلسة نفسها.
-            - **بعد الفتح بتشوف طابعك:** شاشة الفتح بقت تعرض الطابع المطبوع بدرجته وإصداره، بدل كارت حديث.
-            - **العدادت:** مفيش عدّاد حظ ولا كروت. الظرف اللي بيتفتح بيركّب طابع حقيقي بس.
-            - **العقد الصباحي:** بقى «MARK DONE» بدل «CLAIM 2X GILDED»، ومش بيفتح ظرف وهمي.
-            - **تصحيحات:** ترقيم الإصدار الأسبوعي بقى صح، ودرجة الرابعة بقت تحتاج جلسة كاملة، والجلسات اللي بتعدي نص الليل بقت بتجمع محاولاتها صح.
+            نسخة 7.6.4: الأرشيف بقى مكتبة.
+            - **رفّ الكتب:** تبويب Stamps بقى Library، والشهر بقى كتاب على الرف بجذع وكعب وورقة بيانات، مش طوابع مبعثرة.
+            - **الكتاب المختار:** الكتاب المختار بيبان مسحوب للخارج شوية، بغلافه واسمه، وبعدد الطوابع اللي جواه.
+            - **صندوق السنة:** تحت الرف، صندوق سنوي بكل شهور السنة، والمربوط منها بيتعلّم.
+            - **ختم المفكرة:** كل كتاب بيوريك كام يوم قفل المفكرة من ٤.
+            - **افتح الكتاب:** زر بيفتح الطابع الحالي. المحتوى جوه الكتاب نفسه في التحديث اللي بعده.
           files: app/build/outputs/apk/debug/app-debug.apk

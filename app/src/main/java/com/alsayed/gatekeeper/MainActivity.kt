@@ -88,6 +88,7 @@ class MainActivity : Activity() {
     private var todayGhostToken = 0
     private var reliefOffsetWeeks = 0
     private var focusLoadToken = 0
+    private var allAppsWindow30d = true
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
@@ -183,7 +184,7 @@ class MainActivity : Activity() {
                         handler.postDelayed(this, 1000L)
                     } else {
                         if (!focusModeFlow && selectedCountdownPresetId != null) {
-                            focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
+                            focusEndsRef?.text = focusEndLabel(focusDurationMin)
                         }
                         val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
                         tickerActive = true
@@ -394,7 +395,9 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 res.onSuccess {
+                    Prefs.markBackupExportedNow(this)
                     Toast.makeText(this, "Backup exported successfully", Toast.LENGTH_SHORT).show()
+                    if (currentTab == SETTINGS_TAB) refreshTab(SETTINGS_TAB)
                 }.onFailure { err ->
                     trackDialog(
                         AlertDialog.Builder(this)
@@ -1228,7 +1231,8 @@ class MainActivity : Activity() {
                     permsReady,
                     permsTotal,
                     AppPermissions.dndPolicyState(this).name,
-                    Prefs.isKeepFocusDarkEnabled(this)
+                    Prefs.isKeepFocusDarkEnabled(this),
+                    Prefs.lastBackupAtMs(this)
                 ).joinToString("|")
             }
         }
@@ -2054,7 +2058,8 @@ class MainActivity : Activity() {
             }
             is StatsScreen.AllApps -> {
                 Thread {
-                    val apps = HistoryStore.appSummaries(appCtx)
+                    val sinceMs = if (allAppsWindow30d) System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L else 0L
+                    val apps = HistoryStore.appSummaries(appCtx, sinceMs)
                     runOnUiThread {
                         if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
                         val view = StatsSubViews.buildAllAppsDetailView(
@@ -2062,7 +2067,9 @@ class MainActivity : Activity() {
                             apps,
                             iconProvider = { pkg -> cachedAppIcon(pkg) },
                             onBack = { popStatsScreen() },
-                            onOpenApp = { app -> pushStatsScreen(StatsScreen.AppDetail(app.pkg, app.appLabel)) }
+                            onOpenApp = { app -> pushStatsScreen(StatsScreen.AppDetail(app.pkg, app.appLabel)) },
+                            is30dWindow = allAppsWindow30d,
+                            onToggleWindow = { allAppsWindow30d = !allAppsWindow30d; renderStatsCurrent() }
                         )
                         setPageView(STATS_TAB, view)
                     }
@@ -2080,7 +2087,20 @@ class MainActivity : Activity() {
                             cachedAppIcon(screen.pkg),
                             summary,
                             checkIns,
-                            onBack = { popStatsScreen() }
+                            onBack = { popStatsScreen() },
+                            onStampOutcome = { entry, outcome ->
+                                Thread {
+                                    HistoryStore.updateCheckInOutcome(appCtx, entry.id, outcome)
+                                    if (Prefs.getPendingVerdict(appCtx, entry.pkg)?.checkInId == entry.id) {
+                                        Prefs.clearPendingVerdict(appCtx, entry.pkg)
+                                    }
+                                    runOnUiThread {
+                                        if (isFinishing || isDestroyed) return@runOnUiThread
+                                        invalidatePage(STATS_TAB)
+                                        renderStatsCurrent()
+                                    }
+                                }.start()
+                            }
                         )
                         setPageView(STATS_TAB, view)
                     }
@@ -2521,7 +2541,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(act, 4))
-            addView(Ui.capsLabel(act, "Top Apps", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.capsLabel(act, "Top Apps \u00B7 30d", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         val viewAllTv = Ui.noBreak(TextView(act).apply {
             text = "View all \u2192"
@@ -2547,23 +2567,25 @@ class MainActivity : Activity() {
 
         Thread {
             val lifetime = HistoryStore.lifetimeStats(appCtx)
-            val summaries = HistoryStore.appSummaries(appCtx)
+            val cut30d = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+            val summaries = HistoryStore.appSummaries(appCtx, cut30d)
+            val allTimeCount = if (summaries.size <= 3) HistoryStore.appSummaries(appCtx).size else summaries.size
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
                 lifetimeSubTv.text = "${Ui.formatDuration(lifetime.totalFocusMinutes)} \u00B7 ${lifetime.totalSessions} sessions"
 
                 topAppsRows.removeAllViews()
                 if (summaries.isEmpty()) {
-                    viewAllTv.visibility = View.GONE
+                    viewAllTv.visibility = if (allTimeCount > 0) View.VISIBLE else View.GONE
                     topAppsRows.addView(TextView(act).apply {
-                        text = "No blocked opens recorded yet."
+                        text = if (allTimeCount > 0) "No blocked opens in the last 30 days." else "No blocked opens recorded yet."
                         typeface = Ui.SANS
                         textSize = 12.5f
                         setTextColor(Ui.DIM)
                         setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 10))
                     })
                 } else {
-                    viewAllTv.visibility = if (summaries.size > 3) View.VISIBLE else View.GONE
+                    viewAllTv.visibility = if (summaries.size > 3 || allTimeCount > summaries.size) View.VISIBLE else View.GONE
                     val topThree = summaries.take(3)
                     val maxHeld = topThree.maxOfOrNull { maxOf(it.blocks, it.denials) }?.coerceAtLeast(1) ?: 1
                     topThree.forEachIndexed { idx, app ->
@@ -2970,8 +2992,17 @@ class MainActivity : Activity() {
                         }.thenBy { it.first.lowercase() }
                     )
                 } else {
+                    val sortNowMs = System.currentTimeMillis()
                     list.sortedWith(
-                        compareByDescending<Pair<String, String>> { selectedPackages.contains(it.second) }
+                        compareByDescending<Pair<String, String>> { (_, pkg) ->
+                            selectedPackages.contains(pkg) && Prefs.getExpiry(act, pkg) > sortNowMs
+                        }.thenByDescending { (_, pkg) ->
+                            if (!selectedPackages.contains(pkg)) 0
+                            else {
+                                val st = appsTodayMap[pkg]
+                                if (st != null && (maxOf(st.blocks, st.denials) > 0 || st.passMinutes > 0)) 1 else 0
+                            }
+                        }.thenByDescending { selectedPackages.contains(it.second) }
                             .thenBy { it.first.lowercase() }
                     )
                 }
@@ -3398,6 +3429,17 @@ class MainActivity : Activity() {
         Ui.applyDialogSafeArea(act, dialog, frame, scroller, 14, 12)
     }
 
+    private fun focusEndLabel(minutes: Int): String {
+        val base = "Ends around ${Ui.formatEndTime(minutes * 60_000L)}"
+        val focusToday = Prefs.focusMinutesToday(this)
+        val goalMin = Prefs.dailyGoalMinutes(this).let { if (it <= 0) 120 else it }
+        return if (focusToday < goalMin && focusToday + minutes >= goalMin) {
+            "$base \u00B7 reaches ${Ui.formatDuration(goalMin)} goal"
+        } else {
+            base
+        }
+    }
+
     private fun renderFocusTab() {
         val act = this
         val (scroll, body) = newTabScroll()
@@ -3556,7 +3598,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 4))
         })
-        val endsTv = Ui.noBreak(TextView(act).apply {
+        val endsTv = Ui.singleLineEllipsize(TextView(act).apply {
             typeface = Ui.SANS
             textSize = 12.5f
             setTextColor(Ui.MUTED)
@@ -3708,7 +3750,7 @@ class MainActivity : Activity() {
                 } else {
                     focusDurationMin = sel.minutes
                     heroTv.text = Ui.formatDuration(sel.minutes)
-                    endsTv.text = "Ends around ${Ui.formatEndTime(sel.minutes * 60_000L)}"
+                    endsTv.text = focusEndLabel(sel.minutes)
                     focusEndsRef = endsTv
                 }
                 pillsRow.addView(metaPill("Scene \u00B7 ${sceneLabelFor(flow, sel.sceneStyle)}"),
@@ -4734,11 +4776,24 @@ class MainActivity : Activity() {
         )
 
         // Accordion 4: Backup & Restore (مقفولة افتراضياً).
+        val lastBackupMs = Prefs.lastBackupAtMs(act)
+        val backupBadge = if (lastBackupMs <= 0L) {
+            if (Prefs.streakCount(act) > 0 || ArchiveStore.mountedCount(act) >= 5) {
+                Ui.statusBadge(act, "Never", false)
+            } else neutralPillBadge("JSON")
+        } else {
+            val daysAgo = ((System.currentTimeMillis() - lastBackupMs) / 86_400_000L).toInt().coerceAtLeast(0)
+            when {
+                daysAgo >= 30 -> Ui.statusBadge(act, "${daysAgo}d ago", false)
+                daysAgo == 0 -> neutralPillBadge("Today")
+                else -> neutralPillBadge("${daysAgo}d ago")
+            }
+        }
         body.addView(
             accordionCard(
                 title = "Backup & Restore",
                 subtitle = "Local JSON export / import",
-                trailingBadge = neutralPillBadge("JSON"),
+                trailingBadge = backupBadge,
                 initiallyOpen = accBackupOpen,
                 onToggle = { accBackupOpen = it }
             ) { backupBody ->

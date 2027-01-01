@@ -160,6 +160,7 @@ object Prefs {
     private const val KEY_KEEP_FOCUS_DARK = "keep_focus_dark" // false افتراضيًا
     private const val KEY_SEASON_NOTE = "season_note"
     private const val KEY_GOAL_CELEBRATED_DAY = "goal_celebrated_day"
+    private const val KEY_LAST_BACKUP_AT = "last_backup_exported_at"
 
     // إشعار الإيصال اليومي آخر اليوم.
     private const val KEY_RECEIPT_NOTIF_ENABLED = "receipt_notif_enabled"
@@ -237,6 +238,12 @@ object Prefs {
 
     fun markGoalCelebratedToday(c: Context) {
         sp(c).edit().putString(KEY_GOAL_CELEBRATED_DAY, dayKey()).apply()
+    }
+
+    fun lastBackupAtMs(c: Context): Long = sp(c).getLong(KEY_LAST_BACKUP_AT, 0L)
+
+    fun markBackupExportedNow(c: Context) {
+        sp(c).edit().putLong(KEY_LAST_BACKUP_AT, System.currentTimeMillis()).apply()
     }
 
     // ---------- إشعار الإيصال اليومي ----------

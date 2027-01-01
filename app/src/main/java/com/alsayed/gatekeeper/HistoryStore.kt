@@ -965,7 +965,7 @@ object HistoryStore {
     }
 
     /** ملخّص كل التطبيقات، مرتّب حسب أكثرها محاولات حجب وتصاريح. */
-    fun appSummaries(context: Context): List<AppSummary> {
+    fun appSummaries(context: Context, sinceMs: Long = 0L): List<AppSummary> {
         synchronized(lock) {
             val entries = parseCheckInsLocked(context)
             data class Acc(
@@ -979,6 +979,7 @@ object HistoryStore {
             )
             val map = HashMap<String, Acc>()
             for (e in entries) {
+                if (sinceMs > 0L && e.timestamp < sinceMs) continue
                 val acc = map.getOrPut(e.pkg) { Acc(e.appLabel) }
                 if (e.timestamp >= acc.lastTs) {
                     acc.lastTs = e.timestamp

@@ -2,6 +2,15 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.17 - 2027-01-01
+- The hold ticket has a Focus instead button: it opens the Focus tab, records the resistance, and never opens the blocked app.
+- The break chip in the session done screen takes minus and plus, five minutes a step between five and thirty, and a long break stays long only at fifteen or more.
+- The Focus tab says when the chosen session would reach today's goal, not just when it ends.
+- The weekly digest picks its paper from the week's share of the goal, lists the top three focus tasks with their time, and the app line now counts granted passes instead of attempts.
+- Settings reports when the JSON backup was last exported: today, how many days ago, or never, with an amber badge once it passes thirty days.
+- App Detail stamps an outcome on any granted pass from the last 48 hours that has none: Done, Cutoff or Drifted, in one tap, and clears the matching pending verdict.
+- The Apps tab sorts open apps first, then the ones that tempted you today, then the rest of the protected list.
+- Top Apps covers the last 30 days, and All Apps has a Last 30d and All time switch.
 ## 7.6.16 - 2027-01-01
 - One safe-area engine behind every screen: windows request the short-edge cutout mode, insets are applied when the view attaches rather than before it exists, and nothing sits under a camera hole.
 - Every dialog is capped to the usable width and height and scrolls inside itself, so no button clips off-screen in landscape.

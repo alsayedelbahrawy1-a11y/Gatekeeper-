@@ -34,7 +34,10 @@ data class WeeklyDigestModel(
     val topTemptedCount: Int,
     val dailyFocus: List<Pair<String, Int>>,
     val stampLabel: String,
-    val stampTone: String // "CLEAN" | "STEADY" | "QUIET" | "HEAVY"
+    val stampTone: String, // "CLEAN" | "STEADY" | "QUIET" | "HEAVY"
+    val paperStyle: String = "standard",
+    val paperName: String = "Ledger Cream",
+    val topTasks: List<Pair<String, Int>> = emptyList()
 )
 
 /**
@@ -63,6 +66,26 @@ object WeeklyDigest {
     )
 
     private fun paletteFor(darkTicket: Boolean, paperStyle: String = "standard"): DigestPalette {
+        if (paperStyle == "ash") {
+            return DigestPalette(
+                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#E2E0D8"),
+                border = Color.parseColor("#C5C2B8"),
+                ink = Color.parseColor("#343730"),
+                muted = Color.parseColor("#6A6C64"),
+                dash = Color.parseColor("#B5B2A8"),
+                div = Color.parseColor("#C9C6BC"),
+                foot = Color.parseColor("#6A6C64"),
+                boxBg = Color.argb(14, 52, 55, 48),
+                boxTxt = Color.parseColor("#4B5046"),
+                barEmpty = Color.parseColor("#CBC8BE"),
+                green = Color.parseColor("#5B6656"),
+                gold = Color.parseColor("#6E6856"),
+                steady = Color.parseColor("#6E6856"),
+                quiet = Color.parseColor("#4B5046"),
+                terra = Color.parseColor("#8A544E")
+            )
+        }
         return when (paperStyle) {
             "indigo" -> DigestPalette(
                 desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
@@ -263,24 +286,43 @@ object WeeklyDigest {
         val finalPassMin = maxOf(currPassMinTotal, decisionPassSum)
         val finalHeld = maxOf(currHeldTotal, decisionDeniedCnt)
 
-        val decisionsByPkg = checkIns.filter { it.decision != "BLOCK" }.groupBy { it.pkg }
         data class AppAcc(var label: String, var count: Int = 0, var passMin: Int = 0)
         val appCounts = HashMap<String, AppAcc>()
         for (c in checkIns) {
-            if (c.decision == "BLOCK") {
-                val matchedSoon = decisionsByPkg[c.pkg].orEmpty().any { d ->
-                    d.timestamp >= c.timestamp && d.timestamp - c.timestamp <= 5 * 60_000L
-                }
-                if (matchedSoon) continue
-            }
+            if (c.decision != "YES") continue
             val acc = appCounts.getOrPut(c.pkg) { AppAcc(c.appLabel.ifBlank { c.pkg }) }
             if (c.appLabel.isNotBlank()) acc.label = c.appLabel
             acc.count++
-            if (c.decision == "YES") acc.passMin += c.minutes
+            acc.passMin += c.minutes
         }
-        val topAppEntry = appCounts.values.maxWithOrNull(compareBy<AppAcc> { it.count }.thenBy { it.passMin })
+        val topAppEntry = appCounts.values.maxWithOrNull(compareBy<AppAcc> { it.passMin }.thenBy { it.count })
         val topAppLabel = topAppEntry?.label ?: "None"
         val topAppCount = topAppEntry?.count ?: 0
+
+        data class TaskAcc(val display: String, var mins: Int = 0)
+        val taskAccs = LinkedHashMap<String, TaskAcc>()
+        for (d in currDates) {
+            for (s in currSessionsByDate[d].orEmpty()) {
+                val clean = s.task.trim()
+                if (clean.isEmpty()) continue
+                val acc = taskAccs.getOrPut(clean.lowercase(Locale.ROOT)) { TaskAcc(clean) }
+                acc.mins += s.minutes
+            }
+        }
+        val topTasks = taskAccs.values
+            .sortedByDescending { it.mins }
+            .take(3)
+            .map { it.display to it.mins }
+
+        val weeklyGoal = goalMin * 7
+        val weekPct = if (weeklyGoal > 0) ((currFocusTotal * 100f) / weeklyGoal.toFloat()).roundToInt() else 0
+        val (paperStyle, paperName) = when {
+            weekPct <= 0 -> "ash" to "Ash Vellum"
+            weekPct < 50 -> "standard" to "Ledger Cream"
+            weekPct < 100 -> "parchment" to "Aged Parchment"
+            weekPct < 150 -> "indigo" to "Celestial Indigo"
+            else -> "obsidian_gold" to "Obsidian Gilt"
+        }
 
         val (weekStampLabel, stampTone) = when {
             currFocusTotal == 0 && finalHeld == 0 && finalPasses == 0 -> "QUIET WEEK" to "QUIET"
@@ -304,7 +346,10 @@ object WeeklyDigest {
             topTemptedCount = topAppCount,
             dailyFocus = dailyFocus,
             stampLabel = weekStampLabel,
-            stampTone = stampTone
+            stampTone = stampTone,
+            paperStyle = paperStyle,
+            paperName = paperName,
+            topTasks = topTasks
         )
     }
 
@@ -338,7 +383,7 @@ object WeeklyDigest {
         forExport: Boolean = false
     ): Bitmap {
         Ui.initFonts(context)
-        val pal = paletteFor(darkTicket, ArchiveStore.paperStyle(context))
+        val pal = paletteFor(darkTicket, model.paperStyle)
         val scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
         val logW = 360f
         val px = 14f * scale
@@ -350,7 +395,8 @@ object WeeklyDigest {
 
         val headerH = 98f * scale
         val heroAndBarsH = 128f * scale
-        val insightsH = 65f * scale
+        val topTasksH = if (model.topTasks.isEmpty()) 0f else (26f + model.topTasks.size * 15f) * scale
+        val insightsH = 65f * scale + topTasksH
         val notchY = py + headerH + heroAndBarsH + insightsH
         val stubH = 144f * scale
         val paperBottom = notchY + stubH
@@ -491,13 +537,39 @@ object WeeklyDigest {
         y += barAreaH + 28f * scale
         canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
 
-        // Top tempted app
+        if (model.topTasks.isNotEmpty()) {
+            y += 20f * scale
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.typeface = Ui.MONO
+            textPaint.textSize = 9.4f * scale
+            textPaint.color = pal.muted
+            canvas.drawText("TOP FOCUS TASKS", contentLeft, y, textPaint)
+            for ((tName, tMins) in model.topTasks) {
+                y += 15f * scale
+                val isAr = Ui.containsArabic(tName)
+                textPaint.textAlign = Paint.Align.LEFT
+                textPaint.typeface = if (isAr) Ui.ARABIC_SERIF else Ui.MONO
+                textPaint.textSize = (if (isAr) 11f else 10.2f) * scale
+                textPaint.color = pal.ink
+                val maxTaskW = (contentRight - contentLeft) - 62f * scale
+                canvas.drawText(ellipsize(tName, textPaint, maxTaskW), contentLeft, y, textPaint)
+                textPaint.textAlign = Paint.Align.RIGHT
+                textPaint.typeface = Ui.MONO
+                textPaint.textSize = 10f * scale
+                textPaint.color = pal.green
+                canvas.drawText(Ui.formatDuration(tMins), contentRight, y, textPaint)
+            }
+            y += 10f * scale
+            canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
+        }
+
+        // Most passed app (actual granted passes only, never counting held blocks)
         y += 22f * scale
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.typeface = Ui.MONO
         textPaint.textSize = 9.4f * scale
         textPaint.color = pal.muted
-        canvas.drawText("TOP TEMPTED APP", contentLeft, y, textPaint)
+        canvas.drawText("MOST PASSED APP", contentLeft, y, textPaint)
 
         y += 17f * scale
         textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
@@ -509,8 +581,8 @@ object WeeklyDigest {
         textPaint.textAlign = Paint.Align.RIGHT
         textPaint.typeface = Ui.MONO
         textPaint.textSize = 10.2f * scale
-        textPaint.color = pal.terra
-        canvas.drawText(if (model.topTemptedCount > 0) "${model.topTemptedCount} tries" else "-", contentRight, y, textPaint)
+        textPaint.color = if (model.topTemptedCount > 0) pal.steady else pal.green
+        canvas.drawText(if (model.topTemptedCount > 0) "${model.topTemptedCount} passes" else "0 passes", contentRight, y, textPaint)
 
         canvas.drawLine(px + notchR + 6f * scale, notchY, px + pw - notchR - 6f * scale, notchY, dashPaint)
 
@@ -537,6 +609,7 @@ object WeeklyDigest {
         textPaint.typeface = Ui.MONO
         textPaint.textSize = 9f * scale
         textPaint.color = pal.foot
+        canvas.drawText("PAPER \u00B7 ${model.paperName.uppercase(Locale.US)}", contentLeft, y - 10f * scale, textPaint)
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
         canvas.drawText("AWARENESS " + Ui.appVersionName(context), contentLeft, y + 12f * scale, textPaint)
 

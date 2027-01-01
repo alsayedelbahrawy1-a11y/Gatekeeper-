@@ -2077,7 +2077,7 @@ class BlockActivity : Activity() {
                 20f,
                 rippleColor = if (Ui.isLight) Color.argb(30, 22, 24, 15) else Color.argb(42, 243, 239, 226)
             )
-            setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 10))
+            setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 10))
             isClickable = true
             setOnClickListener {
                 IconAnim.tapBounce(this)
@@ -2098,10 +2098,41 @@ class BlockActivity : Activity() {
             setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 10))
         }))
 
+        val canPivotToFocus = !Prefs.isAnySessionLive(this) && !Prefs.isBreakActive(this)
+        val focusInsteadBtn = if (canPivotToFocus) {
+            Ui.noBreak(TextView(this).apply {
+                text = "Focus instead"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setTextColor(Ui.TICKET_GREEN)
+                background = Ui.rippleRect(this@BlockActivity, Color.TRANSPARENT, 20f, Ui.TICKET_GREEN, hairlinePx())
+                setPadding(Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 13), Ui.dp(this@BlockActivity, 10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    noteHoldDeflectionIfActive()
+                    val openFocus = Intent(this@BlockActivity, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(MainActivity.EXTRA_SHOW_FOCUS, true)
+                        putExtra(MainActivity.EXTRA_SKIP_SPLASH, true)
+                    }
+                    startActivity(openFocus)
+                    finish()
+                }
+            })
+        } else null
+
         ticket.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(timerTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (focusInsteadBtn != null) {
+                addView(focusInsteadBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@BlockActivity, 6)
+                })
+            }
             addView(okBtn)
         })
 

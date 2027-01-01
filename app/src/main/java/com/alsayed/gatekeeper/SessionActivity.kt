@@ -1776,6 +1776,7 @@ class SessionActivity : Activity() {
             host.setBackgroundColor(Color.parseColor("#E9EEE2"))
         }
         val canExtendFocus = !Prefs.isPendingBreakFromFlow(this)
+        var chosenBreakMinutes = plan.minutes
         val view = SessionDoneView(
             this,
             plan.minutes,
@@ -1784,7 +1785,8 @@ class SessionActivity : Activity() {
                 if (handled) return@SessionDoneView
                 handled = true
                 Prefs.clearPendingBreak(this)
-                val breakEnd = Prefs.startBreak(this, plan.minutes, plan.isLong)
+                val effectiveLong = plan.isLong && chosenBreakMinutes >= 15
+                val breakEnd = Prefs.startBreak(this, chosenBreakMinutes, effectiveLong)
                 SessionAlarm.scheduleBreak(this, breakEnd)
                 GatekeeperService.instance?.ensureTickerRunning()
                 showBreakScreen()
@@ -1802,6 +1804,9 @@ class SessionActivity : Activity() {
             },
             onNextTaskChange = { nextTask ->
                 Prefs.setContinueTask(this, nextTask)
+            },
+            onBreakMinutesChange = { mins ->
+                chosenBreakMinutes = mins
             },
             darkMode = dark,
             onExtendFocus = if (canExtendFocus) {

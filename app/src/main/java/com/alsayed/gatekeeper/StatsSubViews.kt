@@ -489,10 +489,35 @@ object StatsSubViews {
         apps: List<AppSummary>,
         iconProvider: (String) -> Drawable?,
         onBack: () -> Unit,
-        onOpenApp: (AppSummary) -> Unit
+        onOpenApp: (AppSummary) -> Unit,
+        is30dWindow: Boolean = false,
+        onToggleWindow: (() -> Unit)? = null
     ): View {
         val (scroll, body) = newDetailScroll(ctx)
         body.addView(backHeader(ctx, "All Apps", "${apps.size} tracked apps", onBack))
+        if (onToggleWindow != null) {
+            val segWrap = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = Ui.roundRect(Ui.SURFACE, Ui.dpf(ctx, 99f), Ui.LINE, Ui.dp(ctx, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(ctx, 3), Ui.dp(ctx, 3), Ui.dp(ctx, 3), Ui.dp(ctx, 3))
+            }
+            fun winPill(lbl: String, active: Boolean): TextView = Ui.noBreak(TextView(ctx).apply {
+                text = lbl
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11.5f
+                setTextColor(if (active) Ui.TEXT else Ui.MUTED)
+                background = if (active) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(ctx, 99f)) else null
+                setPadding(Ui.dp(ctx, 13), Ui.dp(ctx, 5), Ui.dp(ctx, 13), Ui.dp(ctx, 5))
+                isClickable = !active
+                if (!active) setOnClickListener { onToggleWindow?.invoke() }
+            })
+            segWrap.addView(winPill("Last 30d", is30dWindow))
+            segWrap.addView(winPill("All time", !is30dWindow))
+            body.addView(
+                LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; addView(segWrap) },
+                cardLp(ctx, 12)
+            )
+        }
 
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -601,7 +626,8 @@ object StatsSubViews {
         icon: Drawable?,
         summary: AppSummary?,
         checkIns: List<CheckInEntry>,
-        onBack: () -> Unit
+        onBack: () -> Unit,
+        onStampOutcome: ((CheckInEntry, String) -> Unit)? = null
     ): View {
         val (scroll, body) = newDetailScroll(ctx)
         body.addView(backHeader(ctx, appLabel, null, onBack))
@@ -803,6 +829,40 @@ object StatsSubViews {
                         setPadding(0, Ui.dp(ctx, 4), 0, 0)
                         Ui.applySmartDirection(this, entry.reply)
                     })
+                }
+                val ageMs = System.currentTimeMillis() - entry.timestamp
+                if (isYes && !entry.emergency && entry.outcome.isBlank() &&
+                    ageMs in 0L..(48L * 60L * 60L * 1000L) && onStampOutcome != null
+                ) {
+                    val row = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, Ui.dp(ctx, 8), 0, 0)
+                    }
+                    val choices = listOf(
+                        Triple("Done", HistoryStore.OUTCOME_DONE, Ui.GREEN),
+                        Triple("Cutoff", HistoryStore.OUTCOME_CUTOFF, Ui.AMBER),
+                        Triple("Drifted", HistoryStore.OUTCOME_DRIFTED, Ui.ALLOW)
+                    )
+                    choices.forEachIndexed { cIdx, (lbl, code, col) ->
+                        val pill = Ui.noBreak(TextView(ctx).apply {
+                            text = lbl
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 10.5f
+                            setTextColor(col)
+                            background = Ui.rippleRect(ctx, Ui.SURFACE_2, 99f, Ui.LINE_STRONG, Ui.dp(ctx, 1).coerceAtLeast(1))
+                            setPadding(Ui.dp(ctx, 11), Ui.dp(ctx, 4), Ui.dp(ctx, 11), Ui.dp(ctx, 4))
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                IconAnim.tapBounce(this)
+                                onStampOutcome?.invoke(entry, code)
+                            }
+                        })
+                        row.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            if (cIdx < choices.lastIndex) marginEnd = Ui.dp(ctx, 6)
+                        })
+                    }
+                    logRowsHolder.addView(row)
                 }
                 }
                 if (checkIns.size > initialCap) {

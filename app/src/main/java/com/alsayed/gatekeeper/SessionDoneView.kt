@@ -28,6 +28,7 @@ class SessionDoneView(
     initialTaskDone: Boolean = false,
     onTaskDoneChange: ((Boolean) -> Unit)? = null,
     onNextTaskChange: ((String) -> Unit)? = null,
+    onBreakMinutesChange: ((Int) -> Unit)? = null,
     private val darkMode: Boolean = true,
     onExtendFocus: (() -> Unit)? = null
 ) : FrameLayout(activity) {
@@ -156,11 +157,69 @@ class SessionDoneView(
             setPadding(0, Ui.dp(activity, 1), 0, 0)
         })
 
-        val breakChip = pillChip(
-            activity,
-            if (isLongBreak) "Long break \u00B7 $safeMinutes min" else "Break \u00B7 $safeMinutes min",
-            sageTint = true
-        )
+        var chosenBreakMin = safeMinutes
+        val minBreakMin = 5
+        val maxBreakMin = maxOf(safeMinutes, 30)
+        val breakLabelTv = Ui.noBreak(TextView(activity).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            letterSpacing = 0.04f
+            setTextColor(fgSage())
+            gravity = Gravity.CENTER
+        })
+        fun stepBtn(symbol: String): TextView = Ui.noBreak(TextView(activity).apply {
+            text = symbol
+            typeface = Ui.SANS_MEDIUM
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(fgSage())
+            setPadding(Ui.dp(activity, 7), 0, Ui.dp(activity, 7), 0)
+            isClickable = true
+            isFocusable = true
+        })
+        val decBreakBtn = stepBtn("\u2212")
+        val incBreakBtn = stepBtn("+")
+        fun refreshBreakChip() {
+            val showLong = isLongBreak && chosenBreakMin >= 15
+            breakLabelTv.text = if (showLong) "Long break \u00B7 $chosenBreakMin min" else "Break \u00B7 $chosenBreakMin min"
+            decBreakBtn.isEnabled = chosenBreakMin > minBreakMin
+            decBreakBtn.alpha = if (chosenBreakMin > minBreakMin) 1f else 0.30f
+            incBreakBtn.isEnabled = chosenBreakMin < maxBreakMin
+            incBreakBtn.alpha = if (chosenBreakMin < maxBreakMin) 1f else 0.30f
+        }
+        decBreakBtn.setOnClickListener {
+            if (chosenBreakMin <= minBreakMin) return@setOnClickListener
+            IconAnim.tapBounce(decBreakBtn)
+            chosenBreakMin = (chosenBreakMin - 5).coerceAtLeast(minBreakMin)
+            refreshBreakChip()
+            onBreakMinutesChange?.invoke(chosenBreakMin)
+        }
+        incBreakBtn.setOnClickListener {
+            if (chosenBreakMin >= maxBreakMin) return@setOnClickListener
+            IconAnim.tapBounce(incBreakBtn)
+            chosenBreakMin = (chosenBreakMin + 5).coerceAtMost(maxBreakMin)
+            refreshBreakChip()
+            onBreakMinutesChange?.invoke(chosenBreakMin)
+        }
+        refreshBreakChip()
+        val breakChip = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.roundRect(
+                if (darkMode) Color.parseColor("#C416180F") else Color.parseColor("#F2F7F4EA"),
+                Ui.dpf(activity, 18f),
+                if (darkMode) Color.parseColor("#44C6D5B0") else Color.parseColor("#BCC9AB"),
+                strokePx
+            )
+            setPadding(Ui.dp(activity, 5), 0, Ui.dp(activity, 5), 0)
+            if (onBreakMinutesChange != null) addView(decBreakBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+            addView(breakLabelTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                val pad = if (onBreakMinutesChange != null) Ui.dp(activity, 4) else Ui.dp(activity, 10)
+                marginStart = pad
+                marginEnd = pad
+            })
+            if (onBreakMinutesChange != null) addView(incBreakBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        }
         val appsChip = pillChip(activity, "Apps locked")
 
         val chipsRow = LinearLayout(activity).apply {

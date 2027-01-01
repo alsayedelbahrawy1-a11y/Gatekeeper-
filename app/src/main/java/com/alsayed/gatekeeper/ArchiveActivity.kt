@@ -716,7 +716,7 @@ class ArchiveActivity : Activity() {
             addView(card)
         }
         val wrap = FrameLayout(this).apply {
-            setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0)
+            setPadding(Ui.dp(this@ArchiveActivity, 16), 0, Ui.dp(this@ArchiveActivity, 16), 0)
             addView(scroller, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         dlg.setContentView(wrap)

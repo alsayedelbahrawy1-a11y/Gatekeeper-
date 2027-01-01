@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='70' versionName='7.6.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='71' versionName='7.6.8'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,12 +157,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.7
-          name: Awareness 7.6.7 Quiet
+          tag_name: v7.6.8
+          name: Awareness 7.6.8 Quiet
           body: |
-            نسخة 7.6.7: خمس طوابع شهرية وختم ذهبي.
-            - **خمس طوابع للشهر:** الفجر، العمق، الهدف، الأيام النشطة، والحجم. كل واحد ليه عتباته ودرجاته، والأرقام من جلستك.
-            - **الشهور المقفولة بتتقفل:** أول ما الشهر يخلص، درجات طوابع الخمسة بتتثبت، فتغيير هدفك اليومي بعد كده مش بيلغي تاريخ شهر قديم.
-            - **Golden Ex Libris:** كتاب بياخد الختم الذهبي لما خمس طوابع من طوابع الشهر تبقى في أعلى درجة.
-            - **الغلاف:** الطوابع الخمسة والختم بقوا جوه صفحة الكتاب.
+            نسخة 7.6.8: ورقة الإيصال بقت تختار نفسها.
+            - **ورق تلقائي:** لون ورقة الإيصال بقى بيتحدد من نسبة ما خلصته من هدفك اليومي، مش بزر تختاره.
+            - **الطابع الصغير:** أحسن طابع في اليوم بيتطبع مايل شوية على الإيصال.
+            - **الختم:** الختم بقى جوه الورقة، مش على الحرف.
+            - **«Show outcomes»:** الزر اتسمى باسم أوضح.
           files: app/build/outputs/apk/debug/app-debug.apk

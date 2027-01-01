@@ -2,6 +2,10 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.8 - 2027-01-01
+- The receipt paper now picks itself from how much of your daily goal you finished: five stocks, no manual toggle, and the paper button is gone.
+- The day's best stamp prints small and slightly tilted on the receipt, and its postmark is clamped inside the paper instead of running over the edge.
+- The outcomes button is renamed to say what it does.
 ## 7.6.7 - 2027-01-01
 - Each month now has five monthly stamps instead of six, each with its own rule and its own tiers: Dawn Focus, Depth, Goal, Active Days, Volume. Every number comes from the month's real sessions.
 - A month that has closed freezes its five tiers permanently, so changing your daily goal later cannot rewrite a month you already finished.

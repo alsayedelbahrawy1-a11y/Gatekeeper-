@@ -70,7 +70,11 @@ data class ReceiptModel(
     val stampLabel: String,
     val stampTone: String,
     val lines: List<ReceiptLine>,
-    val timeline: List<TimelineEvent> = emptyList()
+    val timeline: List<TimelineEvent> = emptyList(),
+    val paperKey: String = "cream",
+    val paperName: String = "Ledger Cream",
+    val goalPct: Int = 0,
+    val dayStamp: StampSpec? = null
 )
 
 object DailyReceipt {
@@ -93,97 +97,101 @@ object DailyReceipt {
         val terra: Int
     )
 
-    private fun paletteFor(darkTicket: Boolean, paperStyle: String = "standard"): ReceiptPalette {
-        return when (paperStyle) {
-            "indigo" -> ReceiptPalette(
-                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
-                paper = Color.parseColor("#101829"),
-                border = Color.argb(90, 148, 180, 204),
-                ink = Color.parseColor("#EEF1F7"),
-                muted = Color.parseColor("#9CB2C9"),
-                dash = Color.parseColor("#3B4E68"),
-                div = Color.parseColor("#26354B"),
-                foot = Color.parseColor("#7E95B0"),
-                excuseBg = Color.argb(24, 238, 241, 247),
-                excuseTxt = Color.parseColor("#C8D4E3"),
-                green = Color.parseColor("#9AD47E"),
-                steady = Color.parseColor("#E8BF6E"),
-                quiet = Color.parseColor("#94B4CC"),
-                cutoff = Color.parseColor("#E2BE78"),
-                terra = Color.parseColor("#EA897F")
-            )
-            "obsidian_gold" -> ReceiptPalette(
-                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
-                paper = Color.parseColor("#16140E"),
-                border = Color.argb(128, 226, 190, 120),
-                ink = Color.parseColor("#F5E2B2"),
-                muted = Color.parseColor("#BFA876"),
-                dash = Color.parseColor("#574A2D"),
-                div = Color.parseColor("#3B321E"),
-                foot = Color.parseColor("#998456"),
-                excuseBg = Color.argb(24, 245, 226, 178),
-                excuseTxt = Color.parseColor("#DFCA95"),
-                green = Color.parseColor("#A7D682"),
-                steady = Color.parseColor("#E8BF6E"),
-                quiet = Color.parseColor("#94B4CC"),
-                cutoff = Color.parseColor("#E2BE78"),
-                terra = Color.parseColor("#EA897F")
-            )
-            "parchment" -> ReceiptPalette(
-                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
-                paper = Color.parseColor("#EFE2C2"),
-                border = Color.parseColor("#BFA97A"),
-                ink = Color.parseColor("#2A2114"),
-                muted = Color.parseColor("#6E5C42"),
-                dash = Color.parseColor("#B6A276"),
-                div = Color.parseColor("#D4C298"),
-                foot = Color.parseColor("#7D6B4F"),
-                excuseBg = Color.argb(16, 42, 33, 20),
-                excuseTxt = Color.parseColor("#4D3E2B"),
-                green = Color.parseColor("#2F6B28"),
-                steady = Color.parseColor("#9A6B1A"),
-                quiet = Color.parseColor("#4A677D"),
-                cutoff = Color.parseColor("#8F6424"),
-                terra = Color.parseColor("#B5443A")
-            )
-            else -> if (darkTicket) {
-                ReceiptPalette(
-                    desk = Color.parseColor("#E2DDD0"),
-                    paper = Color.parseColor("#191D16"),
-                    border = Color.argb(38, 242, 241, 232),
-                    ink = Color.parseColor("#F3EFE2"),
-                    muted = Color.parseColor("#A9AFA2"),
-                    dash = Color.parseColor("#4D5347"),
-                    div = Color.parseColor("#353B30"),
-                    foot = Color.parseColor("#7E8577"),
-                    excuseBg = Color.argb(26, 243, 239, 226),
-                    excuseTxt = Color.parseColor("#D5D2C6"),
-                    green = Color.parseColor("#9AD47E"),
-                    steady = Color.parseColor("#E8BF6E"),
-                    quiet = Color.parseColor("#94B4CC"),
-                    cutoff = Color.parseColor("#E2BE78"),
-                    terra = Color.parseColor("#EA897F")
-                )
-            } else {
-                ReceiptPalette(
-                    desk = Color.parseColor("#0B0D0A"),
-                    paper = Color.parseColor("#F3EFE2"),
-                    border = Color.parseColor("#D9D2BE"),
-                    ink = Color.parseColor("#16180F"),
-                    muted = Color.parseColor("#6E6856"),
-                    dash = Color.parseColor("#C2BAA4"),
-                    div = Color.parseColor("#D9D2BE"),
-                    foot = Color.parseColor("#847D6A"),
-                    excuseBg = Color.argb(15, 22, 24, 15),
-                    excuseTxt = Color.parseColor("#544F42"),
-                    green = Color.parseColor("#2F6B28"),
-                    steady = Color.parseColor("#9A6B1A"),
-                    quiet = Color.parseColor("#4A677D"),
-                    cutoff = Color.parseColor("#8F6424"),
-                    terra = Color.parseColor("#B5443A")
-                )
-            }
-        }
+    private fun paperTierForPct(pct: Int): Pair<String, String> = when {
+        pct <= 0 -> "ash" to "Ash Vellum"
+        pct < 50 -> "cream" to "Ledger Cream"
+        pct < 100 -> "parchment" to "Aged Parchment"
+        pct < 150 -> "indigo" to "Celestial Indigo"
+        else -> "gilt" to "Obsidian Gilt"
+    }
+
+    /** Automatic paper palette strictly determined by percentage of dailyGoalMinutes (never manual). */
+    private fun paletteForKey(paperKey: String): ReceiptPalette = when (paperKey) {
+        "ash" -> ReceiptPalette(
+            desk = Color.parseColor("#0B0D0A"),
+            paper = Color.parseColor("#E2E0D8"),
+            border = Color.parseColor("#C5C2B8"),
+            ink = Color.parseColor("#343730"),
+            muted = Color.parseColor("#6A6C64"),
+            dash = Color.parseColor("#B5B2A8"),
+            div = Color.parseColor("#C9C6BC"),
+            foot = Color.parseColor("#6A6C64"),
+            excuseBg = Color.argb(14, 52, 55, 48),
+            excuseTxt = Color.parseColor("#4B5046"),
+            green = Color.parseColor("#5B6656"),
+            steady = Color.parseColor("#6E6856"),
+            quiet = Color.parseColor("#4B5046"),
+            cutoff = Color.parseColor("#6E624E"),
+            terra = Color.parseColor("#8A544E")
+        )
+        "parchment" -> ReceiptPalette(
+            desk = Color.parseColor("#0B0D0A"),
+            paper = Color.parseColor("#EBDDC0"),
+            border = Color.parseColor("#BFA97A"),
+            ink = Color.parseColor("#2A2114"),
+            muted = Color.parseColor("#6E5C42"),
+            dash = Color.parseColor("#B6A276"),
+            div = Color.parseColor("#CDB990"),
+            foot = Color.parseColor("#7D6B4F"),
+            excuseBg = Color.argb(16, 42, 33, 20),
+            excuseTxt = Color.parseColor("#4D3E2B"),
+            green = Color.parseColor("#2F6B28"),
+            steady = Color.parseColor("#8F6424"),
+            quiet = Color.parseColor("#4A677D"),
+            cutoff = Color.parseColor("#8F6424"),
+            terra = Color.parseColor("#9C4C42")
+        )
+        "indigo" -> ReceiptPalette(
+            desk = Color.parseColor("#0B0D0A"),
+            paper = Color.parseColor("#101829"),
+            border = Color.argb(107, 148, 180, 204),
+            ink = Color.parseColor("#EEF1F7"),
+            muted = Color.parseColor("#9CB2C9"),
+            dash = Color.parseColor("#3B4E68"),
+            div = Color.parseColor("#26354B"),
+            foot = Color.parseColor("#7E95B0"),
+            excuseBg = Color.argb(24, 238, 241, 247),
+            excuseTxt = Color.parseColor("#C8D4E3"),
+            green = Color.parseColor("#9AD47E"),
+            steady = Color.parseColor("#E8BF6E"),
+            quiet = Color.parseColor("#94B4CC"),
+            cutoff = Color.parseColor("#E2BE78"),
+            terra = Color.parseColor("#D4887F")
+        )
+        "gilt" -> ReceiptPalette(
+            desk = Color.parseColor("#0B0D0A"),
+            paper = Color.parseColor("#14120D"),
+            border = Color.argb(140, 226, 190, 120),
+            ink = Color.parseColor("#F5E2B2"),
+            muted = Color.parseColor("#BFA876"),
+            dash = Color.parseColor("#574A2D"),
+            div = Color.parseColor("#3B321E"),
+            foot = Color.parseColor("#998456"),
+            excuseBg = Color.argb(24, 245, 226, 178),
+            excuseTxt = Color.parseColor("#DFCA95"),
+            green = Color.parseColor("#E2BE78"),
+            steady = Color.parseColor("#E2BE78"),
+            quiet = Color.parseColor("#BFA876"),
+            cutoff = Color.parseColor("#E2BE78"),
+            terra = Color.parseColor("#D49E7A")
+        )
+        else -> ReceiptPalette( // "cream"
+            desk = Color.parseColor("#0B0D0A"),
+            paper = Color.parseColor("#F3EFE2"),
+            border = Color.parseColor("#D9D2BE"),
+            ink = Color.parseColor("#16180F"),
+            muted = Color.parseColor("#6E6856"),
+            dash = Color.parseColor("#C2BAA4"),
+            div = Color.parseColor("#D9D2BE"),
+            foot = Color.parseColor("#847D6A"),
+            excuseBg = Color.argb(15, 22, 24, 15),
+            excuseTxt = Color.parseColor("#544F42"),
+            green = Color.parseColor("#2F6B28"),
+            steady = Color.parseColor("#8F6424"),
+            quiet = Color.parseColor("#4A677D"),
+            cutoff = Color.parseColor("#8F6424"),
+            terra = Color.parseColor("#9C4C42")
+        )
     }
 
     private fun shiftDateKey(dateStr: String, deltaDays: Int): String {
@@ -330,6 +338,28 @@ object DailyReceipt {
             date
         }
 
+        val goalPct = if (goalMin > 0) ((focusMin * 100f) / goalMin.toFloat()).roundToInt() else 0
+        val (paperKey, paperName) = paperTierForPct(goalPct)
+
+        // Reuse Batch 4's StampSpecs.monthSpecs() verbatim so grades, check-ins, and motifs never diverge.
+        val monthKey = date.take(7)
+        val targetDm = StampSpecs.dayMonthLabel(date)
+        val targetYr = StampSpecs.yearLabel(date)
+        val bestStamp = if (focusMin > 0 && monthKey.length == 7) {
+            try {
+                StampSpecs.monthSpecs(context, monthKey)
+                    .filter { it.dayMonthLabel == targetDm && it.yearLabel == targetYr }
+                    .sortedWith(
+                        compareByDescending<StampSpec> { it.grade }
+                            .thenByDescending { it.minutes }
+                            .thenByDescending { it.endMinuteOfDay }
+                    )
+                    .firstOrNull()
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
+
         return ReceiptModel(
             date = date,
             displayDate = displayDate,
@@ -344,7 +374,11 @@ object DailyReceipt {
             stampLabel = stampLabel,
             stampTone = stampTone,
             lines = lines,
-            timeline = timeline
+            timeline = timeline,
+            paperKey = paperKey,
+            paperName = paperName,
+            goalPct = goalPct,
+            dayStamp = bestStamp
         )
     }
 
@@ -480,10 +514,18 @@ object DailyReceipt {
         forExport: Boolean = false
     ): Bitmap {
         Ui.initFonts(context)
-        val pal = paletteFor(darkTicket, ArchiveStore.paperStyle(context))
+        val pal = paletteForKey(model.paperKey)
         val logW = 360f
         val maxH = if (forExport) MAX_EXPORT_HEIGHT_PX else MAX_PREVIEW_HEIGHT_PX
         val hasStampTotals = showStamps && (model.doneCount + model.cutoffCount + model.driftedCount > 0)
+        val daySpec = model.dayStamp
+        val stampLogW = when (daySpec?.format) {
+            StampFormat.LANDSCAPE -> 86f
+            StampFormat.WIDE -> 92f
+            else -> 62f
+        }
+        val stampLogH = if (daySpec != null) stampLogW * SessionStamp.aspect(daySpec.format) else 0f
+        val stampZoneLogH = if (daySpec != null) maxOf(98f, stampLogH + 30f) else 62f
 
         var scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
         var px = 0f
@@ -524,7 +566,7 @@ object DailyReceipt {
             val headerHeight = 98f * scale
             timelineBlockHeight = 58f * scale
             notchY = py + headerHeight + linesHeight + timelineBlockHeight + 12f * scale
-            val stubHeight = (if (hasStampTotals) 178f else 160f) * scale
+            val stubHeight = ((if (hasStampTotals) 128f else 110f) + stampZoneLogH) * scale
             paperBottom = notchY + stubHeight
             val bottomMargin = 16f * scale
             totalW = (logW * scale).roundToInt().coerceAtLeast(1)
@@ -685,7 +727,7 @@ object DailyReceipt {
         totalRow("PASSES ALLOWED", Ui.formatDuration(model.passMinutes))
         totalRow("HELD / PASSES", "${model.heldCount} / ${model.passesCount}")
         if (hasStampTotals) {
-            totalRow("STAMPS (D / C / X)", "${model.doneCount} / ${model.cutoffCount} / ${model.driftedCount}")
+            totalRow("OUTCOMES (D / C / X)", "${model.doneCount} / ${model.cutoffCount} / ${model.driftedCount}")
         }
 
         canvas.drawLine(contentLeft, y - 9f * scale, contentRight, y - 9f * scale, divPaint)
@@ -693,13 +735,14 @@ object DailyReceipt {
         val netPrefix = if (model.netMinutes >= 0) "+" else "-"
         totalRow("NET TIME SAVED", "$netPrefix${Ui.formatDuration(abs(model.netMinutes))}", bold = true)
 
-        y += 22f * scale
+        val footerBaseY = paperBottom - 16f * scale
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.typeface = Ui.MONO
-        textPaint.textSize = 9f * scale
+        textPaint.textSize = 7.6f * scale
         textPaint.color = pal.foot
-        canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, y, textPaint)
-        canvas.drawText("AWARENESS " + Ui.appVersionName(context), contentLeft, y + 12f * scale, textPaint)
+        canvas.drawText("PAPER \u00B7 ${model.paperName.uppercase(Locale.US)}", contentLeft, footerBaseY - 22f * scale, textPaint)
+        canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, footerBaseY - 11f * scale, textPaint)
+        canvas.drawText("AWARENESS " + Ui.appVersionName(context), contentLeft, footerBaseY, textPaint)
 
         val stampColor = when (model.stampTone) {
             "CLEAN" -> pal.green
@@ -708,30 +751,72 @@ object DailyReceipt {
             else -> pal.terra
         }
         textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
-        textPaint.textSize = 10f * scale
-        textPaint.letterSpacing = 0.1f
-        val measuredStampW = textPaint.measureText(model.stampLabel)
-        val boxW = maxOf(88f * scale, measuredStampW + 24f * scale)
-        val boxH = 26f * scale
-        val rad = Math.toRadians(7.0)
-        val rotHalfW = (boxW * 0.5f * cos(rad) + boxH * 0.5f * sin(rad)).toFloat()
-        val stampCx = contentRight - rotHalfW - 2f * scale
-        val stampCy = y + 4f * scale
+        textPaint.textSize = 8.4f * scale
+        textPaint.letterSpacing = 0.12f
+        val measuredCancelW = textPaint.measureText(model.stampLabel)
+        val boxW = maxOf(76f * scale, measuredCancelW + 18f * scale)
+        val boxH = 22f * scale
+        val cancelRotDeg = -10f
+        val cRad = Math.toRadians(abs(cancelRotDeg).toDouble())
+        val cRotHalfW = (boxW * 0.5f * cos(cRad) + boxH * 0.5f * sin(cRad)).toFloat()
+        val cRotHalfH = (boxW * 0.5f * sin(cRad) + boxH * 0.5f * cos(cRad)).toFloat()
+
+        val cancelCx: Float
+        val cancelCy: Float
+        if (daySpec != null) {
+            val sw = stampLogW * scale
+            val sh = stampLogH * scale
+            val hHash = abs(model.date.hashCode())
+            val stampTiltDeg = (if (hHash % 2 == 0) 1f else -1f) * (3.2f + ((hHash / 2) % 3) * 0.7f)
+            val sRad = Math.toRadians(abs(stampTiltDeg).toDouble())
+            val sRotHalfW = (sw * 0.5f * cos(sRad) + sh * 0.5f * sin(sRad)).toFloat()
+            val sRotHalfH = (sw * 0.5f * sin(sRad) + sh * 0.5f * cos(sRad)).toFloat()
+            val stampCx = contentRight - sRotHalfW - 4f * scale
+            val stampCy = paperBottom - 16f * scale - sRotHalfH
+
+            // Glued small postage stamp with minimal paper contact shadow; Batch 4 clips perforations & strokes dark/gilt rims.
+            canvas.save()
+            canvas.translate(stampCx, stampCy)
+            canvas.rotate(stampTiltDeg)
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(if (model.paperKey == "gilt" || model.paperKey == "indigo") 115 else 66, 0, 0, 0)
+            }
+            canvas.drawRect(
+                -sw * 0.5f + 1.3f * scale, -sh * 0.5f + 1.7f * scale,
+                sw * 0.5f + 1.3f * scale, sh * 0.5f + 1.7f * scale,
+                shadowPaint
+            )
+            canvas.translate(-sw * 0.5f, -sh * 0.5f)
+            SessionStamp.draw(canvas, daySpec, sw, sh)
+            canvas.restore()
+
+            // Clerk cancel overlaps ~22% of the stamp's left margin while staying strictly INSIDE the receipt paper bounds.
+            val overlap = sw * 0.22f
+            val desiredCx = (stampCx - sRotHalfW + overlap) - cRotHalfW
+            cancelCx = desiredCx.coerceIn(contentLeft + cRotHalfW + 1f * scale, contentRight - cRotHalfW - 1f * scale)
+            val desiredCy = stampCy + sRotHalfH * 0.28f
+            cancelCy = desiredCy.coerceIn(notchY + cRotHalfH + 8f * scale, paperBottom - cRotHalfH - 12f * scale)
+        } else {
+            cancelCx = contentRight - cRotHalfW - 2f * scale
+            cancelCy = (footerBaseY - 12f * scale).coerceIn(notchY + cRotHalfH + 8f * scale, paperBottom - cRotHalfH - 12f * scale)
+        }
+
         val fm = textPaint.fontMetrics
         val textBaselineY = -(fm.descent + fm.ascent) * 0.5f
-
         canvas.save()
-        canvas.translate(stampCx, stampCy)
-        canvas.rotate(-7f)
+        canvas.translate(cancelCx, cancelCy)
+        canvas.rotate(cancelRotDeg)
         val stampStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = stampColor
             style = Paint.Style.STROKE
-            strokeWidth = 2f * scale
+            strokeWidth = 1.9f * scale
+            alpha = 228
         }
         val stampRect = RectF(-boxW * 0.5f, -boxH * 0.5f, boxW * 0.5f, boxH * 0.5f)
-        canvas.drawRoundRect(stampRect, 4f * scale, 4f * scale, stampStroke)
+        canvas.drawRoundRect(stampRect, 3f * scale, 3f * scale, stampStroke)
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = stampColor
+        textPaint.alpha = 228
         canvas.drawText(model.stampLabel, 0f, textBaselineY, textPaint)
         textPaint.letterSpacing = 0f
         canvas.restore()
@@ -980,7 +1065,7 @@ object DailyReceipt {
             setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
         }
         val stampLbl = TextView(activity).apply {
-            text = "Show stamps"
+            text = "Show outcomes"
             typeface = Ui.SANS
             textSize = 12.5f
             setTextColor(Ui.MUTED)
@@ -1023,7 +1108,7 @@ object DailyReceipt {
 
         val scroller = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
-            background = Ui.roundRect(paletteFor(darkTicket, ArchiveStore.paperStyle(appCtx)).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
+            background = Ui.roundRect(Color.parseColor("#0B0D0A"), Ui.dpf(activity, 16f), Ui.LINE, strokePx)
             setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
         }
 
@@ -1101,27 +1186,16 @@ object DailyReceipt {
         dwSeg.addView(daySegBtn)
         dwSeg.addView(weekSegBtn)
 
-        val paperBtn = Ui.noBreak(TextView(activity).apply {
-            text = if (darkTicket) "Obsidian \u25D0" else "Cream \u25D0"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 11.5f
-            setTextColor(Ui.TEXT)
-            background = Ui.rippleRect(activity, Ui.SURFACE_2, 99f, Ui.LINE_STRONG, strokePx)
-            setPadding(Ui.dp(activity, 11), Ui.dp(activity, 6), Ui.dp(activity, 11), Ui.dp(activity, 6))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                IconAnim.tapBounce(this)
-                darkTicket = !darkTicket
-                text = if (darkTicket) "Obsidian \u25D0" else "Cream \u25D0"
-                scroller.background = Ui.roundRect(paletteFor(darkTicket, ArchiveStore.paperStyle(appCtx)).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
-                if (showingWeekly) renderWeekly() else rerender()
-            }
+        val autoPaperLbl = Ui.noBreak(TextView(activity).apply {
+            text = "Auto paper \u00B7 % of goal"
+            typeface = Ui.MONO
+            textSize = 9.5f
+            setTextColor(Ui.MUTED)
         })
 
         modeRow.addView(dwSeg)
         modeRow.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        modeRow.addView(paperBtn)
+        modeRow.addView(autoPaperLbl)
         card.addView(modeRow, 1)
 
         daySegBtn.setOnClickListener {
@@ -1262,53 +1336,7 @@ object DailyReceipt {
         actionRow.addView(shareBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
         refreshActionAvailability()
         card.addView(actionRow)
-        val unlockedPapers = ArchiveStore.unlockedPaperStyles(activity)
-        val paperRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, Ui.dp(activity, 10), 0, 0)
-        }
-        val paperChoices = listOf("standard" to "Classic", "indigo" to "Indigo", "parchment" to "Parchment", "obsidian_gold" to "Obs.Gold")
-        val paperButtons = ArrayList<Pair<String, TextView>>()
-        fun stylePaperBtns() {
-            val active = ArchiveStore.paperStyle(activity)
-            paperButtons.forEach { (k, tv) ->
-                val unlocked = k in unlockedPapers
-                val sel = k == active
-                tv.background = Ui.roundRect(
-                    if (sel) Ui.GOLD_SOFT else Ui.SURFACE_2,
-                    Ui.dpf(activity, 99f),
-                    if (sel) Ui.GOLD_BORDER else Ui.LINE,
-                    strokePx
-                )
-                tv.setTextColor(if (sel) Ui.GOLD else if (unlocked) Ui.TEXT else Ui.DIM)
-                tv.alpha = if (unlocked) 1f else 0.45f
-            }
-        }
-        paperChoices.forEachIndexed { idx, (k, lbl) ->
-            val tv = Ui.noBreak(TextView(activity).apply {
-                text = lbl
-                typeface = Ui.SANS_MEDIUM
-                textSize = 10.5f
-                gravity = Gravity.CENTER
-                setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
-                isClickable = true
-                setOnClickListener {
-                    if (k !in unlockedPapers) {
-                        Toast.makeText(activity, "Unlock in The Archive / Passport", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    ArchiveStore.setPaperStyle(activity, k)
-                    stylePaperBtns()
-                    if (showingWeekly) renderWeekly() else rerender()
-                }
-            })
-            paperButtons.add(k to tv)
-            paperRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (idx < paperChoices.lastIndex) marginEnd = Ui.dp(activity, 5)
-            })
-        }
-        stylePaperBtns()
-        card.addView(paperRow)
+
 
         val sealedAlready = ArchiveStore.isDaySealed(activity, todayKey)
         val sealHintTv = TextView(activity).apply {

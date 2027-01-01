@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='57' versionName='7.2.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='58' versionName='7.2.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,12 +157,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.2.1
-          name: Awareness 7.2.1 Obsidian
+          tag_name: v7.2.2
+          name: Awareness 7.2.2 Obsidian
           body: |
-            نسخة 7.2.1: الطابع اتعاد رسمه.
-            - **الطابع الجديد:** ورقة واحدة مسطّحة بلون واحد، والثقوب مقطوعة على الحافة بجد بدل ما تكون مرسومة، والختم المحفور في نص الطابع.
-            - **القياسات:** الطابع بقى بيتناسب مع عرض الخانة بدل رقم ثابت، فالختم والفئة والختم البريدي ما بيتقطعوش في أي حجم.
-            - **الخط:** سيريف في كل الطابع، والسطر العربي بخط عربي من غير تباعد حروف.
-            - **الانتظام:** الشهر اللي خلص بقى بيعرض أطول سلسلة كانت في الشهر ده، مش سلسلتك الحالية.
+            نسخة 7.2.2: الطوابع بقت ثابتة ومالية خانتها.
+            - **ثابتة:** مفيش أي ميل مع حركة الموبايل ولا مع صباعك. البريق بقى لمعة مطبوعة في مكانها.
+            - **الطابع:** بقى مالّي عرض خانته، والارتفاع بيتبع نسبته هو، فمفيش فراغ حواليه ولا إطار فاضي.
+            - **شاشة العرض:** الطابع بقى هو المساحة، والكارت حواليه رقيق.
+            - **خريطة الأسبوع:** اتشالت من عدّ المجموعة؛ هي رسم أسبوعي حيّ مش حاجة بتتجمع، والأسابيع اللي فاتت بقت مكتوب عليها PAST WEEK.
           files: app/build/outputs/apk/debug/app-debug.apk

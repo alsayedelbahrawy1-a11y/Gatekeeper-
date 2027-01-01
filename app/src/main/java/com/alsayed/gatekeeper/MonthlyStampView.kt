@@ -31,6 +31,16 @@ class MonthlyStampView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** الارتفاع بيتحسب من العرض بنسبة الطابع، عشان ما يبقاش فيه فراغ فوق أو تحت. */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        if (w <= 0) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        setMeasuredDimension(w, (w * BOX_ASPECT).roundToInt())
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val st = currentStamp ?: return
@@ -44,7 +54,10 @@ class MonthlyStampView(context: Context) : View(context) {
 
         // Tall engraved commemorative ratio so the 0.52*W seal clears the 0.135*W denomination cleanly.
         private const val STAMP_ASPECT = 1.46f
-        private const val CARD_SIDE_MARGIN_FRAC = 0.14f
+
+        /** نسبة الصندوق اللي الطابع بيقعد فيه: ارتفاع الطابع + مساحة الختم البريدي اللي بيطلع بره. */
+        const val BOX_ASPECT = 1.6365f
+        private const val CARD_SIDE_MARGIN_FRAC = 0.03f
 
         // Section A fractions of stamp width (W)
         private const val PERF_RADIUS_FRAC = 0.022f

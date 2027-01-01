@@ -204,12 +204,20 @@ class ArchiveInspectActivity : Activity() {
         val stampView = MonthlyStampView(this).apply {
             setStamp(stamp, ledger)
         }
-        cardHost.addView(stampView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 360)))
+        cardHost.addView(stampView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
         val sheen = FoilSheenView(this, rarity)
         cardHost.addView(sheen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         attachFoilTilt(cardHost, sheen)
-        root.addView(cardHost)
+
+        // الكارت بياخد عرضه من طول الشاشة المتاح بنسبة الطابع، فالطابع هو اللي بيملا الشاشة.
+        val dm = resources.displayMetrics
+        val contentW = dm.widthPixels - Ui.dp(this, 40)
+        val targetH = dm.heightPixels * 0.56f
+        val cardW = minOf(contentW, (targetH / MonthlyStampView.BOX_ASPECT).toInt()).coerceAtLeast(Ui.dp(this, 200))
+        root.addView(FrameLayout(this).apply {
+            addView(cardHost, FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 

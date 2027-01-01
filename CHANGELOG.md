@@ -2,6 +2,12 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.2.2 - 2027-01-01
+- The stamp is completely static. The inspect screen no longer tilts the card from the phone's gravity sensor or from finger drag, and the foil sheen is a fixed print instead of a moving highlight.
+- The stamp now fills its cell: the card margin around it is a thin mount rather than a frame, and the cell height follows the stamp's own 1.46 aspect plus the name and grade row, so no space is left empty and nothing is letterboxed.
+- The inspect screen sizes the stamp to the available screen height, so it dominates that screen.
+- The weekly relief atlas is not a collectible: it no longer shares the Today card's collected count, and past weeks read PAST WEEK instead of ARCHIVED.
+
 ## 7.2.1 - 2027-01-01
 - The monthly stamp is rebuilt: one flat card colour, true punched perforations cut through a transparent layer instead of drawn dots, and an engraved guilloche seal in place of the earlier paper gradients and speckles.
 - Geometry is relative to the cell width now rather than scaled from a 180-unit reference, so the seal, the denomination and the overhanging postmark stay inside the cell at any size.

@@ -348,7 +348,7 @@ class ArchiveActivity : Activity() {
                     val cv = MonthlyStampView(this@ArchiveActivity).apply {
                         setStamp(st, activeLedger)
                     }
-                    addView(cv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@ArchiveActivity, 160)))
+                    addView(cv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                     addView(LinearLayout(this@ArchiveActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         setPadding(Ui.dp(this@ArchiveActivity, 2), Ui.dp(this@ArchiveActivity, 5), Ui.dp(this@ArchiveActivity, 2), 0)

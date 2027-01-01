@@ -646,7 +646,7 @@ object HistoryStore {
 
             val cut1h = now - 60L * 60_000L
             val quickPasses1h = all.count {
-                it.decision == "YES" && !it.emergency && it.minutes in 1..3 && it.timestamp >= cut1h
+                it.decision == "YES" && !it.emergency && it.timestamp >= cut1h
             }
             val emergency14d = all.count { it.emergency && it.timestamp >= cut14d }
 

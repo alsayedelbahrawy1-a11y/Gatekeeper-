@@ -67,7 +67,11 @@ object UnblockChallenge {
         activity: Activity,
         appLabel: String,
         onPassed: () -> Unit,
-        onClosed: () -> Unit = {}
+        onClosed: () -> Unit = {},
+        eyebrow: String = "Unblock challenge",
+        title: String = "Type the code to unblock $appLabel",
+        description: String = "Removing a block is the one move that makes the guard weaker, so it has to be typed by hand. Adding an app stays instant.",
+        confirmLabel: String = "Unblock"
     ) {
         if (activity.isFinishing || activity.isDestroyed) {
             onClosed()
@@ -93,10 +97,10 @@ object UnblockChallenge {
             )
         }
 
-        root.addView(Ui.capsLabel(ctx, "Unblock challenge", Ui.SAGE))
+        root.addView(Ui.capsLabel(ctx, eyebrow, Ui.SAGE))
 
         root.addView(TextView(ctx).apply {
-            text = "Type the code to unblock $appLabel"
+            text = title
             typeface = Ui.SERIF
             textSize = 21f
             setTextColor(Ui.TEXT)
@@ -104,7 +108,7 @@ object UnblockChallenge {
         })
 
         root.addView(TextView(ctx).apply {
-            text = "Removing a block is the one move that makes the guard weaker, so it has to be typed by hand. Adding an app stays instant."
+            text = description
             typeface = Ui.SANS
             textSize = 12.5f
             setTextColor(Ui.MUTED)
@@ -188,7 +192,7 @@ object UnblockChallenge {
 
         lateinit var dialog: Dialog
 
-        val submit = Ui.creamButton(ctx, "Unblock") {
+        val submit = Ui.creamButton(ctx, confirmLabel) {
             val typed = input.text.toString().filterNot { it.isWhitespace() }
             if (typed == code) {
                 passed = true

@@ -222,7 +222,7 @@ object GeminiClient {
                     mem.quickPasses1h > 0
                 if (hasAnyMem) {
                     append("\nPer-app memory (this app only):\n")
-                    append("- Quick passes (1-3 min) granted on this app in the last hour: ")
+                    append("- Non-emergency passes granted on this app in the last hour: ")
                         .append(mem.quickPasses1h).append(" / 3\n")
                     if (totalStamped > 0) {
                         append("- Past pass outcomes (last 30d): ")
@@ -339,8 +339,8 @@ object GeminiClient {
 
         append("\nRules:\n")
         append("- Important enforcement fact: Awareness automatically force-closes the blocked app and returns the user to Home when the timer hits 00:00, so a short 1-3 minute pass cannot turn into an endless doomscroll session on its own.\n")
-        append("- QUICK PASS (1 to 3 minutes): Decide YES for 1 to 3 minutes (usually 2) if the user states a specific, quick, bounded action (for example playing audio/a playlist and leaving, checking one link/message/tracking status/notification, toggling a setting, or grabbing a file) — even if it is not urgent study or work — as long as quick passes (1-3 min) on this app in the last hour are strictly less than 3.\n")
-        append("- ANTI-LOOP GUARD: If quick passes (1-3 min) on this app in the last hour are already 3 or more, decide NO to prevent chaining short passes.\n")
+        append("- QUICK PASS (1 to 3 minutes): Decide YES for 1 to 3 minutes (usually 2) if the user states a specific, quick, bounded action (for example playing audio/a playlist and leaving, checking one link/message/tracking status/notification, toggling a setting, or grabbing a file) — even if it is not urgent study or work — as long as non-emergency passes on this app in the last hour are strictly less than 3.\n")
+        append("- ANTI-LOOP GUARD: If non-emergency passes on this app in the last hour are already 3 or more, decide NO to prevent chaining passes.\n")
         append("- For longer needs (5 to 15 minutes): decide YES only if the reason describes something necessary right now ")
         append("(study, work, an urgent message, navigation, a real deadline).\n")
         append("- Decide NO if the reason is vague, boredom, entertainment scrolling, or just a habit without a concrete bounded action.\n")

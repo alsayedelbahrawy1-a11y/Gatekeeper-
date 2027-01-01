@@ -1341,9 +1341,9 @@ object DailyReceipt {
         val sealedAlready = ArchiveStore.isDaySealed(activity, todayKey)
         val sealHintTv = TextView(activity).apply {
             text = if (sealedAlready) {
-                "Day sealed \u00B7 a new contract tomorrow"
+                "Day sealed"
             } else {
-                "Tap to seal today\u2019s ledger & peek tomorrow"
+                "Tap to seal today\u2019s ledger"
             }
             typeface = Ui.SANS
             textSize = 11.5f
@@ -1373,7 +1373,7 @@ object DailyReceipt {
                 sealBtn.text = "SEALED \u2713"
                 sealBtn.setTextColor(Ui.GOLD)
                 sealBtn.background = null
-                sealHintTv.text = "Day sealed \u00B7 a new contract tomorrow"
+                sealHintTv.text = "Day sealed"
                 sealHintTv.setTextColor(Ui.GOLD)
                 background = Ui.cardBg(activity, Ui.GOLD_SOFT, 16, Ui.GOLD_BORDER)
                 isClickable = false

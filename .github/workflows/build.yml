@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='76' versionName='7.6.13'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='77' versionName='7.6.14'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -124,7 +124,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Sealed Dispatch" "Shield Bounty" "Draft" "catalog.json" "Seal Day" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Sealed Dispatch" "Draft" "catalog.json" "Seal Day" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,11 +157,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.13
-          name: Awareness 7.6.13 Session
+          tag_name: v7.6.14
+          name: Awareness 7.6.14 Session
           body: |
-            نسخة 7.6.13: تذكير واحد هادي لو الجلسة فضلت متوقفة.
-            - لو الجلسة (كونت داون أو فلو) فضلت Paused ربع ساعة، بييجي إشعار واحد هادي، بلا صوت ولا اهتزاز.
-            - فيه زرار Resume وزرار يفتح الجلسة تنهيها.
-            - لو رجعت للجلسة أو خلصتها أو سبتها، التذكير بيتلغي ومش بييجي تاني.
+            نسخة 7.6.14: مهمة تالية، ومساء، وسد ثغرة التصاريح.
+            - **مهمة تالية:** لما تعلّم المهمة Done في شاشة الإتمام، تقدر تكتب مهمة الجلسة الجاية قبل ما تقوم.
+            - **آخر ٣ مهام:** تحت خانة المهمة في Focus، آخر ٣ مهام كتبتها بضغطة واحدة.
+            - **المساء:** شريط بعد الساعة ٨ بيفتح إيصال اليوم ويحط أول مهمة لبكرة.
+            - **سد الثغرة:** التصاريح القصيرة والطويلة بقت بتتحسب مع بعض، فمفيش لفّ حوالين الحارس بطلب ٤ أو ٥ دقايق. الطوارئ لسه شغالة وبتتكتب بإيدك.
+            - **بلا لغة مكافآت:** شيلنا كلام Bounty والجوائز من شاشات الحجب، والمقاومة بتتسجل كمان لما تخرج بزر Home.
+            - **API key:** لو المفتاح ناقص، بيظهر تنبيه واضح في شاشة الحجب قبل أي انتظار.
           files: app/build/outputs/apk/debug/app-debug.apk

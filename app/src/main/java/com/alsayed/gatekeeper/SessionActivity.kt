@@ -1720,6 +1720,9 @@ class SessionActivity : Activity() {
             onTaskDoneChange = { done ->
                 Prefs.setPendingBreakTaskDone(this, done)
             },
+            onNextTaskChange = { nextTask ->
+                Prefs.setContinueTask(this, nextTask)
+            },
             darkMode = dark,
             onExtendFocus = if (canExtendFocus) {
                 {

@@ -3,8 +3,11 @@ package com.alsayed.gatekeeper
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -23,6 +26,7 @@ class SessionDoneView(
     sessionTask: String = "",
     initialTaskDone: Boolean = false,
     onTaskDoneChange: ((Boolean) -> Unit)? = null,
+    onNextTaskChange: ((String) -> Unit)? = null,
     private val darkMode: Boolean = true,
     onExtendFocus: (() -> Unit)? = null
 ) : FrameLayout(activity) {
@@ -208,8 +212,8 @@ class SessionDoneView(
             val panelBg = if (darkMode) Color.parseColor("#B816180F") else Color.parseColor("#EBFAF8F1")
             val panelBorder = if (darkMode) Color.parseColor("#24F2F1E8") else Color.parseColor("#2416180F")
             val taskPanel = LinearLayout(activity).apply {
-                orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                gravity = if (isLandscape) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
                 background = Ui.roundRect(panelBg, Ui.dpf(activity, 20f), panelBorder, strokePx)
                 setPadding(
                     Ui.dp(activity, if (isLandscape) 14 else 16),
@@ -217,6 +221,10 @@ class SessionDoneView(
                     Ui.dp(activity, if (isLandscape) 14 else 16),
                     Ui.dp(activity, if (isLandscape) 10 else 13)
                 )
+            }
+            val taskTopRow = LinearLayout(activity).apply {
+                orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = if (isLandscape) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
             }
 
             val taskNameTv = Ui.singleLineEllipsize(TextView(activity).apply {
@@ -245,6 +253,36 @@ class SessionDoneView(
                 isClickable = true
                 isFocusable = true
             })
+            var lastNextIsArabic = false
+            val nextTaskInput = EditText(activity).apply {
+                hint = "Next task (optional)..."
+                setHintTextColor(if (darkMode) Color.parseColor("#82897D") else Color.parseColor("#5B6154"))
+                setTextColor(fgText())
+                typeface = Ui.SANS
+                textSize = 13f
+                isSingleLine = true
+                background = Ui.roundRect(
+                    if (darkMode) Color.parseColor("#A60B0D0A") else Color.parseColor("#E8E3D4"),
+                    Ui.dpf(activity, 12f),
+                    if (darkMode) Color.parseColor("#24F2F1E8") else Color.parseColor("#2416180F"),
+                    strokePx
+                )
+                setPadding(Ui.dp(activity, 12), Ui.dp(activity, 9), Ui.dp(activity, 12), Ui.dp(activity, 9))
+                visibility = if (taskDone && onNextTaskChange != null) View.VISIBLE else View.GONE
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        val v = s?.toString() ?: ""
+                        val isAr = Ui.containsArabic(v)
+                        if (isAr != lastNextIsArabic) {
+                            lastNextIsArabic = isAr
+                            Ui.applySmartDirection(this@apply, v)
+                        }
+                        onNextTaskChange?.invoke(v)
+                    }
+                    override fun afterTextChanged(s: Editable?) {}
+                })
+            }
 
             fun refreshTaskToggle() {
                 inProgBtn.background = if (!taskDone) {
@@ -261,6 +299,7 @@ class SessionDoneView(
                     )
                 } else null
                 doneBtn.setTextColor(if (taskDone) fgGreen() else fgMuted())
+                nextTaskInput.visibility = if (taskDone && onNextTaskChange != null) View.VISIBLE else View.GONE
             }
 
             inProgBtn.setOnClickListener {
@@ -277,6 +316,10 @@ class SessionDoneView(
                     taskDone = true
                     refreshTaskToggle()
                     onTaskDoneChange?.invoke(true)
+                    val queued = nextTaskInput.text?.toString()?.trim() ?: ""
+                    if (queued.isNotEmpty()) {
+                        onNextTaskChange?.invoke(queued)
+                    }
                 }
             }
             refreshTaskToggle()
@@ -296,10 +339,14 @@ class SessionDoneView(
             }
 
             if (isLandscape) {
-                taskPanel.addView(taskNameTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                taskTopRow.addView(taskNameTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = Ui.dp(activity, 12)
                 })
-                taskPanel.addView(pillRow)
+                taskTopRow.addView(pillRow)
+                taskPanel.addView(taskTopRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                taskPanel.addView(nextTaskInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(activity, 9)
+                })
                 heroBlock.addView(
                     taskPanel,
                     LinearLayout.LayoutParams(Ui.dp(activity, 440), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -307,13 +354,17 @@ class SessionDoneView(
                     }
                 )
             } else {
-                taskPanel.addView(taskNameTv)
-                taskPanel.addView(
+                taskTopRow.addView(taskNameTv)
+                taskTopRow.addView(
                     pillRow,
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                         topMargin = Ui.dp(activity, 10)
                     }
                 )
+                taskPanel.addView(taskTopRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                taskPanel.addView(nextTaskInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(activity, 10)
+                })
                 heroBlock.addView(
                     taskPanel,
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -411,5 +462,6 @@ class SessionDoneView(
 
         addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         Ui.applyStatusBarInset(root)
+        Ui.applyImeBottomPadding(root)
     }
 }

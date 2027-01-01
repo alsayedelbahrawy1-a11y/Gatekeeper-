@@ -465,6 +465,14 @@ class BlockActivity : Activity() {
         super.onPause()
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Pressing the system Home gesture during an active hold counts as a clean deflection too.
+        if (holdTimerTv != null) {
+            noteHoldDeflectionIfActive()
+        }
+    }
+
     override fun onDestroy() {
         requestToken++
         pendingStampAdvance = false
@@ -1200,6 +1208,30 @@ class BlockActivity : Activity() {
 
         list.addView(gatekeeperBubble("What are you opening $appLabel for?"))
 
+        if (Prefs.getApiKey(this).isBlank()) {
+            list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(this@BlockActivity, Ui.WARN_BG, 16, Ui.WARN_BORDER)
+                setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@BlockActivity, 10)
+                }
+                addView(Ui.noBreak(TextView(this@BlockActivity).apply {
+                    text = "Gemini API key not set"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12.5f
+                    setTextColor(Ui.AMBER)
+                }))
+                addView(TextView(this@BlockActivity).apply {
+                    text = "Reasons cannot be reviewed until you add a key in Awareness \u2192 Settings \u2192 Gemini API."
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(this@BlockActivity, 2), 0, 0)
+                })
+            })
+        }
+
         for (bubble in chatMessages) {
             list.addView(if (bubble.fromUser) userBubble(bubble.text) else gatekeeperBubble(bubble.text))
         }
@@ -1534,7 +1566,7 @@ class BlockActivity : Activity() {
             gravity = Gravity.CENTER
         }
         val revealSub = TextView(this).apply {
-            text = "Permit only \u00B7 0 Archive reward \u00B7 locks at 00:00 ($minutes min)"
+            text = "$minutes-minute pass \u00B7 auto-closes when timer ends"
             typeface = Ui.SANS
             textSize = 11.5f
             setTextColor(Ui.MUTED)
@@ -1990,9 +2022,9 @@ class BlockActivity : Activity() {
         val defsToday = ArchiveStore.deflectionsToday(this)
         ticket.addView(Ui.noBreak(TextView(this).apply {
             text = if (defsToday >= ArchiveStore.DEFLECTIONS_FOR_SEAL) {
-                "Shield Bounty complete today (${defsToday}/${ArchiveStore.DEFLECTIONS_FOR_SEAL})"
+                "Iron Wall earned today ($defsToday/${ArchiveStore.DEFLECTIONS_FOR_SEAL})"
             } else {
-                "Shield Bounty: $defsToday/${ArchiveStore.DEFLECTIONS_FOR_SEAL} clean holds \u2192 Brass Seal"
+                "Iron Wall mark: $defsToday/${ArchiveStore.DEFLECTIONS_FOR_SEAL} clean holds today"
             }
             typeface = Ui.MONO
             textSize = 10f
@@ -2053,7 +2085,11 @@ class BlockActivity : Activity() {
                         passReply = "Emergency unlock approved for $EMERGENCY_PASS_MIN minutes."
                         passIsEmergency = true
                         buildPassScreen(EMERGENCY_PASS_MIN, passReply!!, emergency = true)
-                    }
+                    },
+                    eyebrow = "Emergency override",
+                    title = "Emergency unlock for $appLabel",
+                    description = "$EMERGENCY_PASS_MIN-minute override without Gemini review. Typed by hand to keep it deliberate.",
+                    confirmLabel = "Unlock ${EMERGENCY_PASS_MIN}m"
                 )
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -2113,7 +2149,6 @@ class BlockActivity : Activity() {
         val sentTurns = ArrayList(conversationTurns).apply {
             add(GeminiClient.Turn(true, reason))
         }
-        val firstReason = sentTurns.firstOrNull { it.fromUser }?.text ?: reason
         val token = ++requestToken
         val appCtx = applicationContext
         val pkg = targetPkg
@@ -2122,7 +2157,7 @@ class BlockActivity : Activity() {
 
         Thread {
             val appToday = HistoryStore.appTodayStats(appCtx, pkg)
-            val memory = HistoryStore.appMemoryStats(appCtx, pkg, firstReason)
+            val memory = HistoryStore.appMemoryStats(appCtx, pkg, reason)
             val timeLabel = SimpleDateFormat("HH:mm (EEE)", Locale.US).format(Date())
             val ctxInfo = GeminiClient.ContextInfo(
                 timeLabel = timeLabel,
@@ -2251,18 +2286,22 @@ class BlockActivity : Activity() {
         }
     }
 
-    private fun goHomeAndFinish() {
+    private fun noteHoldDeflectionIfActive() {
         val holdUntil = getHoldUntil(targetPkg)
         if (targetPkg.isNotBlank() && holdUntil > System.currentTimeMillis()) {
             val sealEarned = ArchiveStore.recordCleanDeflection(this, targetPkg, holdUntil)
             if (sealEarned) {
                 android.widget.Toast.makeText(
                     this,
-                    "5/5 Shield Bounty \u2014 Brass Seal Dispatch earned!",
+                    "Iron Wall mark earned (5/5 holds)",
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
         }
+    }
+
+    private fun goHomeAndFinish() {
+        noteHoldDeflectionIfActive()
         val home = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK

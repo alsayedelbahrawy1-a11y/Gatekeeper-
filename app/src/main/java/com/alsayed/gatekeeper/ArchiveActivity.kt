@@ -557,6 +557,35 @@ class ArchiveActivity : Activity() {
             bottomMargin = Ui.dp(this@ArchiveActivity, 12)
         })
 
+        // Grade Ladder reference key directly in Ledger (no progress bar, no counts, no locks).
+        val gradeKeyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 18)
+            setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 11))
+            addView(Ui.capsLabel(this@ArchiveActivity, "Grade Ladder", Ui.MUTED, 9.5f).apply {
+                setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 5))
+            })
+            for (g in 1..5) {
+                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                    text = StampSpecs.gradeLabel(g)
+                    typeface = Ui.MONO
+                    textSize = 10.5f
+                    setTextColor(if (g == 5) Ui.GOLD else Ui.TEXT)
+                    setPadding(0, Ui.dp(this@ArchiveActivity, 3), 0, 0)
+                }))
+            }
+            addView(TextView(this@ArchiveActivity).apply {
+                text = "Gold appears only at G5 and never shares a second ink. Grades freeze once earned."
+                typeface = Ui.SANS
+                textSize = 10.5f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0)
+            })
+        }
+        body.addView(gradeKeyCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+        })
+
         // Kept neutrally per owner decision until finalized (no red, no Early Exits label).
         val drafts = ArchiveStore.recentDrafts(this, 6)
         if (drafts.isNotEmpty()) {
@@ -618,40 +647,6 @@ class ArchiveActivity : Activity() {
             "RARE HONORS" to "Imperforate Proof (>= 150m clean), Sovereign Day Folio (10h clean in one day), Se-tenant Pair (two clean 90m+ same day), and Golden Ex Libris (all 5 monthly stamps gilt).",
             "DAILY RECEIPT PAPER" to "Automatic by daily goal %: 0% Ash Vellum \u00B7 1\u201349% Cream \u00B7 50\u201399% Parchment \u00B7 100\u2013149% Indigo \u00B7 150%+ Obsidian Gilt."
         )
-        // سلّم الدرجات: مفتاح مرجعي ثابت بس، من غير أي عدّاد أو تقدّم.
-        card.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 12f), Ui.LINE, hairline())
-            setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9))
-            addView(Ui.capsLabel(this@ArchiveActivity, "Grade Ladder", Ui.SAGE, 8.8f))
-            for (g in 1..5) {
-                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                    text = StampSpecs.gradeLabel(g)
-                    typeface = Ui.MONO
-                    textSize = 10.5f
-                    setTextColor(if (g == 5) Ui.GOLD else Ui.TEXT)
-                    setPadding(0, Ui.dp(this@ArchiveActivity, 3), 0, 0)
-                }))
-            }
-            addView(TextView(this@ArchiveActivity).apply {
-                text = "Gold appears only at G5. No other grade shares it."
-                typeface = Ui.SANS
-                textSize = 10.5f
-                setTextColor(Ui.MUTED)
-                setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, 0)
-            })
-            addView(TextView(this@ArchiveActivity).apply {
-                text = "G1 >= 20m \u00B7 G2 >= 45m clean \u00B7 G3 >= 60m clean \u00B7 G4 >= 90m clean \u00B7 G5 >= 90m clean + taskDone + a second clean 90m+ in the last 7 days. Frozen once earned."
-                typeface = Ui.SANS
-                textSize = 10.5f
-                setTextColor(Ui.MUTED)
-                setLineSpacing(Ui.dpf(this@ArchiveActivity, 1.5f), 1.2f)
-                setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, 0)
-            })
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this@ArchiveActivity, 8)
-        })
-
         for ((heading, bodyText) in notes) {
             card.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

@@ -233,7 +233,7 @@ object StatsSubViews {
             orientation = LinearLayout.HORIZONTAL
             addView(statTile(ctx, lifetime.totalSessions.toString(), "Sessions logged", Ui.TEXT),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(ctx, 6) })
-            addView(statTile(ctx, lifetime.activeDays.toString(), "Active days", Ui.TEXT),
+            addView(statTile(ctx, "${lifetime.bestStreak}d", "Best streak", Ui.TEXT),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(ctx, 6) })
         }, cardLp(ctx, 14))
 
@@ -585,7 +585,7 @@ object StatsSubViews {
                     bar.addView(View(ctx).apply { setBackgroundColor(Ui.AMBER) }, LinearLayout.LayoutParams(0, Ui.dp(ctx, 7), cutoffCnt.toFloat()))
                 }
                 if (driftedCnt > 0) {
-                    bar.addView(View(ctx).apply { setBackgroundColor(Ui.RED) }, LinearLayout.LayoutParams(0, Ui.dp(ctx, 7), driftedCnt.toFloat()))
+                    bar.addView(View(ctx).apply { setBackgroundColor(Ui.ALLOW) }, LinearLayout.LayoutParams(0, Ui.dp(ctx, 7), driftedCnt.toFloat()))
                 }
                 addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 7)))
             }, cardLp(ctx, 14))
@@ -641,7 +641,7 @@ object StatsSubViews {
                         val (oTxt, oColor, oBg) = when (entry.outcome) {
                             HistoryStore.OUTCOME_DONE -> Triple("Done \u2713", Ui.GREEN, if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#1A2719"))
                             HistoryStore.OUTCOME_CUTOFF -> Triple("Cutoff", Ui.AMBER, if (Ui.isLight) Ui.WARN_BG else Color.parseColor("#251F14"))
-                            else -> Triple("Drifted", Ui.RED, Ui.ERROR_BG)
+                            else -> Triple("Drifted", Ui.ALLOW, if (Ui.isLight) Ui.WARN_BG else Color.parseColor("#251F14"))
                         }
                         addView(Ui.noBreak(TextView(ctx).apply {
                             text = oTxt

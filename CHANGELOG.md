@@ -2,6 +2,15 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.14 - 2027-01-01
+- Marking a task done at the end of a session now offers a Next task field, so the session that follows does not print a blank stamp.
+- The Focus tab remembers your last three tasks under the task field, one tap to fill it in.
+- An evening strip after 20:00 opens today's receipt and takes tomorrow's first task.
+- The anti-loop guard now counts every non-emergency pass in the last hour, not only the short ones, so a 4 or 5 minute pass can no longer slip past it. The emergency unlock is unchanged and still typed by hand, so there is always a way through.
+- The block screen no longer talks about bounties or rewards: it says a pass auto-closes when the timer ends, and the hold mark is named Iron Wall.
+- Pressing Home during a hold now counts as a clean deflection.
+- If the Gemini key is missing, the block screen says so before anything waits on it.
+- The drifted outcome is amber rather than red, and the lifetime row shows best streak in place of a second active-days tile.
 ## 7.6.13 - 2027-01-01
 - One quiet reminder if a session stays paused for fifteen minutes. Silent, no vibration, no badge, with Resume and an action to open the session and end it.
 - It fires once per pause and never twice: a second pause replaces the first alarm instead of adding one.

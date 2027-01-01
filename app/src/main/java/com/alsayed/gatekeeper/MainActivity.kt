@@ -87,6 +87,7 @@ class MainActivity : Activity() {
     private var statsLoadToken = 0
     private var todayGhostToken = 0
     private var reliefOffsetWeeks = 0
+    private var focusLoadToken = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickerActive = false
@@ -539,7 +540,11 @@ class MainActivity : Activity() {
                         UnblockChallenge.request(
                             this,
                             reason,
-                            onPassed = { performBackupImport(uri, prevTheme) }
+                            onPassed = { performBackupImport(uri, prevTheme) },
+                            eyebrow = "Guard check",
+                            title = "Confirm backup import",
+                            description = "This backup weakens guard settings ($reason), so it has to be confirmed by hand.",
+                            confirmLabel = "Import"
                         )
                     } else {
                         performBackupImport(uri, prevTheme)
@@ -628,6 +633,7 @@ class MainActivity : Activity() {
         iconLoaderToken++
         statsLoadToken++
         todayGhostToken++
+        focusLoadToken++
         handler.removeCallbacks(liveTick)
         handler.removeCallbacks(searchDebounceRunnable)
         appsAdapterRef = null
@@ -1236,6 +1242,7 @@ class MainActivity : Activity() {
                 renderAppsTab()
             }
             FOCUS_TAB -> {
+                focusLoadToken++
                 focusEndsRef = null
                 renderFocusTab()
             }
@@ -1816,6 +1823,69 @@ class MainActivity : Activity() {
             }
         }
         body.addView(attemptsCard, cardLp(12))
+
+        val isEveningClose = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 20
+        if (isEveningClose) {
+            Ui.applyImeBottomPadding(outer) { imeVisible ->
+                val vis = if (imeVisible) View.GONE else View.VISIBLE
+                tabBarWrapRef?.visibility = vis
+                tabBarScrimRef?.visibility = vis
+            }
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val curTomorrow = Prefs.tomorrowPriority(act)
+            var lastTomorrowAr = Ui.containsArabic(curTomorrow)
+            val eveningCard = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(act, Ui.SURFACE, 18, Ui.LINE_STRONG)
+                setPadding(Ui.dp(act, 16), Ui.dp(act, 13), Ui.dp(act, 16), Ui.dp(act, 13))
+                addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(Ui.capsLabel(act, "Close the day", Ui.SAGE, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.pillAction(act, "Receipt \u203A", Ui.SAGE_SOFT, Ui.SAGE, Ui.SAGE_BORDER) {
+                        openReceiptPreview(todayKey)
+                    })
+                })
+                addView(EditText(act).apply {
+                    hint = "Tomorrow\u2019s first task (optional)..."
+                    setHintTextColor(Ui.DIM)
+                    setTextColor(Ui.TEXT)
+                    typeface = Ui.SANS
+                    textSize = 13f
+                    isSingleLine = true
+                    imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    setText(curTomorrow)
+                    setSelection(text.length)
+                    Ui.applySmartDirection(this, curTomorrow)
+                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 12f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+                    setPadding(Ui.dp(act, 12), Ui.dp(act, 9), Ui.dp(act, 12), Ui.dp(act, 9))
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                            val v = s?.toString() ?: ""
+                            Prefs.setTomorrowPriority(act, v)
+                            val isAr = Ui.containsArabic(v)
+                            if (isAr != lastTomorrowAr) {
+                                lastTomorrowAr = isAr
+                                Ui.applySmartDirection(this@apply, v)
+                            }
+                        }
+                        override fun afterTextChanged(s: Editable?) {}
+                    })
+                    setOnEditorActionListener { v, actionId, _ ->
+                        if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                            v.clearFocus()
+                            val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                            imm?.hideSoftInputFromWindow(v.windowToken, 0)
+                            true
+                        } else false
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(act, 10)
+                })
+            }
+            body.addView(eveningCard, cardLp(12))
+        }
 
         val hadithEntry = Hadith.todayEntry(act)
         if (hadithEntry != null && (hadithEntry.arabic.isNotBlank() || hadithEntry.display.isNotEmpty())) {
@@ -3332,6 +3402,70 @@ class MainActivity : Activity() {
             }
         } else null
 
+        if (taskField != null) {
+            val recentWrap = WrapLayout(act, Ui.dp(act, 7), Ui.dp(act, 7)).apply {
+                visibility = View.GONE
+            }
+            body.addView(recentWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(act, 9)
+            })
+            var hasRecentChips = false
+            fun syncRecentVis() {
+                recentWrap.visibility = if (hasRecentChips && taskField.text.isNullOrBlank()) View.VISIBLE else View.GONE
+            }
+            taskField.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    syncRecentVis()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            val fTok = ++focusLoadToken
+            val appCtx = applicationContext
+            Thread {
+                val seen = HashSet<String>()
+                val recent = ArrayList<String>(3)
+                val all = try {
+                    HistoryStore.allSessions(appCtx)
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                for (s in all) {
+                    val clean = s.task.trim()
+                    if (clean.isEmpty()) continue
+                    val key = clean.lowercase(Locale.ROOT)
+                    if (seen.add(key)) {
+                        recent.add(clean)
+                        if (recent.size >= 3) break
+                    }
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || fTok != focusLoadToken) return@runOnUiThread
+                    recentWrap.removeAllViews()
+                    for (task in recent) {
+                        recentWrap.addView(Ui.noBreak(TextView(act).apply {
+                            text = task
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 11.5f
+                            setTextColor(Ui.MUTED)
+                            Ui.applySmartDirection(this, task)
+                            background = Ui.rippleRect(act, Ui.SURFACE, 99f, Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+                            setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6))
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                IconAnim.tapBounce(this)
+                                taskField.setText(task)
+                                taskField.setSelection(taskField.text.length)
+                            }
+                        }))
+                    }
+                    hasRecentChips = recent.isNotEmpty()
+                    syncRecentVis()
+                }
+            }.start()
+        }
+
         // 2) كارت المعاينة (Hero) يعرض تفاصيل البريست المختار (الزمن / الخلفية / الصوت).
         val heroCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -3871,7 +4005,11 @@ class MainActivity : Activity() {
                         onClosed = {
                             renderSettingsTab()
                             settingsScrollRef?.post { settingsScrollRef?.scrollTo(0, savedY) }
-                        }
+                        },
+                        eyebrow = "Guard setting",
+                        title = "Turn off Auto Do Not Disturb",
+                        description = "Weakening a guard setting has to be confirmed by hand.",
+                        confirmLabel = "Turn off"
                     )
                 }
             })
@@ -3908,7 +4046,11 @@ class MainActivity : Activity() {
                         onClosed = {
                             renderSettingsTab()
                             settingsScrollRef?.post { settingsScrollRef?.scrollTo(0, savedY) }
-                        }
+                        },
+                        eyebrow = "Guard setting",
+                        title = "Turn off breathing pause",
+                        description = "Weakening a guard setting has to be confirmed by hand.",
+                        confirmLabel = "Turn off"
                     )
                 }
             })
@@ -3966,7 +4108,11 @@ class MainActivity : Activity() {
                                     curBaseHold = m
                                     Prefs.setBaseHoldMinutes(act, m)
                                     refreshHoldChips()
-                                }
+                                },
+                                eyebrow = "Guard setting",
+                                title = "Shorten base hold to ${m}m",
+                                description = "Weakening a guard setting has to be confirmed by hand.",
+                                confirmLabel = "Shorten"
                             )
                         } else {
                             curBaseHold = m

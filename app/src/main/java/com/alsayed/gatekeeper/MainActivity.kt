@@ -1680,7 +1680,7 @@ class MainActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 3f))
             clipToOutline = true
         }
-        val archRatio = if (totalArchive <= 0) 0f else (ownedArchive.toFloat() / totalArchive.toFloat()).coerceIn(0f, 1f)
+        val archRatio = (mountedMonth.toFloat() / 30f).coerceIn(0f, 1f)
         if (archRatio > 0f) {
             archTrack.addView(View(act).apply { setBackgroundColor(Ui.GOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, archRatio))
         }

@@ -164,9 +164,13 @@ object ArchiveStore {
         val contractClaimedDates: MutableSet<String> = HashSet(),
         val sealedDates: MutableSet<String> = HashSet(),
         val mountedStamps: MutableMap<String, Long> = LinkedHashMap(),
+        val keptSpecimens: MutableMap<String, MutableList<String>> = LinkedHashMap(),
     )
 
     private val lock = Any()
+
+    /** أقصى عدد طوابع محفوظة كاملة في الشهر الواحد. */
+    const val KEPT_SPECIMEN_CAP = 4
     private var cached: State? = null
 
     private fun todayKey(): String =
@@ -577,6 +581,34 @@ object ArchiveStore {
         loadLocked(context).mountedStamps.values.count { fmt.format(Date(it)) == prefix }
     }
 
+    /** سقف المحفوظات: ٤ طوابع كاملة في الشهر، مش أكتر. */
+    fun keptForMonth(context: Context, monthKey: String): List<String> = synchronized(lock) {
+        loadLocked(context).keptSpecimens[monthKey]?.toList() ?: emptyList()
+    }
+
+    fun isKept(context: Context, monthKey: String, sessionId: String): Boolean = synchronized(lock) {
+        loadLocked(context).keptSpecimens[monthKey]?.contains(sessionId) == true
+    }
+
+    /**
+     * بيحفظ أو بيشيل طابع من محفوظات الشهر.
+     * بيرجع true لو الطابع محفوظ بعد العملية، وfalse لو اتشال أو اترفض بسبب السقف.
+     */
+    fun toggleKept(context: Context, monthKey: String, sessionId: String): Boolean = synchronized(lock) {
+        if (sessionId.isBlank()) return@synchronized false
+        val st = loadLocked(context)
+        val list = st.keptSpecimens.getOrPut(monthKey) { ArrayList() }
+        if (list.remove(sessionId)) {
+            if (list.isEmpty()) st.keptSpecimens.remove(monthKey)
+            saveLocked(context, st)
+            return@synchronized false
+        }
+        if (list.size >= KEPT_SPECIMEN_CAP) return@synchronized false
+        list.add(sessionId)
+        saveLocked(context, st)
+        true
+    }
+
     fun getMonthLedger(context: Context, monthKey: String): MonthLedger {
         val cal = Calendar.getInstance()
         val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
@@ -942,6 +974,14 @@ object ArchiveStore {
         for ((k, v) in st.mountedStamps) mtObj.put(k, v)
         put("mounted", mtObj)
 
+        val kpObj = JSONObject()
+        for ((k, v) in st.keptSpecimens) {
+            val arr = JSONArray()
+            for (id in v) arr.put(id)
+            kpObj.put(k, arr)
+        }
+        put("kept", kpObj)
+
         val awArr = JSONArray()
         for (id in st.awardedSessionIds.toList().takeLast(500)) awArr.put(id)
         put("awarded", awArr)
@@ -1029,6 +1069,17 @@ object ArchiveStore {
             for (k in o.keys()) {
                 val v = o.optLong(k, 0L)
                 if (v > 0L) st.mountedStamps[k] = v
+            }
+        }
+        obj.optJSONObject("kept")?.let { o ->
+            for (k in o.keys()) {
+                val arr = o.optJSONArray(k) ?: continue
+                val list = ArrayList<String>()
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i, "")
+                    if (id.isNotBlank() && !list.contains(id)) list.add(id)
+                }
+                if (list.isNotEmpty()) st.keptSpecimens[k] = list
             }
         }
         obj.optJSONArray("awarded")?.let { arr ->

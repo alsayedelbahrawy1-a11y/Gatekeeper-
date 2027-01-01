@@ -2,6 +2,12 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.5 - 2027-01-01
+- Month close: the whole month lands on one 31 by 24 sheet, day down the columns and hour across the rows. Every session of the month is a mark on it, coloured by what it was - quiet, held twice or more, or finished with a pass - and the sheet never gets deleted or stacked behind a chevron.
+- Tapping a mark brings that night back in full: the task as typed, the minutes, how many holds it survived, and where the passes landed.
+- Four kept specimens a month, no more. From the sheet you can keep up to four stamps whole; the rest stay on the sheet rather than being thrown away.
+- A grade ladder under the sheet counts how many of the month's sessions reached each grade, I through V, from real sessions only.
+- The archive bar now prints the real count of stamps mounted this month, with no fraction and no invented target.
 ## 7.4 - 2027-01-01
 - Hadiths leave the reward loop. The daily hadith stays exactly as it was, one card a day, but it is no longer a reward payload: no loot roll, no card collection, no duplicates, no pity counter, and nothing in the Archive counts cards any more.
 - Every completed session of 20 minutes or more prints its own session stamp, with no daily cap. The fourth session of a day pays what the first paid.

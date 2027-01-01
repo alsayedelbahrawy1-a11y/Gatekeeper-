@@ -1675,21 +1675,6 @@ class MainActivity : Activity() {
         archiveCard.addView(liveContourBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 64)).apply {
             topMargin = Ui.dp(act, 10)
         })
-        val archTrack = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 3f))
-            clipToOutline = true
-        }
-        val archRatio = (mountedMonth.toFloat() / 30f).coerceIn(0f, 1f)
-        if (archRatio > 0f) {
-            archTrack.addView(View(act).apply { setBackgroundColor(Ui.GOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, archRatio))
-        }
-        if (archRatio < 1f) {
-            archTrack.addView(View(act), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f - archRatio))
-        }
-        archiveCard.addView(archTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 3)).apply {
-            topMargin = Ui.dp(act, 10)
-        })
         body.addView(archiveCard, cardLp(14))
 
         val contract = ArchiveStore.morningContract(act)

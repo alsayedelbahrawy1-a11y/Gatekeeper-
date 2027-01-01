@@ -20,8 +20,9 @@ import kotlin.math.roundToInt
 
 class ArchiveActivity : Activity() {
 
-    private var activeTab = 0 // 0=Stamps, 1=Relief Atlas, 2=Hadith 100, 3=Passport
+    private var activeTab = 0 // 0=Stamps, 1=Relief Atlas, 2=Passport
     private var selectedMonthKey = ""
+    private var sheetPick: String? = null
     private var lastSig = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -314,6 +315,169 @@ class ArchiveActivity : Activity() {
         val earnedCount = stamps.count { it.tier != null }
         val allGold = earnedCount == 6 && stamps.all { it.tier == ArchiveRarity.GILDED }
 
+        // قفل الشهر: كل جلسات الشهر على لوحة ٣١×٢٤ واحدة، مش أكوام طوابع مبعثرة.
+        val monthSpecs = StampSpecs.monthSpecs(this, selectedMonthKey)
+        val heldCount = monthSpecs.count { it.holds.size >= 2 }
+        val passCount = monthSpecs.count { it.passes.isNotEmpty() }
+        val closeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 20f), Ui.LINE, hairline())
+            setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 11))
+        }
+        closeCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Ui.capsLabel(this@ArchiveActivity, "Month close", Ui.GOLD, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                text = "31 \u00D7 24"
+                typeface = Ui.MONO
+                textSize = 9.5f
+                setTextColor(Ui.MUTED)
+            }))
+        })
+        closeCard.addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
+            text = "${monthSpecs.size} sessions \u00B7 $heldCount held \u00B7 $passCount with a pass"
+            typeface = Ui.SANS
+            textSize = 10.5f
+            setTextColor(Ui.MUTED)
+        }))
+        closeCard.addView(MonthSheetView(this@ArchiveActivity).apply {
+            setMonth(this@ArchiveActivity, selectedMonthKey)
+            onMark = { m ->
+                sheetPick = m.sessionId
+                render()
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@ArchiveActivity, 8)
+        })
+        closeCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(this@ArchiveActivity, 7), 0, 0)
+            addView(legendChip("quiet", Ui.SAGE), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(legendChip("held", Ui.GOLD), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = Ui.dp(this@ArchiveActivity, 8) })
+            addView(legendChip("with a pass", Ui.MUTED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = Ui.dp(this@ArchiveActivity, 8) })
+        })
+
+        val picked = monthSpecs.firstOrNull { it.sessionId == sheetPick }
+        if (picked != null) {
+            closeCard.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 12f), Ui.LINE, hairline())
+                setPadding(Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 8), Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 8))
+                addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
+                    text = picked.dateLabel
+                    typeface = Ui.MONO
+                    textSize = 10.5f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
+                    text = "${picked.minutes}m \u00B7 ${picked.holds.size} holds \u00B7 ${picked.passes.size} passes \u00B7 ${StampSpecs.gradeLabel(picked.grade)}"
+                    typeface = Ui.SANS
+                    textSize = 10f
+                    setTextColor(Ui.MUTED)
+                }))
+                if (picked.task.isNotBlank()) {
+                    addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
+                        text = picked.task
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 11f
+                        setTextColor(Ui.TEXT)
+                    }))
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@ArchiveActivity, 8)
+            })
+        }
+
+        // المحفوظات: ٤ طوابع كاملة في الشهر كحد أقصى، والباقي بيفضل في اللوحة.
+        val keptIds = ArchiveStore.keptForMonth(this, selectedMonthKey)
+        val keptSpecs = keptIds.mapNotNull { id -> monthSpecs.firstOrNull { it.sessionId == id } }
+        closeCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(this@ArchiveActivity, 9), 0, 0)
+            addView(Ui.capsLabel(this@ArchiveActivity, "Kept specimens ${keptSpecs.size}/${ArchiveStore.KEPT_SPECIMEN_CAP}", Ui.MUTED, 9.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (picked != null) {
+                val already = keptIds.contains(picked.sessionId)
+                val atCap = keptSpecs.size >= ArchiveStore.KEPT_SPECIMEN_CAP
+                addView(TextView(this@ArchiveActivity).apply {
+                    text = when {
+                        already -> "Remove"
+                        atCap -> "Full"
+                        else -> "Keep"
+                    }
+                    typeface = Ui.MONO
+                    textSize = 10f
+                    setTextColor(if (already || !atCap) Ui.GOLD else Ui.MUTED)
+                    background = Ui.roundRect(if (already) Ui.GOLD_SOFT else Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 10f), if (already) Ui.GOLD_BORDER else Ui.LINE, hairline())
+                    setPadding(Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 5), Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 5))
+                    isClickable = true
+                    setOnClickListener {
+                        if (already) {
+                            ArchiveStore.toggleKept(this@ArchiveActivity, selectedMonthKey, picked.sessionId)
+                            render()
+                        } else if (!atCap) {
+                            ArchiveStore.toggleKept(this@ArchiveActivity, selectedMonthKey, picked.sessionId)
+                            render()
+                        }
+                    }
+                })
+            }
+        })
+        if (keptSpecs.isEmpty()) {
+            closeCard.addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
+                text = "Tap a bar, then keep up to four stamps whole."
+                typeface = Ui.SANS
+                textSize = 10f
+                setTextColor(Ui.MUTED)
+            }))
+        } else {
+            for (ks in keptSpecs) {
+                closeCard.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, Ui.dp(this@ArchiveActivity, 5), 0, 0)
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                        text = ks.dateLabel
+                        typeface = Ui.MONO
+                        textSize = 9.5f
+                        setTextColor(Ui.TEXT)
+                    }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                        text = "${ks.minutes}m \u00B7 ${StampSpecs.gradeLabel(ks.grade)}"
+                        typeface = Ui.MONO
+                        textSize = 9f
+                        setTextColor(Ui.MUTED)
+                    }))
+                })
+            }
+        }
+
+        // سلّم الدرجات على طوابع الشهر: عدد الجلسات الحقيقية اللي وصلت كل درجة.
+        val ladderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(this@ArchiveActivity, 9), 0, 0)
+        }
+        for (g in 1..5) {
+            val n = monthSpecs.count { it.grade == g }
+            ladderRow.addView(TextView(this@ArchiveActivity).apply {
+                text = "${romanGrade(g)} $n"
+                typeface = Ui.MONO
+                textSize = 9.5f
+                setTextColor(if (n > 0) Ui.GOLD else Ui.MUTED)
+                background = Ui.roundRect(if (n > 0) Ui.GOLD_SOFT else Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 9f), if (n > 0) Ui.GOLD_BORDER else Ui.LINE, hairline())
+                setPadding(Ui.dp(this@ArchiveActivity, 7), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 7), Ui.dp(this@ArchiveActivity, 3))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                if (g > 1) marginStart = Ui.dp(this@ArchiveActivity, 5)
+            })
+        }
+        closeCard.addView(ladderRow)
+        body.addView(closeCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+        })
+
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 20f), if (allGold) Ui.GOLD_BORDER else Ui.LINE_STRONG, hairline())
@@ -401,6 +565,21 @@ class ArchiveActivity : Activity() {
             sheet.addView(row)
         }
         body.addView(sheet)
+    }
+
+    private fun legendChip(label: String, color: Int): TextView = TextView(this).apply {
+        text = "\u25AA $label"
+        typeface = Ui.MONO
+        textSize = 9f
+        setTextColor(color)
+    }
+
+    private fun romanGrade(g: Int): String = when (g) {
+        1 -> "I"
+        2 -> "II"
+        3 -> "III"
+        4 -> "IV"
+        else -> "V"
     }
 
     private fun buildReliefAtlasTab(body: LinearLayout) {

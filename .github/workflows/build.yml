@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='61' versionName='7.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='62' versionName='7.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,12 +157,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.4.0
-          name: Awareness 7.4 Obsidian
+          tag_name: v7.5.0
+          name: Awareness 7.5 Ledger
           body: |
-            نسخة 7.4: كل جلسة بتطبع طابع.
-            - **الأحاديث خرجت من المكافآت:** الحديث اليومي باقي زي ما هو، لكنه ما بقاش مكافأة ولا كارت بيتجمع.
-            - **بلا سقف:** كل جلسة ٢٠ دقيقة أو أكتر بتطبع طابعها، والتالتة زي الأولى بالظبط.
-            - **الطابع بيتركّب لوحده:** لو ما فتحتش الظرف بإيدك، بيتركّب بعد ٣ ثواني.
-            - **الظرف:** بقى هو اللي بيركّب الطابع، مش صندوق كروت.
+            نسخة 7.5: الشهر بيتقفل على لوحة واحدة.
+            - **لوحة ٣١×٢٤:** كل جلسات الشهر على لوحة واحدة، اليوم في العمود والساعة في الصف. اضغط أي خط تشوف الليلة كلها: المهمة، المدة، المحاولات اللي صمدت، والـ Passes.
+            - **٤ محفوظات بس:** من اللوحة تختار لحد ٤ طوابع تتحفظ كاملة في الشهر. الباقي بيفضل في اللوحة، مش بيتشال.
+            - **سلّم الدرجات:** تحت اللوحة عدد الجلسات اللي وصلت كل درجة، من I لـ V، بأرقام حقيقية من جلستك.
+            - **شريط الأرشيف:** بقى يقول العدد الحقيقي للطوابع اللي اتركّبت الشهر ده، بلا نسبة ولا هدف مخترع.
           files: app/build/outputs/apk/debug/app-debug.apk

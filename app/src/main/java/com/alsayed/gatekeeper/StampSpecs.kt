@@ -173,6 +173,65 @@ object StampSpecs {
         return out
     }
 
+    /** كل طوابع شهر معيّن، الأحدث الأول، من الجلسات الحقيقية بس. */
+    fun monthSpecs(context: Context, monthKey: String): List<StampSpec> {
+        val cal = Calendar.getInstance()
+        val parsed = try {
+            SimpleDateFormat("yyyy-MM", Locale.US).parse(monthKey)
+        } catch (_: Throwable) {
+            null
+        } ?: return emptyList()
+        cal.time = parsed
+        val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val dates = HashSet<String>(days)
+        for (d in 1..days) dates.add(String.format(Locale.US, "%s-%02d", monthKey, d))
+        val sessions = try {
+            HistoryStore.sessionsForDates(context, dates)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (sessions.isEmpty()) return emptyList()
+        val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
+        val out = ArrayList<StampSpec>(sessions.size)
+        for (s in sessions.sortedByDescending { it.timestamp }) {
+            if (s.minutes <= 0) continue
+            val endMs = s.timestamp
+            val startMs = endMs - s.minutes * 60_000L
+            val checks = try {
+                HistoryStore.checkInsForDate(context, s.date)
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            val holds = ArrayList<Int>()
+            val passes = ArrayList<Int>()
+            for (c in checks) {
+                if (c.timestamp < startMs || c.timestamp > endMs) continue
+                val offset = ((c.timestamp - startMs) / 60_000L).toInt().coerceIn(0, s.minutes)
+                if (c.decision == "YES") passes.add(offset) else holds.add(offset)
+            }
+            val sc = Calendar.getInstance().apply { timeInMillis = startMs }
+            val startMinute = sc.get(Calendar.HOUR_OF_DAY) * 60 + sc.get(Calendar.MINUTE)
+            val goalDays = goalDaysEndingAt(context, s.date, 10, goalMin)
+            val issue = issueFor(s.date)
+            out.add(
+                StampSpec(
+                    sessionId = s.id,
+                    task = s.task,
+                    minutes = s.minutes,
+                    startMinuteOfDay = startMinute,
+                    endMinuteOfDay = startMinute + s.minutes,
+                    dateLabel = dateLabel(s.date),
+                    holds = holds.sorted(),
+                    passes = passes.sorted(),
+                    grade = gradeFor(s.minutes, s.partial, holds.size, passes.size, startMinute, goalDays),
+                    issue = issue,
+                    format = formatFor(issue)
+                )
+            )
+        }
+        return out
+    }
+
     /** عدد الأيام اللي وصلت الهدف في آخر [days] يوم قبل [endDate] وبنفس اليوم. */
     private fun goalDaysEndingAt(context: Context, endDate: String, days: Int, goalMin: Int): Int {
         val cal = Calendar.getInstance()

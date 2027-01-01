@@ -47,6 +47,13 @@ object SessionEndAlert {
             .build()
     }
 
+    private val focusEndAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+    }
+
     fun fire(context: Context, onComplete: (() -> Unit)?) {
         vibrateFocusEnd(context)
         soundFocusEnd(context, onComplete)
@@ -245,7 +252,7 @@ object SessionEndAlert {
                 false
             } else {
                 try {
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), alarmAttributes)
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), focusEndAttributes)
                 } catch (_: Throwable) {
                     vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
                 }
@@ -296,7 +303,7 @@ object SessionEndAlert {
                 }
                 lastRingtone = ringtone
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringtone.isLooping = false
-                ringtone.audioAttributes = alarmAttributes
+                ringtone.audioAttributes = focusEndAttributes
                 ringtone.play()
                 handler.postDelayed({
                     try {
@@ -312,7 +319,7 @@ object SessionEndAlert {
         } catch (_: Throwable) {
         }
         try {
-            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
             tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 700)
             handler.postDelayed({
                 try {

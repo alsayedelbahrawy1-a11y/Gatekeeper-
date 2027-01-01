@@ -2,6 +2,15 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.12 - 2027-01-01
+- The Apps tab keeps a live countdown while an app is open, shows the block count in sage green when nothing was let through, and has a Lock button that closes the app at once.
+- The flow counter rounds down like a clock instead of up.
+- The session-done screen respects the camera cutout.
+- Flow backgrounds and the meridian mark stop building a new gradient every frame, so they cost less battery and run cooler.
+- If animations are turned off in the phone's accessibility settings, the launch ritual finishes immediately instead of making you wait.
+- History reads come from a cache invalidated on every write, and the weekly pace lookup moved off the UI thread, so Today opens faster.
+- The faint text in light mode is darker and easier to read.
+- The focus-end sound and vibration respect silent mode now. The break alarm still rings on a silenced phone, deliberately.
 ## 7.6.11 - 2027-01-01
 - Flow sessions get visual depth: the scene deepens as the session runs, and the elapsed time is in the notification.
 - Holding to finish a flow session takes two seconds now; holding to end a countdown still takes five.

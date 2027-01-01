@@ -189,6 +189,10 @@ class LaunchRitualView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (finished.get()) return
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            post { finishImmediately() }
+            return
+        }
         animate()
             .alpha(1f)
             .setDuration(300L)

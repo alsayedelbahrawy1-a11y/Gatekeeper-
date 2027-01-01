@@ -116,7 +116,8 @@ class SessionActivity : Activity() {
     }
     /** نص الزرار الأصلي (Hold to end / Hold to finish) عشان الإلغاء يرجّعه زي ما كان. */
     private var launchRitualRef: LaunchRitualView? = null
-    private var launchRitualCancelled = false
+    private var pendingRitualCommit: (() -> Unit)? = null
+    private var pendingRitualUi: (() -> Unit)? = null
     private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
 
     /** جلسات Focus/Flow فاتحة افتراضياً في اللايت مود، إلا لو المستخدم ثبّتها غامقة. */
@@ -262,12 +263,21 @@ class SessionActivity : Activity() {
         refreshScreen()
     }
 
-    private fun showLaunchRitualAndStart(onStart: () -> Unit) {
-        launchRitualCancelled = false
+    /**
+     * يفصل تثبيت حالة الجلسة (commit) عن بناء الواجهة/طلب الأذونات (showUi):
+     * لو المستخدم قفل الشاشة أو بدّل التطبيق قبل ما الطقس يخلّص، الجلسة بتبدأ
+     * في الخلفية فوراً من غير نداء setContentView أو requestPermissions داخل onPause.
+     */
+    private fun showLaunchRitualAndStart(commit: () -> Unit, showUi: () -> Unit) {
+        pendingRitualCommit = commit
+        pendingRitualUi = showUi
         val ritual = LaunchRitualView(this, darkMode = sessionIsDark()) {
+            val c = pendingRitualCommit; val ui = pendingRitualUi
+            pendingRitualCommit = null; pendingRitualUi = null
             launchRitualRef = null
-            if (!isFinishing && !isDestroyed && !launchRitualCancelled) {
-                onStart()
+            if (!isFinishing && !isDestroyed && c != null) {
+                c()
+                ui?.invoke()
             }
         }
         launchRitualRef = ritual
@@ -293,10 +303,10 @@ class SessionActivity : Activity() {
                 refreshScreen()
                 return true
             }
-            showLaunchRitualAndStart {
-                Prefs.startFlowSession(this, flowTask)
-                renderFlowActive()
-            }
+            showLaunchRitualAndStart(
+                commit = { Prefs.startFlowSession(this, flowTask) },
+                showUi = { renderFlowActive() }
+            )
             return true
         }
         if (intent == null || !intent.hasExtra(EXTRA_START_MINUTES)) return false
@@ -315,9 +325,10 @@ class SessionActivity : Activity() {
             return false
         }
         val task = extraTask ?: Prefs.continueTask(this)
-        showLaunchRitualAndStart {
-            startSessionMinutes(minutes, task)
-        }
+        showLaunchRitualAndStart(
+            commit = { commitCountdownStart(minutes, task) },
+            showUi = { showCountdownStartUi() }
+        )
         return true
     }
 
@@ -345,11 +356,6 @@ class SessionActivity : Activity() {
         super.onResume()
         handler.removeCallbacks(tick)
         handler.removeCallbacks(breakTick)
-        if (launchRitualCancelled) {
-            launchRitualCancelled = false
-            refreshScreen()
-            return
-        }
         val endedAt = Prefs.getSessionEnd(this)
         when {
             Prefs.isFlowActive(this) || Prefs.isFlowPaused(this) -> {
@@ -439,7 +445,13 @@ class SessionActivity : Activity() {
         if (launchRitualRef != null) {
             launchRitualRef?.cancel()
             launchRitualRef = null
-            launchRitualCancelled = true
+            val commit = pendingRitualCommit
+            pendingRitualCommit = null
+            pendingRitualUi = null
+            // Honor start intent unless the user explicitly closed the activity (e.g. Back).
+            if (!isFinishing && !isDestroyed && commit != null) {
+                commit()
+            }
         }
         cancelHoldToEnd()
         handler.removeCallbacks(autoHideRunnable)
@@ -1192,7 +1204,7 @@ class SessionActivity : Activity() {
 
     private fun updateFlowDisplay() {
         val elapsedMs = Prefs.flowElapsedMs(this)
-        countdownTv?.text = Ui.formatClock(elapsedMs)
+        countdownTv?.text = Ui.formatClock(elapsedMs, countUp = true)
         flowSceneRef?.setElapsedMs(elapsedMs)
         val paused = Prefs.isFlowPaused(this)
         subtitleTv?.text = if (paused) "Paused \u00B7 counting up" else "counting up \u00B7 apps locked"
@@ -1327,14 +1339,17 @@ class SessionActivity : Activity() {
         return track
     }
 
-    private fun startSessionMinutes(minutes: Int, task: String = "") {
-        val askedRuntime = askNotificationPermissionIfNeeded()
+    private fun commitCountdownStart(minutes: Int, task: String = "") {
         SessionAlarm.cancelBreak(this)
         SessionEndNotifier.cancelBreakEnd(this)
         Prefs.clearPendingBreak(this)
         val end = Prefs.startSession(this, minutes, task)
         SessionAlarm.schedule(this, end)
         DndSync.sync(this, shouldBeActive = true)
+    }
+
+    private fun showCountdownStartUi() {
+        val askedRuntime = askNotificationPermissionIfNeeded()
         renderActive()
         if (askedRuntime) {
             pendingPermissionsRecap = true
@@ -1342,6 +1357,11 @@ class SessionActivity : Activity() {
             handler.removeCallbacks(recapRunnable)
             handler.postDelayed(recapRunnable, 500L)
         }
+    }
+
+    private fun startSessionMinutes(minutes: Int, task: String = "") {
+        commitCountdownStart(minutes, task)
+        showCountdownStartUi()
     }
 
     override fun onRequestPermissionsResult(
@@ -1419,6 +1439,10 @@ class SessionActivity : Activity() {
     override fun onDestroy() {
         permissionsDialog?.dismiss()
         permissionsDialog = null
+        pendingRitualCommit = null
+        pendingRitualUi = null
+        launchRitualRef?.cancel()
+        launchRitualRef = null
         cancelHoldToEnd()
         handler.removeCallbacks(autoHideRunnable)
         handler.removeCallbacks(tick)
@@ -1708,6 +1732,7 @@ class SessionActivity : Activity() {
             )
         )
         setContentView(host)
+        Ui.applyStatusBarInset(host)
         showDispatchMoment(host)
     }
 
@@ -1753,7 +1778,7 @@ class SessionActivity : Activity() {
         host.addView(
             chip,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = Ui.dp(this@SessionActivity, 38)
+                topMargin = Ui.dp(this@SessionActivity, 12)
             }
         )
         chip.alpha = 0f

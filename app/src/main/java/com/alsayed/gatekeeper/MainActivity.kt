@@ -85,6 +85,7 @@ class MainActivity : Activity() {
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
     private var statsLoadToken = 0
+    private var todayGhostToken = 0
     private var reliefOffsetWeeks = 0
 
     private val handler = Handler(Looper.getMainLooper())
@@ -164,6 +165,13 @@ class MainActivity : Activity() {
                     val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
                     tickerActive = true
                     handler.postDelayed(this, delay)
+                }
+                APPS_TAB -> {
+                    updateAppsLiveTimers()
+                    if (hasAppsLiveTimer()) {
+                        tickerActive = true
+                        handler.postDelayed(this, 1000L)
+                    }
                 }
             }
         }
@@ -619,6 +627,7 @@ class MainActivity : Activity() {
         UnblockChallenge.dismissIfFor(this)
         iconLoaderToken++
         statsLoadToken++
+        todayGhostToken++
         handler.removeCallbacks(liveTick)
         handler.removeCallbacks(searchDebounceRunnable)
         appsAdapterRef = null
@@ -644,6 +653,33 @@ class MainActivity : Activity() {
         return selectedPackages.any { Prefs.getExpiry(this, it) > now }
     }
 
+    private fun hasAppsLiveTimer(): Boolean {
+        val now = System.currentTimeMillis()
+        return selectedPackages.any { Prefs.getExpiry(this, it) > now }
+    }
+
+    private fun updateAppsLiveTimers() {
+        val recycler = appsRecyclerRef ?: return
+        val now = System.currentTimeMillis()
+        var needRefresh = false
+        for (i in 0 until recycler.childCount) {
+            val child = recycler.getChildAt(i)
+            val holder = recycler.getChildViewHolder(child) as? AppsAdapter.Holder ?: continue
+            val item = holder.boundItem ?: continue
+            if (!item.isOpen) continue
+            val left = Prefs.getExpiry(this, item.pkg) - now
+            if (left <= 0L) {
+                needRefresh = true
+            } else {
+                holder.subTv.text = "Open \u00B7 ${Ui.formatClock(left)} left"
+            }
+        }
+        if (needRefresh) {
+            invalidatePage(TODAY_TAB)
+            populateAppsList()
+        }
+    }
+
     private fun restartTicker() {
         handler.removeCallbacks(liveTick)
         tickerActive = false
@@ -662,6 +698,10 @@ class MainActivity : Activity() {
                 val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
                 tickerActive = true
                 handler.postDelayed(liveTick, delay)
+            }
+            APPS_TAB -> if (hasAppsLiveTimer()) {
+                tickerActive = true
+                handler.postDelayed(liveTick, 1000L)
             }
         }
     }
@@ -685,8 +725,8 @@ class MainActivity : Activity() {
         sessionCtaTextRef?.text = when {
             pendingBreak -> "Session complete \u00B7 Break"
             breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(this))}"
-            flowActive -> "Flow Session \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(this))}"
-            flowPaused -> "Flow Paused \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(this))}"
+            flowActive -> "Flow Session \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(this), countUp = true)}"
+            flowPaused -> "Flow Paused \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(this), countUp = true)}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(this))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(this))}"
             else -> "Start Focus Session"
@@ -1391,28 +1431,40 @@ class MainActivity : Activity() {
             pinnedTop.addView(splitRow, cardLp(6))
         }
 
-        val ghost = ArchiveStore.ghostPaceToday(act)
-        val (ghostTxt, ghostCol) = when {
-            ghost.hasSameTimeBaseline && ghost.lastWeekMinutes > 0 && ghost.todayMinutes > 0 -> when {
-                ghost.deltaMinutes > 0 -> "\u25B2 +${Ui.formatDuration(ghost.deltaMinutes)} ahead of last ${ghost.lastWeekLabel} by now" to Ui.GOLD
-                ghost.deltaMinutes == 0 -> "On pace with last ${ghost.lastWeekLabel} by now" to Ui.SAGE
-                else -> "${Ui.formatDuration(-ghost.deltaMinutes)} behind last ${ghost.lastWeekLabel} by now" to Ui.MUTED
+        val ghostTv = Ui.noBreak(TextView(act).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11f
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        })
+        pinnedTop.addView(ghostTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(act, 8)
+        })
+        val gTok = ++todayGhostToken
+        val ghostCtx = applicationContext
+        Thread {
+            val ghost = ArchiveStore.ghostPaceToday(ghostCtx)
+            val (ghostTxt, ghostCol) = when {
+                ghost.hasSameTimeBaseline && ghost.lastWeekMinutes > 0 && ghost.todayMinutes > 0 -> when {
+                    ghost.deltaMinutes > 0 -> "\u25B2 +${Ui.formatDuration(ghost.deltaMinutes)} ahead of last ${ghost.lastWeekLabel} by now" to Ui.GOLD
+                    ghost.deltaMinutes == 0 -> "On pace with last ${ghost.lastWeekLabel} by now" to Ui.SAGE
+                    else -> "${Ui.formatDuration(-ghost.deltaMinutes)} behind last ${ghost.lastWeekLabel} by now" to Ui.MUTED
+                }
+                ghost.lastWeekFullDayMinutes > 0 -> "Last ${ghost.lastWeekLabel} \u00B7 ${Ui.formatDuration(ghost.lastWeekFullDayMinutes)} total" to Ui.MUTED
+                ghost.todayMinutes > 0 -> "Setting pace vs last ${ghost.lastWeekLabel}" to Ui.MUTED
+                else -> "" to Ui.MUTED
             }
-            ghost.lastWeekFullDayMinutes > 0 -> "Last ${ghost.lastWeekLabel} \u00B7 ${Ui.formatDuration(ghost.lastWeekFullDayMinutes)} total" to Ui.MUTED
-            ghost.todayMinutes > 0 -> "Setting pace vs last ${ghost.lastWeekLabel}" to Ui.MUTED
-            else -> "" to Ui.MUTED
-        }
-        if (ghostTxt.isNotEmpty()) {
-            pinnedTop.addView(Ui.noBreak(TextView(act).apply {
-                text = ghostTxt
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setTextColor(ghostCol)
-            }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(act, 8)
-            })
-        }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || gTok != todayGhostToken) return@runOnUiThread
+                if (ghostTxt.isEmpty()) {
+                    ghostTv.visibility = View.GONE
+                } else {
+                    ghostTv.text = ghostTxt
+                    ghostTv.setTextColor(ghostCol)
+                    ghostTv.visibility = View.VISIBLE
+                }
+            }
+        }.start()
 
         val pendingBreak = Prefs.pendingBreakPlan(act) != null
         val sessionActive = Prefs.isSessionActive(act)
@@ -1423,8 +1475,8 @@ class MainActivity : Activity() {
         val ctaLabel = when {
             pendingBreak -> "Session complete \u00B7 Break"
             breakActive -> "Break \u00B7 ${Ui.formatClock(Prefs.breakLeftMs(act))}"
-            flowActive -> "Flow Session \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(act))}"
-            flowPaused -> "Flow Paused \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(act))}"
+            flowActive -> "Flow Session \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(act), countUp = true)}"
+            flowPaused -> "Flow Paused \u00B7 ${Ui.formatClock(Prefs.flowElapsedMs(act), countUp = true)}"
             sessionActive -> "Resume Session \u00B7 ${Ui.formatClock(Prefs.sessionLeftMs(act))}"
             sessionPaused -> "Session Paused \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(act))}"
             else -> "Start Focus Session"
@@ -2393,7 +2445,8 @@ class MainActivity : Activity() {
         val isProtected: Boolean,
         val subText: String,
         val subColor: Int,
-        val positionKind: Int // 0=middle, 1=first, 2=last, 3=single
+        val positionKind: Int, // 0=middle, 1=first, 2=last, 3=single
+        val isOpen: Boolean = false
     )
 
     private inner class AppsAdapter : RecyclerView.Adapter<AppsAdapter.Holder>() {
@@ -2405,6 +2458,7 @@ class MainActivity : Activity() {
             val iconView: ImageView,
             val nameTv: TextView,
             val subTv: TextView,
+            val lockBtn: TextView,
             val chevron: VectorIconView,
             val toggleHost: FrameLayout,
             val divider: View
@@ -2473,6 +2527,16 @@ class MainActivity : Activity() {
                 addView(nameTv)
                 addView(subTv)
             }
+            val lockBtn = Ui.noBreak(TextView(act).apply {
+                text = "Lock"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11f
+                setTextColor(Ui.RED)
+                background = Ui.rippleRect(act, Ui.ERROR_BG, 99f, Ui.ERROR_LINE, Ui.dp(act, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5))
+                isClickable = true
+                isFocusable = true
+            })
             val chevron = VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.DIM, strokeDp = 1.9f).apply {
                 isClickable = true
                 isFocusable = true
@@ -2480,6 +2544,9 @@ class MainActivity : Activity() {
             val toggleHost = FrameLayout(act)
             innerRow.addView(iconView, LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 36)))
             innerRow.addView(labelCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            innerRow.addView(lockBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(act, 6)
+            })
             innerRow.addView(chevron, LinearLayout.LayoutParams(Ui.dp(act, 24), Ui.dp(act, 24)).apply {
                 marginEnd = Ui.dp(act, 4)
             })
@@ -2494,7 +2561,7 @@ class MainActivity : Activity() {
                 marginStart = Ui.dp(act, 14)
                 marginEnd = Ui.dp(act, 14)
             })
-            return Holder(cardRow, innerRow, iconView, nameTv, subTv, chevron, toggleHost, divider)
+            return Holder(cardRow, innerRow, iconView, nameTv, subTv, lockBtn, chevron, toggleHost, divider)
         }
 
         private fun rowCardBg(kind: Int): GradientDrawable {
@@ -2533,6 +2600,16 @@ class MainActivity : Activity() {
                 holder.subTv.setTextColor(item.subColor)
             } else {
                 holder.subTv.visibility = View.GONE
+            }
+            holder.lockBtn.visibility = if (item.isOpen) View.VISIBLE else View.GONE
+            holder.lockBtn.setOnClickListener {
+                val bound = holder.boundItem ?: return@setOnClickListener
+                IconAnim.tapBounce(holder.lockBtn)
+                Prefs.clearExpiry(act, bound.pkg)
+                Toast.makeText(act, "${bound.label} locked", Toast.LENGTH_SHORT).show()
+                invalidatePage(TODAY_TAB)
+                populateAppsList()
+                restartTicker()
             }
             holder.chevron.visibility = if (item.isProtected) View.VISIBLE else View.GONE
             holder.chevron.setOnClickListener {
@@ -2776,7 +2853,7 @@ class MainActivity : Activity() {
                 val allowedToday = todaySt?.passMinutes ?: 0
                 when {
                     expMs > nowMs -> "Open \u00B7 ${Ui.formatClock(expMs - nowMs)} left" to Ui.SAGE
-                    heldToday > 0 && allowedToday == 0 -> "$heldToday held today" to Ui.RED
+                    heldToday > 0 && allowedToday == 0 -> "$heldToday held today" to Ui.SAGE
                     heldToday > 0 || allowedToday > 0 -> "$heldToday held \u00B7 ${Ui.formatDuration(allowedToday)} allowed" to Ui.MUTED
                     else -> "Protected" to Ui.DIM
                 }
@@ -2789,7 +2866,7 @@ class MainActivity : Activity() {
                 idx == lastIdx -> 2
                 else -> 0
             }
-            AppRowItem(pkg, label, isProtected, subText, subColor, posKind)
+            AppRowItem(pkg, label, isProtected, subText, subColor, posKind, isOpen = isProtected && expMs > nowMs)
         }
         adapter.submitList(rows)
     }

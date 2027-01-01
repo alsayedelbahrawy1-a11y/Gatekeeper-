@@ -137,6 +137,12 @@ object HistoryStore {
     private val lock = Any()
     /** منفّذ واحد لكتابة ملف الأيام، عشان الترتيب يفضل محفوظ والـ main thread يفضل فاضي. */
     private val dayWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var sessionsCache: List<SessionEntry>? = null
+    private var sessionsCacheLen: Long = -1L
+    private var sessionsCacheMtime: Long = -1L
+    private var checkInsCache: List<CheckInEntry>? = null
+    private var checkInsCacheLen: Long = -1L
+    private var checkInsCacheMtime: Long = -1L
 
     private fun appContext(context: Context): Context = context.applicationContext
 
@@ -283,6 +289,7 @@ object HistoryStore {
         synchronized(lock) {
             try {
                 checkInsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+                checkInsCache = null
             } catch (_: Throwable) {
             }
         }
@@ -320,6 +327,7 @@ object HistoryStore {
         synchronized(lock) {
             try {
                 checkInsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+                checkInsCache = null
             } catch (_: Throwable) {
             }
         }
@@ -338,6 +346,7 @@ object HistoryStore {
         synchronized(lock) {
             try {
                 checkInsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+                checkInsCache = null
             } catch (_: Throwable) {
             }
         }
@@ -369,6 +378,7 @@ object HistoryStore {
         synchronized(lock) {
             try {
                 sessionsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+                sessionsCache = null
             } catch (_: Throwable) {
             }
         }
@@ -385,6 +395,7 @@ object HistoryStore {
         synchronized(lock) {
             try {
                 sessionsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+                sessionsCache = null
             } catch (_: Throwable) {
             }
         }
@@ -409,18 +420,25 @@ object HistoryStore {
         synchronized(lock) {
             try {
                 sessionsFile(context).appendText(obj.toString() + "\n", Charsets.UTF_8)
+                sessionsCache = null
             } catch (_: Throwable) {
             }
         }
     }
 
-    private fun parseCheckInsLocked(
-        context: Context,
-        filterPkg: String? = null,
-        filterDate: String? = null
-    ): List<CheckInEntry> {
+    private fun allCheckInsLocked(context: Context): List<CheckInEntry> {
         val file = checkInsFile(context)
-        if (!file.exists()) return emptyList()
+        if (!file.exists()) {
+            checkInsCache = null
+            checkInsCacheLen = -1L
+            checkInsCacheMtime = -1L
+            return emptyList()
+        }
+        val len = file.length()
+        val mtime = file.lastModified()
+        checkInsCache?.let { cached ->
+            if (len == checkInsCacheLen && mtime == checkInsCacheMtime) return cached
+        }
         val out = ArrayList<CheckInEntry>()
         val patchedOutcomes = HashMap<String, String>()
         try {
@@ -442,9 +460,7 @@ object HistoryStore {
                         continue
                     }
                     val pkg = obj.optString("pkg", "")
-                    if (filterPkg != null && pkg != filterPkg) continue
                     val date = obj.optString("d", "")
-                    if (filterDate != null && date != filterDate) continue
                     val inlineOutcome = obj.optString("v", "").uppercase(Locale.ROOT)
                         .takeIf { it in VALID_OUTCOMES } ?: ""
                     out.add(
@@ -466,16 +482,42 @@ object HistoryStore {
             }
         } catch (_: Throwable) {
         }
-        if (patchedOutcomes.isEmpty()) return out
-        return out.map { e ->
+        val resolved = if (patchedOutcomes.isEmpty()) out else out.map { e ->
             val patched = patchedOutcomes[e.id]
             if (patched != null) e.copy(outcome = patched) else e
+        }
+        checkInsCache = resolved
+        checkInsCacheLen = len
+        checkInsCacheMtime = mtime
+        return resolved
+    }
+
+    private fun parseCheckInsLocked(
+        context: Context,
+        filterPkg: String? = null,
+        filterDate: String? = null
+    ): List<CheckInEntry> {
+        val all = allCheckInsLocked(context)
+        if (filterPkg == null && filterDate == null) return all
+        return all.filter {
+            (filterPkg == null || it.pkg == filterPkg) &&
+                (filterDate == null || it.date == filterDate)
         }
     }
 
     private fun parseSessionsLocked(context: Context): List<SessionEntry> {
         val file = sessionsFile(context)
-        if (!file.exists()) return emptyList()
+        if (!file.exists()) {
+            sessionsCache = null
+            sessionsCacheLen = -1L
+            sessionsCacheMtime = -1L
+            return emptyList()
+        }
+        val len = file.length()
+        val mtime = file.lastModified()
+        sessionsCache?.let { cached ->
+            if (len == sessionsCacheLen && mtime == sessionsCacheMtime) return cached
+        }
         val byId = LinkedHashMap<String, SessionEntry>()
         try {
             file.useLines(Charsets.UTF_8) { lines ->
@@ -524,7 +566,11 @@ object HistoryStore {
             }
         } catch (_: Throwable) {
         }
-        return byId.values.toList()
+        val resolved = byId.values.toList()
+        sessionsCache = resolved
+        sessionsCacheLen = len
+        sessionsCacheMtime = mtime
+        return resolved
     }
 
     // ---------- تطبيع ومقارنة الأعذار محليًا ----------
@@ -1210,6 +1256,8 @@ object HistoryStore {
                 checkInsSb.append(obj.toString()).append('\n')
             }
             writeAtomic(checkInsFile(context), checkInsSb.toString())
+            sessionsCache = null
+            checkInsCache = null
 
             appContext(context)
                 .getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)

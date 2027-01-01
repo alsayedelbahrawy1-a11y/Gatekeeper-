@@ -178,7 +178,7 @@ object Ui {
             LINE_STRONG = Color.parseColor("#3816180F")
             TEXT = Color.parseColor("#16180F")
             MUTED = Color.parseColor("#52584B")
-            DIM = Color.parseColor("#767C6E")
+            DIM = Color.parseColor("#5B6154")
             SAGE = Color.parseColor("#446437")
             GREEN = Color.parseColor("#4C7534")
             ALLOW = Color.parseColor("#B0652E")
@@ -1167,9 +1167,13 @@ class DrainBarView(ctx: Context) : View(ctx) {
         }
     }
 
-    fun formatClock(ms: Long): String {
+    fun formatClock(ms: Long, countUp: Boolean = false): String {
         val clamped = ms.coerceAtLeast(0L)
-        val totalSeconds = if (clamped > 0L) (clamped + 999L) / 1000L else 0L
+        val totalSeconds = when {
+            countUp -> clamped / 1000L
+            clamped > 0L -> (clamped + 999L) / 1000L
+            else -> 0L
+        }
         val h = totalSeconds / 3600L
         val m = (totalSeconds % 3600L) / 60L
         val s = totalSeconds % 60L
@@ -1781,7 +1785,7 @@ class MiniWeekBarsView(
             }
 
             val lbl = TextView(context).apply {
-                text = Ui.dayShortLabel(d.date)
+                text = Ui.dayNameLabel(d.date).take(2)
                 typeface = if (idx == selectedIndex) Ui.SANS_MEDIUM else Ui.SANS
                 textSize = 11f
                 setTextColor(if (idx == selectedIndex) Ui.TEXT else Ui.DIM)

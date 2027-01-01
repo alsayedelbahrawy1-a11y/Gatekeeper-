@@ -336,13 +336,17 @@ class MeridianMarkView(
                     }
                 }
                 haloPaint.shader = cachedRadial(
-                    "halo:$state:${(haloR * 2f).roundToInt()}:${pearlY.roundToInt()}",
-                    50f, pearlY, haloR,
+                    "halo:${pal.glow}",
+                    0f, 0f, 1f,
                     intArrayOf(pal.glow, Color.TRANSPARENT),
                     floatArrayOf(0f, 1f),
                 )
                 haloPaint.alpha = (haloAlpha * pal.alpha * 255f).toInt().coerceIn(0, 255)
-                canvas.drawCircle(50f, pearlY, haloR, haloPaint)
+                canvas.save()
+                canvas.translate(50f, pearlY)
+                canvas.scale(haloR.coerceAtLeast(1f), haloR.coerceAtLeast(1f))
+                canvas.drawCircle(0f, 0f, 1f, haloPaint)
+                canvas.restore()
                 haloPaint.shader = null
             }
 
@@ -367,14 +371,16 @@ class MeridianMarkView(
                 val cyL = leftBladeCenterY(phase)
                 canvas.save()
                 canvas.clipPath(leftPath)
-                cometPaint.shader = RadialGradient(
-                    cxL, cyL, 19f,
+                cometPaint.shader = cachedRadial(
+                    "comet:${pal.flowCore}:${pal.flowEdge}",
+                    0f, 0f, 1f,
                     intArrayOf(pal.flowCore, pal.flowEdge),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP
+                    floatArrayOf(0f, 1f)
                 )
                 cometPaint.alpha = cometAlpha
-                canvas.drawCircle(cxL, cyL, 19f, cometPaint)
+                canvas.translate(cxL, cyL)
+                canvas.scale(19f, 19f)
+                canvas.drawCircle(0f, 0f, 1f, cometPaint)
                 canvas.restore()
             }
             canvas.restore()
@@ -389,14 +395,16 @@ class MeridianMarkView(
                 val cyR = leftBladeCenterY(tR)
                 canvas.save()
                 canvas.clipPath(rightPath)
-                cometPaint.shader = RadialGradient(
-                    cxR, cyR, 19f,
+                cometPaint.shader = cachedRadial(
+                    "comet:${pal.flowCore}:${pal.flowEdge}",
+                    0f, 0f, 1f,
                     intArrayOf(pal.flowCore, pal.flowEdge),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP
+                    floatArrayOf(0f, 1f)
                 )
                 cometPaint.alpha = cometAlpha
-                canvas.drawCircle(cxR, cyR, 19f, cometPaint)
+                canvas.translate(cxR, cyR)
+                canvas.scale(19f, 19f)
+                canvas.drawCircle(0f, 0f, 1f, cometPaint)
                 canvas.restore()
             }
             canvas.restore()

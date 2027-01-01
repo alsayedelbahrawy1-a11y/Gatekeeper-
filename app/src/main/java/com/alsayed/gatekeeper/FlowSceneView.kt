@@ -63,6 +63,30 @@ class FlowSceneView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.style = Paint.Style.FILL
     }
+    private val rippleHaloDark = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(Color.argb(165, 243, 239, 226), Color.argb(52, 198, 213, 176), Color.TRANSPARENT),
+        floatArrayOf(0f, 0.42f, 1f),
+        Shader.TileMode.CLAMP
+    )
+    private val rippleHaloLight = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(Color.argb(115, 100, 135, 80), Color.argb(38, 100, 135, 80), Color.TRANSPARENT),
+        floatArrayOf(0f, 0.42f, 1f),
+        Shader.TileMode.CLAMP
+    )
+    private val emberCoreDark = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(Color.argb(242, 255, 250, 234), Color.argb(115, 242, 224, 184), Color.TRANSPARENT),
+        floatArrayOf(0f, 0.36f, 1f),
+        Shader.TileMode.CLAMP
+    )
+    private val emberCoreLight = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(Color.argb(175, 218, 174, 102), Color.argb(55, 190, 160, 100), Color.TRANSPARENT),
+        floatArrayOf(0f, 0.36f, 1f),
+        Shader.TileMode.CLAMP
+    )
 
     private val emberX = FloatArray(24) { sin(it * 11.3).toFloat() * 0.44f }
     private val emberT = FloatArray(24) { it / 24f }
@@ -227,18 +251,13 @@ class FlowSceneView(context: Context) : View(context) {
         }
 
         val br = 0.5f + 0.5f * sin(simTime * 1.05f)
-        val haloR = (30f + br * 10f + d * 14f) * s
-        fillPaint.shader = RadialGradient(
-            cx, cy, haloR.coerceAtLeast(1f),
-            intArrayOf(
-                if (darkMode) Color.argb(165, 243, 239, 226) else Color.argb(115, 100, 135, 80),
-                if (darkMode) Color.argb(52, 198, 213, 176) else Color.argb(38, 100, 135, 80),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, haloR, fillPaint)
+        val haloR = ((30f + br * 10f + d * 14f) * s).coerceAtLeast(1f)
+        fillPaint.shader = if (darkMode) rippleHaloDark else rippleHaloLight
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.scale(haloR, haloR)
+        canvas.drawCircle(0f, 0f, 1f, fillPaint)
+        canvas.restore()
         fillPaint.shader = null
 
         fillPaint.color = if (darkMode) Color.parseColor("#F7F3E6") else Color.parseColor("#3C5B30")
@@ -299,18 +318,13 @@ class FlowSceneView(context: Context) : View(context) {
             canvas.drawCircle(mx, my, emberR[i] * 0.8f * s * (1f - p * 0.35f), fillPaint)
         }
 
-        val coreHaloR = (38f + br * 9f) * s * (1f + d * 0.22f)
-        fillPaint.shader = RadialGradient(
-            cx, cy, coreHaloR.coerceAtLeast(1f),
-            intArrayOf(
-                if (darkMode) Color.argb(242, 255, 250, 234) else Color.argb(175, 218, 174, 102),
-                if (darkMode) Color.argb(115, 242, 224, 184) else Color.argb(55, 190, 160, 100),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0f, 0.36f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, coreHaloR, fillPaint)
+        val coreHaloR = ((38f + br * 9f) * s * (1f + d * 0.22f)).coerceAtLeast(1f)
+        fillPaint.shader = if (darkMode) emberCoreDark else emberCoreLight
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.scale(coreHaloR, coreHaloR)
+        canvas.drawCircle(0f, 0f, 1f, fillPaint)
+        canvas.restore()
         fillPaint.shader = null
 
         fillPaint.color = if (darkMode) Color.parseColor("#FFF9EC") else Color.parseColor("#94661B")

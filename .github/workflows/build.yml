@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='74' versionName='7.6.11'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='75' versionName='7.6.12'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,16 +157,16 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.11
-          name: Awareness 7.6.11 Session
+          tag_name: v7.6.12
+          name: Awareness 7.6.12 Session
           body: |
-            نسخة 7.6.11: الجلسة نفسها اتظبطت.
-            - **العمق في الفلو:** خلفية الفلو بتتحرك مع الوقت اللي عدّى، أعمق كل ما تطول.
-            - **إنهاء الفلو:** الضغط المطوّل بقى ثانيتين بدل خمسة، والعداد في الكونت داون فضل خمسة.
-            - **هيدر الجلسة:** بقى يقول المدة بس، من غير «Regular ·».
-            - **الإشعار:** بيقول الوقت اللي عدّى في الفلو بدل ما يسكت.
-            - **آخر بريست:** التطبيق بيفتكر آخر بريست استخدمته لكل نوع على حدة، ولو اتمسح بيرجع فاضي.
-            - **الطابع:** الجلسة الممتدة بتاخد طابع واحد بس، والكونت داون لو خلص من غير ما يتسجل بقى بيسجّل طبعه.
-            - **الإحصائيات:** خريطة الأسبوع اتنقلت لتاب Stats بأسهم للأسابيع، و«Patterns» اتشال.
-            - **الأرشيف:** تابين بس، Library و Ledger. ورجعنا ٤ محفوظات في الكتاب، وسلّم الدرجات كمفتاح مرجعي في Ledger.
+            نسخة 7.6.12: تلميع وتخفيف.
+            - **تاب Apps:** العدّاد بقى بيتحدّث كل ثانية، واللون بقى أخضر لما تمنع نفسك من غير أي Pass، وفيه زر Lock يقفل التطبيق فورًا.
+            - **الفلو:** العدّاد بيقرّب لتحت زي الساعة، مش بيطلع فوق.
+            - **شاشة الإتمام:** بقت محترمة للـ cutout، مش بتغطي الكاميرا.
+            - **أخف على البطارية:** خلفيات الفلو والمارك مبقتش تبني تدرّج جديد كل فريم.
+            - **طقسة البدء:** لو الحركة مقفولة في إعدادات الموبايل، الجلسة بتبدأ فورًا بدل ما تستنى.
+            - **أسرع:** قراءة السجل بقت من كاش، وقراءة إيقاعك الأسبوعي بقت بعيد عن الواجهة.
+            - **تباين أعلى:** النص الباهت في اللايت مود بقى أوضح.
+            - **صوت النهاية:** نهاية جلسة التركيز بتحترم الصامت. منبّه الاستراحة لسه بيرن على الصامت زي ما هو.
           files: app/build/outputs/apk/debug/app-debug.apk

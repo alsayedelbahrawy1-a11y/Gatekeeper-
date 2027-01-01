@@ -24,6 +24,8 @@ class ArchiveActivity : Activity() {
     private var activeTab = 0 // 0=Library, 1=Relief Atlas, 2=Passport (renamed Ledger in Batch 7)
     private var selectedMonthKey = ""
     private var selectedBookKey = ""
+    private var openBookKey: String? = null
+    private var openBookPage = 0
     private var sheetPick: String? = null
     private var lastSig = ""
 
@@ -34,6 +36,8 @@ class ArchiveActivity : Activity() {
         selectedMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
         selectedBookKey = savedInstanceState?.getString(STATE_BOOK_KEY, "") ?: ""
         if (selectedBookKey.isBlank()) selectedBookKey = selectedMonthKey
+        openBookKey = savedInstanceState?.getString(STATE_OPEN_BOOK_KEY)
+        openBookPage = savedInstanceState?.getInt(STATE_OPEN_BOOK_PAGE, 0) ?: 0
         render()
     }
 
@@ -41,6 +45,20 @@ class ArchiveActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_TAB, activeTab)
         outState.putString(STATE_BOOK_KEY, selectedBookKey)
+        outState.putString(STATE_OPEN_BOOK_KEY, openBookKey)
+        outState.putInt(STATE_OPEN_BOOK_PAGE, openBookPage)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (activeTab == 0 && openBookKey != null) {
+            openBookKey = null
+            openBookPage = 0
+            render()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onResume() {
@@ -222,19 +240,36 @@ class ArchiveActivity : Activity() {
             bottomMargin = Ui.dp(this@ArchiveActivity, 10)
         })
 
-        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 4), Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 32))
+        val openedKey = if (activeTab == 0) openBookKey else null
+        if (openedKey != null) {
+            val summary = BookShelfStore.loadSummary(this, openedKey)
+            val viewer = BookViewerView(
+                context = this,
+                summary = summary,
+                initialPage = openBookPage,
+                onPageChanged = { p -> openBookPage = p },
+                onCloseBook = {
+                    openBookKey = null
+                    openBookPage = 0
+                    render()
+                }
+            )
+            root.addView(viewer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else {
+            val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 4), Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 32))
+            }
+            when (activeTab) {
+                0 -> buildStampsTab(body)
+                1 -> buildReliefAtlasTab(body)
+                2 -> buildPassportTab(body)
+                else -> buildPassportTab(body)
+            }
+            scroll.addView(body)
+            root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        when (activeTab) {
-            0 -> buildStampsTab(body)
-            1 -> buildReliefAtlasTab(body)
-            2 -> buildPassportTab(body)
-            else -> buildPassportTab(body)
-        }
-        scroll.addView(body)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         Ui.applyStatusBarInset(root)
     }
@@ -284,8 +319,9 @@ class ArchiveActivity : Activity() {
                 setBook(selectedBook)
                 isClickable = true
                 setOnClickListener {
-                    // Replaced with in-app Book Viewer in Batch 3.
-                    startActivity(Intent(this@ArchiveActivity, StampSpecimenActivity::class.java))
+                    openBookKey = selectedBook.monthKey
+                    openBookPage = 0
+                    render()
                 }
             }, LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 108), Ui.dp(this@ArchiveActivity, 138)).apply {
                 marginEnd = Ui.dp(this@ArchiveActivity, 14)
@@ -318,8 +354,9 @@ class ArchiveActivity : Activity() {
                     setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 8), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 8))
                     isClickable = true
                     setOnClickListener {
-                        // Replaced with in-app Book Viewer in Batch 3.
-                        startActivity(Intent(this@ArchiveActivity, StampSpecimenActivity::class.java))
+                        openBookKey = selectedBook.monthKey
+                        openBookPage = 0
+                        render()
                     }
                 }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -380,20 +417,6 @@ class ArchiveActivity : Activity() {
         })
     }
 
-    private fun legendChip(label: String, color: Int): TextView = TextView(this).apply {
-        text = "\u25AA $label"
-        typeface = Ui.MONO
-        textSize = 9f
-        setTextColor(color)
-    }
-
-    private fun romanGrade(g: Int): String = when (g) {
-        1 -> "I"
-        2 -> "II"
-        3 -> "III"
-        4 -> "IV"
-        else -> "V"
-    }
 
     private fun buildReliefAtlasTab(body: LinearLayout) {
         body.addView(LinearLayout(this).apply {
@@ -650,5 +673,7 @@ class ArchiveActivity : Activity() {
         const val EXTRA_TAB = "extra_archive_tab"
         private const val STATE_TAB = "archive_tab"
         private const val STATE_BOOK_KEY = "archive_book_key"
+        private const val STATE_OPEN_BOOK_KEY = "archive_open_book_key"
+        private const val STATE_OPEN_BOOK_PAGE = "archive_open_book_page"
     }
 }

@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='67' versionName='7.6.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='68' versionName='7.6.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,13 +157,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.4
-          name: Awareness 7.6.4 Quiet
+          tag_name: v7.6.5
+          name: Awareness 7.6.5 Quiet
           body: |
-            نسخة 7.6.4: الأرشيف بقى مكتبة.
-            - **رفّ الكتب:** تبويب Stamps بقى Library، والشهر بقى كتاب على الرف بجذع وكعب وورقة بيانات، مش طوابع مبعثرة.
-            - **الكتاب المختار:** الكتاب المختار بيبان مسحوب للخارج شوية، بغلافه واسمه، وبعدد الطوابع اللي جواه.
-            - **صندوق السنة:** تحت الرف، صندوق سنوي بكل شهور السنة، والمربوط منها بيتعلّم.
-            - **ختم المفكرة:** كل كتاب بيوريك كام يوم قفل المفكرة من ٤.
-            - **افتح الكتاب:** زر بيفتح الطابع الحالي. المحتوى جوه الكتاب نفسه في التحديث اللي بعده.
+            نسخة 7.6.5: الكتاب بيتفتح.
+            - **غلاف قماشي:** الكتاب المفتوح بقى له غلاف قماشي وواجهة أمامية، مش صفحة طوابع.
+            - **صفحات الأيام:** كل يوم فيه جلسة بقى صفحة، والطوابع عالية الدرجة بتتحط على خلفية أغمق بارزة.
+            - **سحب بالإصبع:** تقليب الصفحات بالسحب، مع ظل في النص بيبان زي جلد الكتاب.
+            - **أزرار التنقل:** أزرار للغلاف وللواجهة وللأسابيع W1–W4.
+            - **أزواج:** جلستان طويلتان في نفس اليوم بيتعرضوا جنب بعض بختم ورق مشترك بينهم.
           files: app/build/outputs/apk/debug/app-debug.apk

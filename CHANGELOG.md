@@ -2,6 +2,12 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.5 - 2027-01-01
+- Opening a book opens it properly: a cloth cover, a frontispiece, then a page for each day that has sessions, with the day's stamps mounted on it.
+- Pages turn with a finger drag, with a gutter shadow down the middle of the spread.
+- Cover, Front and W1 to W4 buttons jump straight to the cover, the frontispiece, or a week.
+- Two long sessions on the same day print as a se-tenant pair: side by side, trimmed at the meeting edge, joined by one shared perforation seam.
+- Stamps at grade IV and above sit on a lifted charcoal backing inside the page.
 ## 7.6.4 - 2027-01-01
 - The first Archive tab is now Library, and the month is a book on a shelf instead of a grid of stamps: spine with raised bands, headband, and a printed ticket with the month, the stamp count and the hours.
 - The selected book sits pulled a third of the way out, with its cover, its full name, and what is inside it, so the shelf reads as objects rather than cards.

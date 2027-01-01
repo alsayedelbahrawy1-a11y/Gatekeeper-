@@ -125,6 +125,7 @@ object BookShelfStore {
                 sealed[nb - 1] = true
             }
         }
+        val bookPlates = MonthlyPlates.loadWithSpecs(context, monthKey, specs)
         return BookSummary(
             monthKey = monthKey,
             year = year,
@@ -136,7 +137,7 @@ object BookShelfStore {
             stampCount = specs.size,
             totalMinutes = totalMin,
             notebookSealed = sealed,
-            hasExLibris = false // Wired to all-5-Gilt monthly stamps in Batch 5.
+            hasExLibris = bookPlates.hasExLibris
         )
     }
 

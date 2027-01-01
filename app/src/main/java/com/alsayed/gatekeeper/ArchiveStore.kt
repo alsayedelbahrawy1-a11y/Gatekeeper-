@@ -161,6 +161,7 @@ object ArchiveStore {
         val mountedStamps: MutableMap<String, Long> = LinkedHashMap(),
         val keptSpecimens: MutableMap<String, MutableList<String>> = LinkedHashMap(),
         val stampedGrades: MutableMap<String, Int> = LinkedHashMap(),
+        val closedMonthTiers: MutableMap<String, String> = LinkedHashMap(),
     )
 
     private val lock = Any()
@@ -232,7 +233,7 @@ object ArchiveStore {
         rollDailyCounters(st)
         val today = todayKey()
         val keptSig = st.keptSpecimens.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value.joinToString(".")}" }
-        "${st.unlocked.size}|${st.dispatches.size}|${st.mountedStamps.size}|${st.stampedGrades.size}|$keptSig|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
+        "${st.unlocked.size}|${st.dispatches.size}|${st.mountedStamps.size}|${st.stampedGrades.size}|${st.closedMonthTiers.size}|$keptSig|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
     }
 
     fun pendingDispatches(context: Context): List<PendingDispatch> = synchronized(lock) {
@@ -625,6 +626,30 @@ object ArchiveStore {
             } ?: continue
             saveStampGradeIfAbsent(context, id, spec.grade)
         }
+    }
+
+    /** Returns frozen monthly stamp tiers for a closed [monthKey], or null if not yet frozen. */
+    fun closedMonthTiers(context: Context, monthKey: String): Map<String, Int>? = synchronized(lock) {
+        val raw = loadLocked(context).closedMonthTiers[monthKey] ?: return@synchronized null
+        val out = LinkedHashMap<String, Int>()
+        for (pair in raw.split(',')) {
+            val id = pair.substringBefore(':').trim()
+            val tier = pair.substringAfter(':', "").trim().toIntOrNull()
+            if (id.isNotEmpty() && tier != null && tier in 0..3) out[id] = tier
+        }
+        if (out.isEmpty()) null else out
+    }
+
+    /** Write-once freeze for past months (monthKey < current yyyy-MM). Returns the frozen map. */
+    fun freezeClosedMonthTiersIfAbsent(context: Context, monthKey: String, computed: Map<String, Int>): Map<String, Int> = synchronized(lock) {
+        val existing = closedMonthTiers(context, monthKey)
+        if (existing != null) return@synchronized existing
+        val nowMonth = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+        if (monthKey >= nowMonth) return@synchronized computed
+        val st = loadLocked(context)
+        st.closedMonthTiers[monthKey] = computed.entries.joinToString(",") { "${it.key}:${it.value.coerceIn(0, 3)}" }
+        saveLocked(context, st)
+        computed
     }
 
     /** سقف المحفوظات: ٤ طوابع كاملة في الشهر، مش أكتر. */
@@ -1032,6 +1057,10 @@ object ArchiveStore {
         for ((k, v) in st.stampedGrades) sgObj.put(k, v)
         put("stampedGrades", sgObj)
 
+        val cmObj = JSONObject()
+        for ((k, v) in st.closedMonthTiers) cmObj.put(k, v)
+        put("closedMonthTiers", cmObj)
+
         val awArr = JSONArray()
         for (id in st.awardedSessionIds.toList().takeLast(500)) awArr.put(id)
         put("awarded", awArr)
@@ -1136,6 +1165,12 @@ object ArchiveStore {
             for (k in o.keys()) {
                 val v = o.optInt(k, 0)
                 if (v in 1..5) st.stampedGrades[k] = v
+            }
+        }
+        obj.optJSONObject("closedMonthTiers")?.let { o ->
+            for (k in o.keys()) {
+                val v = o.optString(k, "")
+                if (v.isNotBlank()) st.closedMonthTiers[k] = v
             }
         }
         obj.optJSONArray("awarded")?.let { arr ->

@@ -457,8 +457,41 @@ class BookViewerView(
             bottomMargin = Ui.dp(context, 16)
         })
 
-        // Placeholder container replaced in Batch 5 with the 5 unified monthly stamps + Golden Ex Libris
-        col.addView(Ui.capsLabel(context, "Notebook Seal \u00B7 W1\u2013W4", Ui.SAGE, 9f))
+        val bookPlates = MonthlyPlates.load(context, summary.monthKey)
+        col.addView(Ui.capsLabel(context, "The 5 Monthly Stamps", if (bookPlates.hasExLibris) Ui.GOLD else Ui.SAGE, 9f))
+        val platesRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, Ui.dp(context, 8), 0, Ui.dp(context, 10))
+        }
+        bookPlates.plates.forEachIndexed { idx, plate ->
+            val cell = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = true
+                setOnClickListener { MonthlyPlates.showPlateDialog(context, plate, summary.fullName) }
+                addView(MonthlyPlateView(context).apply { setPlate(plate) }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                addView(Ui.noBreak(TextView(context).apply {
+                    text = plate.shortLabel
+                    typeface = Ui.MONO
+                    textSize = 7.4f
+                    setTextColor(if (plate.tier == 3) Ui.GOLD else Ui.MUTED)
+                    setPadding(0, Ui.dp(context, 4), 0, 0)
+                }))
+            }
+            platesRow.addView(cell, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx < bookPlates.plates.lastIndex) marginEnd = Ui.dp(context, 5)
+            })
+        }
+        col.addView(platesRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        if (bookPlates.hasExLibris) {
+            col.addView(ExLibrisView(context, summary.fullName), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(context, 12)
+            })
+        }
+
+        col.addView(Ui.capsLabel(context, "Notebook Seal \u00B7 W1\u2013W4", Ui.MUTED, 8.6f))
         val sealedCard = LinearLayout(context).apply {
             orientation = VERTICAL
             background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(context, 12f), Ui.LINE, hairline())

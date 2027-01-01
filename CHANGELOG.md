@@ -2,6 +2,11 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.7 - 2027-01-01
+- Each month now has five monthly stamps instead of six, each with its own rule and its own tiers: Dawn Focus, Depth, Goal, Active Days, Volume. Every number comes from the month's real sessions.
+- A month that has closed freezes its five tiers permanently, so changing your daily goal later cannot rewrite a month you already finished.
+- A book earns the Golden Ex Libris when all five of its monthly stamps reach the top tier.
+- The five stamps and the Ex Libris sit inside the book's frontispiece.
 ## 7.6.6 - 2027-01-01
 - A stamp's grade is now frozen the moment it is earned and stored by session, so nothing you do later can change a stamp you already have. The first run after this release freezes every stamp mounted before it, once.
 - The ladder is named G1 to G5 on the stamp itself: G1 Letterpress, G2 Intaglio, G3 Bichrome, G4 Blind Emboss, G5 Obsidian Gilt.

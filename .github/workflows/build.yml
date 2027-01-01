@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='69' versionName='7.6.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='70' versionName='7.6.7'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,13 +157,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.6
-          name: Awareness 7.6.6 Quiet
+          tag_name: v7.6.7
+          name: Awareness 7.6.7 Quiet
           body: |
-            نسخة 7.6.6: الطوابع بقت ثابتة، والدرجات مش بتتغير تاني.
-            - **الدرجة بتتثبت لحظة الكسب:** كل طابع بياخد درجته مرة واحدة وقت ما بيتطبع، وتتحفظ باسم الجلسة. مش هتتغير بعد كده مهما درست.
-            - **الطوابع القديمة اتثبتت:** أول تشغيل بعد التحديث بيحسب درجة كل طابع قديم اتركّب ويحفظها.
-            - **سلّم الدرجات:** بقى G1 لـ G5 بوضوح على الطابع.
-            - **ورق الشهر:** شكل الطابع وورقه بقوا من الشهر نفسه، والنقشة الرابعة (خرايط الكنتور) اتضافت.
-            - **ختم سويسري:** ختم جديد على الطابع، وأطراف ورق مثقّبة أدق.
+            نسخة 7.6.7: خمس طوابع شهرية وختم ذهبي.
+            - **خمس طوابع للشهر:** الفجر، العمق، الهدف، الأيام النشطة، والحجم. كل واحد ليه عتباته ودرجاته، والأرقام من جلستك.
+            - **الشهور المقفولة بتتقفل:** أول ما الشهر يخلص، درجات طوابع الخمسة بتتثبت، فتغيير هدفك اليومي بعد كده مش بيلغي تاريخ شهر قديم.
+            - **Golden Ex Libris:** كتاب بياخد الختم الذهبي لما خمس طوابع من طوابع الشهر تبقى في أعلى درجة.
+            - **الغلاف:** الطوابع الخمسة والختم بقوا جوه صفحة الكتاب.
           files: app/build/outputs/apk/debug/app-debug.apk

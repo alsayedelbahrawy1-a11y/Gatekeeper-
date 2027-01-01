@@ -49,7 +49,7 @@ class MonthlyStampView(context: Context) : View(context) {
             if (tier == null) {
                 val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = Ui.dpf(context, 1.2f) * scale
+                    strokeWidth = canvas.density * 1.2f * scale
                     color = if (Ui.isLight) Color.parseColor("#2616180F") else Color.parseColor("#26F2F1E8")
                     pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * scale, 5f * scale), 0f)
                 }

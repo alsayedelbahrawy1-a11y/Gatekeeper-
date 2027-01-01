@@ -105,7 +105,6 @@ class DispatchActivity : Activity() {
     }
 
     private fun renderEnvelopeScreen(dispatch: PendingDispatch, queueCount: Int) {
-        val (pBrass, pGold) = ArchiveStore.pityProgress(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -153,24 +152,6 @@ class DispatchActivity : Activity() {
             setPadding(0, Ui.dp(this@DispatchActivity, 14), 0, 0)
         })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cardBg(this@DispatchActivity, Ui.SURFACE, 18)
-            setPadding(Ui.dp(this@DispatchActivity, 16), Ui.dp(this@DispatchActivity, 12), Ui.dp(this@DispatchActivity, 16), Ui.dp(this@DispatchActivity, 12))
-            addView(TextView(this@DispatchActivity).apply {
-                text = "Pity guarantee"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 12f
-                setTextColor(Ui.MUTED)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.noBreak(TextView(this@DispatchActivity).apply {
-                text = "Brass $pBrass/5 \u00B7 Gilded $pGold/15"
-                typeface = Ui.MONO
-                textSize = 10.5f
-                setTextColor(Ui.GOLD)
-            }))
-        })
 
         setContentView(root)
         Ui.applyStatusBarInset(root)

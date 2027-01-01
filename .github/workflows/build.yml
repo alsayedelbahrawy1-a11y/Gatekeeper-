@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='64' versionName='7.6.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='65' versionName='7.6.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,10 +157,10 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.1
-          name: Awareness 7.6.1 Quiet
+          tag_name: v7.6.2
+          name: Awareness 7.6.2 Quiet
           body: |
-            نسخة 7.6.1: تنظيف داخلي، مفيش أي تغيير في اللي بتشوفه.
-            - شيلنا كود ميت من دورة المكافآت القديمة وسقف الثلاثة في اليوم، وتبويب الأحاديث القديم اللي مبقاش له مكان.
-            - مفيش تغيير في الحديث اليومي، ولا في الطوابع، ولا في الأرشيف.
+            نسخة 7.6.2: شيلنا عدّاد الرحمة من شاشة الظرف.
+            - الرقم ده مكانش بيتحرك خلاص بعد ما دورة المكافآت القديمة اتشالت، فبقى كلام على الشاشة بلا معنى. اتشال.
+            - مفيش أي تغيير تاني: الطوابع والأرشيف والحديث اليومي زي ما هم.
           files: app/build/outputs/apk/debug/app-debug.apk

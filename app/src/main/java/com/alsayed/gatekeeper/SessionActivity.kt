@@ -50,6 +50,7 @@ class SessionActivity : Activity() {
     private var sceneView: SessionSceneView? = null
     private var permissionsDialog: Dialog? = null
     private var pendingPermissionsRecap = false
+    private var pendingPermissionCheckAfterRitual = false
 
     private var holdEndActive = false
     private var holdEndStartElapsed = 0L
@@ -457,6 +458,9 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(flowTick)
         cancelHoldToEnd()
         applySessionWindow()
+        if (!BreakAlarmService.isRinging() && Prefs.isBreakAlarmRinging(this)) {
+            Prefs.setBreakAlarmRinging(this, false)
+        }
         val endedAt = Prefs.getSessionEnd(this)
         when {
             Prefs.isFlowActive(this) || Prefs.isFlowPaused(this) -> renderFlowActive()
@@ -533,6 +537,15 @@ class SessionActivity : Activity() {
                     sessionMarkRef?.setState(MeridianState.ACTIVE)
                     updateSessionMetaText(totalMin)
                     applyHeroVisualState(animate = true)
+                    if (pendingPermissionCheckAfterRitual) {
+                        pendingPermissionCheckAfterRitual = false
+                        if (askNotificationPermissionIfNeeded()) {
+                            pendingPermissionsRecap = true
+                        } else {
+                            handler.removeCallbacks(recapRunnable)
+                            handler.postDelayed(recapRunnable, 500L)
+                        }
+                    }
                     handler.post(tick)
                     if (!controlsHidden) scheduleAutoHide()
                 }
@@ -570,6 +583,7 @@ class SessionActivity : Activity() {
             pendingRitualUi = null
             if (!isFinishing && !isDestroyed && commit != null) {
                 commit()
+                if (!Prefs.isFlowSession(this)) pendingPermissionCheckAfterRitual = true
             }
         }
         cancelHoldToEnd()

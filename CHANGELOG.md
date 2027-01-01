@@ -2,6 +2,15 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.23 - 2027-01-01
+- The block screen no longer comes back at you: the service knows when the block screen is up or an unlocked app is launching, so it stops kicking that package. Kicks are single-flight with a 1.6s cooldown.
+- A granted pass buys 1.5s of grace, so the service does not re-block the app the moment it opens.
+- The exit-warning pill and vignette cancel their animations when the warning is dismissed.
+- The service only presses Home when the blocked app is actually on screen; otherwise it opens the block screen directly.
+- Block screen: an unlocked app opens straight away instead of passing through the screen, a tear runs once, the screen finishes and leaves the task list, and a blocked app with a blocked companion (ReVanced and friends) says so before you grant a pass.
+- Tabs: the page is built and the styles settle even when the index did not change, the pager follows the tab you pick, and tapping the tab you are already on brings it back into place.
+- A live pass survives midnight: only passes that have actually expired are cleared, and a stale break-alarm flag is cleaned up when the alarm is not ringing.
+- If you leave the app during the launch ritual, the notification permission is asked the next time the session renders instead of being skipped.
 ## 7.6.22 - 2027-01-01
 - The receipt and the weekly digest are compressed for sharing: the app and session list, the Outcomes line, the chart key, the tilted CLEAN DAY / CLEAN WEEK stamp and the duplicated version line are gone. The portrait stamp is 114 instead of 174, so the page is shorter.
 - NET FOCUS replaces NET TIME SAVED, reading +3h 39m or -30m.

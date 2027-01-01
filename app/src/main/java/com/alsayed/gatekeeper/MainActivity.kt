@@ -731,8 +731,8 @@ class MainActivity : Activity() {
 
     private fun hasTodayLiveTimer(): Boolean {
         if (Prefs.isSessionActive(this) || Prefs.isBreakActive(this)) return true
-        // جلسة Flow شغّالة أو متوقفة عندها عدّاد تصاعدي لازم يتحدّث كل ثانية.
-        if (Prefs.isFlowActive(this) || Prefs.isFlowPaused(this)) return true
+        // جلسة Flow متوقفة لا تحتاج تحديث كل ثانية لتوفير البطارية.
+        if (Prefs.isFlowActive(this)) return true
         val now = System.currentTimeMillis()
         return selectedPackages.any { Prefs.getExpiry(this, it) > now }
     }
@@ -903,15 +903,16 @@ class MainActivity : Activity() {
     }
 
     private fun refreshInstalledApps() {
+        val blockedSnapshot = selectedPackages.toSet()
         // أول تحميل بيتم متزامن عشان الشاشة متفضلش فاضية، وبعد كده بنحدّث في الخلفية
         // والقائمة القديمة بتفضل معروضة لحد ما الجديدة توصل.
         if (allApps.isEmpty()) {
-            applyInstalledApps(loadLaunchableApps())
+            applyInstalledApps(loadLaunchableApps(blockedSnapshot))
             return
         }
         val token = ++appsRefreshToken
         Thread {
-            val apps = loadLaunchableApps()
+            val apps = loadLaunchableApps(blockedSnapshot)
             runOnUiThread {
                 if (token != appsRefreshToken || isFinishing || isDestroyed) return@runOnUiThread
                 applyInstalledApps(apps)
@@ -945,7 +946,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadLaunchableApps(): List<Pair<String, String>> {
+    private fun loadLaunchableApps(blockedSnapshot: Set<String>): List<Pair<String, String>> {
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
@@ -954,7 +955,7 @@ class MainActivity : Activity() {
             .filter { it.second != packageName }
             .distinctBy { it.second }
         return list.sortedWith(
-            compareByDescending<Pair<String, String>> { selectedPackages.contains(it.second) }
+            compareByDescending<Pair<String, String>> { blockedSnapshot.contains(it.second) }
                 .thenBy { it.first.lowercase() }
         )
     }
@@ -984,9 +985,9 @@ class MainActivity : Activity() {
             onPageSelected = { idx ->
                 val changed = currentTab != idx
                 currentTab = idx
+                ensurePageBuilt(idx)
+                updateTabStyles(animateIndicator = false)
                 if (changed) {
-                    ensurePageBuilt(idx)
-                    updateTabStyles(animateIndicator = false)
                     tabContainers.getOrNull(idx)?.let { item ->
                         (item.getChildAt(0) as? VectorIconView)?.playTabAnimation()
                     }
@@ -1068,7 +1069,7 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     IconAnim.tapBounce(this)
                     iconView.playTabAnimation()
-                    if (currentTab != tabIdx) {
+                    if (currentTab != tabIdx || tabPager.currentItem() != tabIdx) {
                         selectTab(tabIdx, smooth = true)
                     } else if (tabIdx == STATS_TAB && statsStack.size > 1) {
                         resetStatsStack()

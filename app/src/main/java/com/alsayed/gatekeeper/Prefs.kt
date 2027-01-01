@@ -1047,10 +1047,9 @@ object Prefs {
             for (field in listOf(DAY_FOCUS, DAY_BLOCKS, DAY_PASSES, DAY_PASS_MINUTES)) {
                 editor.remove(dayStatKey(stale, field))
             }
-            val todayStart = dayStartMs()
             for (pkg in getBlockedPackages(c)) {
-                val grantedAt = s.getLong(KEY_EXPIRY_SET_PREFIX + pkg, 0L)
-                if (grantedAt in 1 until todayStart) {
+                val exp = s.getLong(KEY_EXPIRY_PREFIX + pkg, 0L)
+                if (exp in 1L..now) {
                     editor.remove(KEY_EXPIRY_PREFIX + pkg)
                     editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
                     editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)
@@ -1476,15 +1475,6 @@ object Prefs {
         sp(c).edit().putInt(KEY_DAILY_GOAL, minutes).apply()
     }
 
-    private fun dayStartMs(): Long {
-        val cal = Calendar.getInstance()
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        return cal.timeInMillis
-    }
-
     @Synchronized
     private fun rollDay(c: Context) {
         val s = sp(c)
@@ -1500,10 +1490,10 @@ object Prefs {
             for (field in listOf(DAY_FOCUS, DAY_BLOCKS, DAY_PASSES, DAY_PASS_MINUTES)) {
                 editor.remove(dayStatKey(stale, field))
             }
-            val todayStart = dayStartMs()
+            val now = System.currentTimeMillis()
             for (pkg in getBlockedPackages(c)) {
-                val grantedAt = s.getLong(KEY_EXPIRY_SET_PREFIX + pkg, 0L)
-                if (grantedAt in 1 until todayStart) {
+                val exp = s.getLong(KEY_EXPIRY_PREFIX + pkg, 0L)
+                if (exp in 1L..now) {
                     editor.remove(KEY_EXPIRY_PREFIX + pkg)
                     editor.remove(KEY_EXPIRY_SET_PREFIX + pkg)
                     editor.remove(KEY_EXPIRY_MIN_PREFIX + pkg)

@@ -37,6 +37,9 @@ class GatekeeperService : AccessibilityService() {
     private var inTicker = false
     private var lastBlockedPkg: String? = null
     private var lastKickTime: Long = 0L
+    private var pendingKickRunnable: Runnable? = null
+    private var pendingKickPkg: String? = null
+    private val suppressKickUntilMs = HashMap<String, Long>()
     private var cachedImePkgs: Set<String> = emptySet()
     private var imeCacheAtMs: Long = 0L
 
@@ -50,6 +53,7 @@ class GatekeeperService : AccessibilityService() {
 
     private var warningOverlay: View? = null
     private var warningPillTv: TextView? = null
+    private var warningPillContainerRef: View? = null
     private var warningVignetteRef: EdgeVignetteView? = null
     private var warningPkg: String = ""
     private var lastWarningSec: Int = -1
@@ -201,6 +205,24 @@ class GatekeeperService : AccessibilityService() {
         rescheduleTicker()
     }
 
+    fun cancelPendingKick(pkg: String? = null) {
+        if (pkg == null || pendingKickPkg == pkg) {
+            pendingKickRunnable?.let { handler.removeCallbacks(it) }
+            pendingKickRunnable = null
+            pendingKickPkg = null
+        }
+    }
+
+    fun grantLaunchGrace(pkg: String, durationMs: Long = LAUNCH_GRACE_MS) {
+        if (pkg.isBlank()) return
+        cancelPendingKick(pkg)
+        suppressKickUntilMs[pkg] = SystemClock.elapsedRealtime() + durationMs
+        if (lastBlockedPkg == pkg) {
+            lastBlockedPkg = null
+            lastKickTime = 0L
+        }
+    }
+
     private fun rescheduleTicker() {
         handler.removeCallbacks(tickerRunnable)
         tickerRunning = false
@@ -313,14 +335,21 @@ class GatekeeperService : AccessibilityService() {
         if (!blocked.contains(pkg)) return
 
         if (Prefs.isUnlocked(this, pkg)) {
+            cancelPendingKick(pkg)
             rescheduleTicker()
             return
         }
 
-        val now = System.currentTimeMillis()
-        if (pkg == lastBlockedPkg && now - lastKickTime < 400L) return
+        if (BlockActivity.isForegroundOrLaunching(pkg)) return
+
+        val nowMono = SystemClock.elapsedRealtime()
+        val supUntil = suppressKickUntilMs[pkg] ?: 0L
+        if (nowMono < supUntil) return
+
+        if (pendingKickPkg == pkg && pendingKickRunnable != null) return
+        if (pkg == lastBlockedPkg && nowMono - lastKickTime < KICK_COOLDOWN_MS) return
         lastBlockedPkg = pkg
-        lastKickTime = now
+        lastKickTime = nowMono
 
         kickAndPrompt(pkg)
     }
@@ -493,6 +522,7 @@ class GatekeeperService : AccessibilityService() {
             wm.addView(root, lp)
             warningOverlay = root
             warningPillTv = pillTv
+            warningPillContainerRef = pill
             warningVignetteRef = vignette
             warningPkg = pkg
             lastWarningSec = secs
@@ -511,6 +541,7 @@ class GatekeeperService : AccessibilityService() {
         } catch (_: Throwable) {
             warningOverlay = null
             warningPillTv = null
+            warningPillContainerRef = null
             warningVignetteRef = null
             warningPkg = ""
             lastWarningSec = -1
@@ -519,11 +550,16 @@ class GatekeeperService : AccessibilityService() {
 
     private fun dismissExitWarning() {
         val view = warningOverlay
+        val vignette = warningVignetteRef
+        val pill = warningPillContainerRef
         warningOverlay = null
         warningPillTv = null
+        warningPillContainerRef = null
         warningVignetteRef = null
         warningPkg = ""
         lastWarningSec = -1
+        vignette?.animate()?.cancel()
+        pill?.animate()?.cancel()
         if (view != null) {
             try {
                 // بنلغي أنيميشن الشفافية قبل الإزالة عشان ميفضلش شغّال على فيو متشالة.
@@ -536,6 +572,7 @@ class GatekeeperService : AccessibilityService() {
     }
 
     private fun forceExitToHome(pkg: String) {
+        suppressKickUntilMs[pkg] = SystemClock.elapsedRealtime() + LAUNCH_GRACE_MS
         dismissExitWarning()
         if (!isScreenInteractive()) return
         val label = try {
@@ -564,6 +601,7 @@ class GatekeeperService : AccessibilityService() {
     }
 
     private fun kickAndPrompt(pkg: String) {
+        cancelPendingKick(null)
         Prefs.noteBlock(this)
         val appCtx = applicationContext
         val label = Ui.safeAppLabel(this, pkg)
@@ -571,12 +609,24 @@ class GatekeeperService : AccessibilityService() {
             HistoryStore.recordBlockEvent(appCtx, pkg, label)
         }.start()
 
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        handler.postDelayed({
-            if (isScreenInteractive()) {
+        if (!BlockActivity.isAnyForeground() && isAppVisible(pkg)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+        val task = object : Runnable {
+            override fun run() {
+                if (pendingKickRunnable !== this) return
+                pendingKickRunnable = null
+                pendingKickPkg = null
+                if (!isScreenInteractive()) return
+                if (!Prefs.getBlockedPackages(this@GatekeeperService).contains(pkg)) return
+                if (Prefs.isUnlocked(this@GatekeeperService, pkg)) return
+                if (BlockActivity.isForegroundOrLaunching(pkg)) return
                 showBlockActivity(pkg)
             }
-        }, 300L)
+        }
+        pendingKickPkg = pkg
+        pendingKickRunnable = task
+        handler.postDelayed(task, 300L)
     }
 
     private fun showBlockActivity(pkg: String) {
@@ -629,6 +679,7 @@ class GatekeeperService : AccessibilityService() {
 
     override fun onDestroy() {
         dismissExitWarning()
+        cancelPendingKick(null)
         handler.removeCallbacksAndMessages(null)
         inTicker = false
         tickerRunning = false
@@ -652,6 +703,8 @@ class GatekeeperService : AccessibilityService() {
 
     companion object {
         private const val EXIT_WARNING_WINDOW_MS = 10_500L
+        private const val KICK_COOLDOWN_MS = 1_600L
+        private const val LAUNCH_GRACE_MS = 1_500L
 
         @Volatile
         var instance: GatekeeperService? = null

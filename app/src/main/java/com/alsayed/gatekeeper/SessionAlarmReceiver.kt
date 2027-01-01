@@ -83,6 +83,12 @@ class BootReceiver : BroadcastReceiver() {
         } catch (_: Throwable) {
         }
         try {
+            if (!BreakAlarmService.isRinging()) {
+                Prefs.setBreakAlarmRinging(app, false)
+            }
+        } catch (_: Throwable) {
+        }
+        try {
             ReceiptAlarm.scheduleNext(app)
         } catch (_: Throwable) {
         }

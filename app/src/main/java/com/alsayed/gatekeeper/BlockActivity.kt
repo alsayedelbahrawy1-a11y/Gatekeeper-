@@ -19,6 +19,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -61,6 +62,7 @@ class BlockActivity : Activity() {
     private var skipFirstResume = false
     private var pendingStampAdvance = false
     private var pendingTearLaunch = false
+    private var tearLaunched = false
     private var needsRebuildOnResume = false
     private var needsFinishOnResume = false
 
@@ -93,6 +95,7 @@ class BlockActivity : Activity() {
     private var inputRef: EditText? = null
     private var sendBtnRef: FrameLayout? = null
     private var sendIconRef: VectorIconView? = null
+    private var pullNudgeAnim: ObjectAnimator? = null
 
     private fun uiPrefs() = getSharedPreferences("gatekeeper_ui_prefs", Context.MODE_PRIVATE)
 
@@ -274,6 +277,13 @@ class BlockActivity : Activity() {
             finish()
             return
         }
+        if (Prefs.isUnlocked(this, incomingPkg) &&
+            !Prefs.isAnySessionLive(this) && !Prefs.isBreakActive(this) && Prefs.pendingBreakPlan(this) == null
+        ) {
+            targetPkg = incomingPkg
+            launchUnlockedApp()
+            return
+        }
         Ui.applyTheme(this)
         val restoreMatches = savedInstanceState != null &&
             savedInstanceState.getString(STATE_PKG, "") == incomingPkg
@@ -367,6 +377,14 @@ class BlockActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val incomingPkg = intent.getStringExtra(EXTRA_PACKAGE) ?: ""
+        if (incomingPkg.isNotBlank() && Prefs.isUnlocked(this, incomingPkg) &&
+            !Prefs.isAnySessionLive(this) && !Prefs.isBreakActive(this) && Prefs.pendingBreakPlan(this) == null
+        ) {
+            targetPkg = incomingPkg
+            launchUnlockedApp()
+            return
+        }
         resetAndRead(intent)
         if (targetPkg.isBlank()) {
             finish()
@@ -378,6 +396,9 @@ class BlockActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isResumedForeground = true
+        foregroundPkg = targetPkg
+        markLaunching(targetPkg)
         if (skipFirstResume) {
             skipFirstResume = false
             return
@@ -445,6 +466,7 @@ class BlockActivity : Activity() {
             Prefs.isAnySessionLive(this) ||
                 Prefs.isBreakActive(this) ||
                 Prefs.pendingBreakPlan(this) != null ||
+                (targetPkg.isNotBlank() && Prefs.isUnlocked(this, targetPkg)) ||
                 getHoldUntil(targetPkg) > System.currentTimeMillis() ||
                 (passMinutes > 0 && !pendingPassGranted && pendingPassOfferedAtMs > 0L &&
                     System.currentTimeMillis() - pendingPassOfferedAtMs > UNTORN_PASS_TTL_MS) -> buildScreen()
@@ -453,6 +475,11 @@ class BlockActivity : Activity() {
     }
 
     override fun onPause() {
+        if (foregroundPkg == targetPkg) {
+            isResumedForeground = false
+        }
+        pullNudgeAnim?.cancel()
+        pullNudgeAnim = null
         handler.removeCallbacksAndMessages(null)
         if (pendingStampAdvance) {
             pendingStampAdvance = false
@@ -463,7 +490,13 @@ class BlockActivity : Activity() {
         }
         if (pendingTearLaunch) {
             pendingTearLaunch = false
-            needsFinishOnResume = true
+            if (!isFinishing && !isDestroyed && targetPkg.isNotBlank() && Prefs.isUnlocked(this, targetPkg) &&
+                !Prefs.isAnySessionLive(this) && !Prefs.isBreakActive(this) && Prefs.pendingBreakPlan(this) == null
+            ) {
+                launchUnlockedApp()
+            } else {
+                needsFinishOnResume = true
+            }
         }
         super.onPause()
     }
@@ -477,6 +510,12 @@ class BlockActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (foregroundPkg == targetPkg) {
+            isResumedForeground = false
+            foregroundPkg = ""
+        }
+        pullNudgeAnim?.cancel()
+        pullNudgeAnim = null
         requestToken++
         pendingStampAdvance = false
         pendingTearLaunch = false
@@ -495,6 +534,7 @@ class BlockActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         pendingStampAdvance = false
         pendingTearLaunch = false
+        tearLaunched = false
         needsRebuildOnResume = false
         needsFinishOnResume = false
         isSending = false
@@ -515,6 +555,7 @@ class BlockActivity : Activity() {
         chatMessages.clear()
         clarificationUsed = false
         targetPkg = intent?.getStringExtra(EXTRA_PACKAGE) ?: ""
+        markLaunching(targetPkg)
         appLabel = Ui.safeAppLabel(this, targetPkg)
         pendingVerdict = if (targetPkg.isNotBlank() && !Prefs.isUnlocked(this, targetPkg)) {
             Prefs.getPendingVerdict(this, targetPkg)
@@ -594,6 +635,11 @@ class BlockActivity : Activity() {
 
         if (Prefs.pendingBreakPlan(this) != null) {
             buildPendingBreakLockScreen()
+            return
+        }
+
+        if (targetPkg.isNotBlank() && Prefs.isUnlocked(this, targetPkg)) {
+            launchUnlockedApp()
             return
         }
 
@@ -1342,6 +1388,31 @@ class BlockActivity : Activity() {
 
         list.addView(gatekeeperBubble("What are you opening $appLabel for?"))
 
+        val blockedCompanions = blockedCompanionsFor(targetPkg)
+        if (blockedCompanions.isNotEmpty()) {
+            list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(this@BlockActivity, Ui.WARN_BG, 16, Ui.WARN_BORDER)
+                setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 10))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@BlockActivity, 8)
+                }
+                addView(Ui.noBreak(TextView(this@BlockActivity).apply {
+                    text = "Companion app also blocked"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12f
+                    setTextColor(Ui.AMBER)
+                }))
+                addView(TextView(this@BlockActivity).apply {
+                    text = "$appLabel may launch ${blockedCompanions.joinToString(", ")}, which is still blocked and can bounce you back after a pass."
+                    typeface = Ui.SANS
+                    textSize = 11.5f
+                    setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(this@BlockActivity, 2), 0, 0)
+                })
+            })
+        }
+
         if (Prefs.getApiKey(this).isBlank()) {
             list.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1919,6 +1990,7 @@ class BlockActivity : Activity() {
                 }
                 Prefs.setExpiry(this, targetPkg, passMinutes)
                 Prefs.notePass(this, passMinutes)
+                GatekeeperService.instance?.grantLaunchGrace(targetPkg)
                 GatekeeperService.instance?.ensureTickerRunning()
                 val appCtx = applicationContext
                 val pkg = targetPkg
@@ -1979,7 +2051,7 @@ class BlockActivity : Activity() {
             }, 460L)
         }
 
-        var pullNudgeAnim: ObjectAnimator? = null
+        pullNudgeAnim?.cancel()
         pullCircle.postDelayed({
             if (!isFinishing && !isDestroyed && !tearCompleted && tearFrac == 0f) {
                 pullNudgeAnim = ObjectAnimator.ofFloat(
@@ -2449,17 +2521,33 @@ class BlockActivity : Activity() {
     }
 
     private fun launchUnlockedApp() {
+        if (tearLaunched || isFinishing || isDestroyed) return
         // التصريح ممكن يكون خلص، أو جلسة تركيز بدأت وإحنا في نص التمزيق: مش بنفتح التطبيق ساعتها.
         if (Prefs.getExpiry(this, targetPkg) <= System.currentTimeMillis() || Prefs.isAnySessionLive(this) || Prefs.pendingBreakPlan(this) != null) {
             buildScreen()
             return
         }
+        tearLaunched = true
+        pendingTearLaunch = false
+        GatekeeperService.instance?.grantLaunchGrace(targetPkg)
         val launch = packageManager.getLaunchIntentForPackage(targetPkg)
         if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(launch)
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            try {
+                startActivity(launch)
+            } catch (_: Throwable) {
+            }
         }
-        finish()
+        finishAndRemoveTask()
+    }
+
+    private fun blockedCompanionsFor(pkg: String): List<String> {
+        val lower = pkg.lowercase(Locale.US)
+        val looksRevanced = lower.contains("revanced") || lower.contains("vanced") || lower == "app.rvx.android.youtube"
+        if (!looksRevanced) return emptyList()
+        val companions = listOf("app.revanced.android.gms", "com.mgoogle.android.gms", "app.rvx.android.gms", "com.google.android.youtube")
+        val blocked = Prefs.getBlockedPackages(this)
+        return companions.filter { it != pkg && blocked.contains(it) }.map { Ui.safeAppLabel(this, it) }
     }
 
     private fun buildLockHomeButton(dark: Boolean): LinearLayout {
@@ -2516,6 +2604,27 @@ class BlockActivity : Activity() {
 
     companion object {
         const val EXTRA_PACKAGE = "extra_pkg"
+        @Volatile
+        private var isResumedForeground = false
+        @Volatile
+        private var foregroundPkg = ""
+        @Volatile
+        private var launchingPkg = ""
+        @Volatile
+        private var launchingUntilElapsed = 0L
+
+        fun markLaunching(pkg: String) {
+            if (pkg.isBlank()) return
+            launchingPkg = pkg
+            launchingUntilElapsed = SystemClock.elapsedRealtime() + 1_200L
+        }
+
+        fun isAnyForeground(): Boolean = isResumedForeground
+
+        fun isForegroundOrLaunching(pkg: String): Boolean =
+            (isResumedForeground && foregroundPkg == pkg) ||
+                (launchingPkg == pkg && SystemClock.elapsedRealtime() < launchingUntilElapsed)
+
         private const val BREATH_SHORT_MS = 3_000L
         private const val BREATH_MID_MS = 7_000L
         private const val BREATH_LONG_MS = 12_000L

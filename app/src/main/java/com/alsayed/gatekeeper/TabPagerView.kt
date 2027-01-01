@@ -60,11 +60,12 @@ class TabPagerView(context: Context) : ViewGroup(context) {
         val targetX = clamped * w
         val dx = targetX - scrollX
         if (dx == 0) {
+            pendingNotifyIndex = -1
             onPageScrolled?.invoke(clamped.toFloat())
             if (changed) onPageSelected?.invoke(clamped)
             return
         }
-        pendingNotifyIndex = if (changed) clamped else -1
+        pendingNotifyIndex = clamped
         scroller.abortAnimation()
         scroller.startScroll(scrollX, 0, dx, 0, 290)
         postInvalidateOnAnimation()
@@ -87,7 +88,9 @@ class TabPagerView(context: Context) : ViewGroup(context) {
         for (i in 0 until childCount) {
             getChildAt(i).layout(i * w, 0, (i + 1) * w, h)
         }
-        if (changed && w > 0 && !isDragging && scroller.isFinished) {
+        if (changed && w > 0 && !isDragging) {
+            scroller.abortAnimation()
+            pendingNotifyIndex = -1
             scrollTo(currentIndex * w, 0)
             onPageScrolled?.invoke(currentIndex.toFloat())
         }

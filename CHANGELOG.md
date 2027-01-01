@@ -2,6 +2,8 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.1 - 2027-01-01
+- Internal cleanup only, nothing changes on screen: the old reward-loop code that nothing calls any more is gone, along with the dead three-a-day cap constant and the old Hadith tab builder. The daily hadith, the stamps and the archive are untouched.
 ## 7.6 - 2027-01-01
 - Morning briefing: the first card on Today is a real echo from your own history. It names the last session you actually studied before today, the weekday and time it started, how long it ran, and how many distractions it held through. No generic greeting.
 - The thread stays open: under the echo it names the task you left open, which session of it this will be, and how much time you have already put into it.

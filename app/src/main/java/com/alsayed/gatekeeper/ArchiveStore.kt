@@ -126,10 +126,7 @@ object ArchiveStore {
     const val MIN_SESSION_MINUTES = 20
     const val BRASS_SESSION_MINUTES = 45
     const val GILDED_SESSION_MINUTES = 90
-    const val MAX_DISPATCHES_PER_DAY = 3
     const val DEFLECTIONS_FOR_SEAL = 5
-    private const val PITY_BRASS_THRESHOLD = 5
-    private const val PITY_GILDED_THRESHOLD = 15
     private const val DUPES_TO_UPGRADE = 2
     private const val MAX_DRAFTS = 60
     private const val MAX_PENDING = 24

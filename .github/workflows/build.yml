@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='63' versionName='7.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='64' versionName='7.6.1'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -124,7 +124,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "The Obsidian Archive" "Sealed Dispatch" "Shield Bounty" "Hadith 100" "Focus Passport" "Draft" "catalog.json" "Seal Day" "Receipt Paper Styles" "Obsidian Gold" "GILDED FOLIO" "Relief Atlas" "MONUMENTS" "EQUIPPED" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "The Obsidian Archive" "Sealed Dispatch" "Shield Bounty" "Focus Passport" "Draft" "catalog.json" "Seal Day" "Receipt Paper Styles" "Obsidian Gold" "GILDED FOLIO" "Relief Atlas" "MONUMENTS" "EQUIPPED" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,12 +157,10 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.0
-          name: Awareness 7.6 Quiet
+          tag_name: v7.6.1
+          name: Awareness 7.6.1 Quiet
           body: |
-            نسخة 7.6: الصبح بيبدأ بصدى منك، والأرشيف بقى بلا عدّادات.
-            - **صباح حقيقي:** أول ما تفتح، بيقولك آخر جلسة درستها إمتى: المهمة، اليوم، الساعة، والمحاولات اللي صمدت قدامها. مفيش رسالة عامة.
-            - **الخيط مفتوح:** تحت الصدى، المهمة اللي سبتها مفتوحة وعدد الجلسات اللي عملتها فيها.
-            - **خيوط المواد:** في الأرشيف، خيوط من قوالب التركيز المحفوظة بس، بمطابقة نصية بالظبط: عدد الجلسات، الساعات، وكم واحدة صمدت. المهام الحرة مش بتتخلط بالخيوط.
-            - **بلا سلاسل:** شيلنا كل عدّاد سلسلة وكلام لوم من الأرشيف وإحصائياته. اللي فاضل أرقام حقيقية: أيام نشطة، جلسات، ووقت.
+            نسخة 7.6.1: تنظيف داخلي، مفيش أي تغيير في اللي بتشوفه.
+            - شيلنا كود ميت من دورة المكافآت القديمة وسقف الثلاثة في اليوم، وتبويب الأحاديث القديم اللي مبقاش له مكان.
+            - مفيش تغيير في الحديث اليومي، ولا في الطوابع، ولا في الأرشيف.
           files: app/build/outputs/apk/debug/app-debug.apk

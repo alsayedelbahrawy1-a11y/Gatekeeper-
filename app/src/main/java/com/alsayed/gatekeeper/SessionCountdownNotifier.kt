@@ -14,11 +14,15 @@ object SessionCountdownNotifier {
 
     const val CHANNEL_ID = "session_countdown"
     const val NOTIFICATION_ID = 4211
+    const val PAUSE_NUDGE_CHANNEL_ID = "pause_nudge_v1"
+    const val PAUSE_NUDGE_NOTIFICATION_ID = 4214
 
     private const val REQ_PAUSE = 4221
     private const val REQ_RESUME = 4222
     private const val REQ_ADD_5M = 4223
     private const val REQ_OPEN_FOR_END = 4224
+    private const val REQ_PAUSE_NUDGE_RESUME = 4232
+    private const val REQ_PAUSE_NUDGE_OPEN = 4233
 
     private fun notifyManager(context: Context): NotificationManager? =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -33,6 +37,25 @@ object SessionCountdownNotifier {
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "A quiet ongoing notification with the time left in a focus session"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun ensurePauseNudgeChannel(context: Context) {
+        val manager = notifyManager(context) ?: return
+        try {
+            if (manager.getNotificationChannel(PAUSE_NUDGE_CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                PAUSE_NUDGE_CHANNEL_ID,
+                "Paused session reminder",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "A single quiet reminder when a focus session stays paused for 15 minutes"
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -197,6 +220,57 @@ object SessionCountdownNotifier {
             }
 
             manager.notify(NOTIFICATION_ID, builder.build())
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun postPauseNudge(context: Context) {
+        val isCdPaused = Prefs.isSessionPaused(context)
+        val isFlowPaused = Prefs.isFlowPaused(context)
+        if (!isCdPaused && !isFlowPaused) return
+        val manager = notifyManager(context) ?: return
+        ensurePauseNudgeChannel(context)
+        try {
+            val titleTxt = if (isFlowPaused) "Flow paused for 15m" else "Session paused for 15m"
+            val bodyTxt = if (isFlowPaused) {
+                "${approxElapsedText(Prefs.flowElapsedMs(context))} recorded so far. Resume when ready, or finish it."
+            } else {
+                "${Ui.formatDuration(Prefs.getSessionMinutes(context))} countdown waiting \u00B7 ${Ui.formatClock(Prefs.pausedLeftMs(context))} left."
+            }
+            val openLabel = if (isFlowPaused) "Open to finish" else "Open to end"
+            val notification = Notification.Builder(context, PAUSE_NUDGE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_meridian)
+                .setContentTitle(titleTxt)
+                .setContentText(bodyTxt)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setContentIntent(openSessionPending(context, PAUSE_NUDGE_NOTIFICATION_ID))
+                .addAction(
+                    Notification.Action.Builder(
+                        0,
+                        "Resume",
+                        broadcastPending(context, REQ_PAUSE_NUDGE_RESUME, SessionActionReceiver.ACTION_RESUME)
+                    ).build()
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        0,
+                        openLabel,
+                        openSessionPending(context, REQ_PAUSE_NUDGE_OPEN)
+                    ).build()
+                )
+                .build()
+            manager.notify(PAUSE_NUDGE_NOTIFICATION_ID, notification)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun cancelPauseNudge(context: Context) {
+        val manager = notifyManager(context) ?: return
+        try {
+            manager.cancel(PAUSE_NUDGE_NOTIFICATION_ID)
         } catch (_: Throwable) {
         }
     }

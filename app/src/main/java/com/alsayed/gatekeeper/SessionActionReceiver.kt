@@ -16,13 +16,17 @@ class SessionActionReceiver : BroadcastReceiver() {
                 if (Prefs.isFlowActive(app)) {
                     Prefs.pauseFlowSession(app)
                     DndSync.sync(app, shouldBeActive = false)
+                    SessionAlarm.schedulePauseNudge(app)
                 } else if (Prefs.isSessionActive(app)) {
                     Prefs.pauseSession(app)
                     SessionAlarm.cancel(app)
                     DndSync.sync(app, shouldBeActive = false)
+                    SessionAlarm.schedulePauseNudge(app)
                 }
             }
             ACTION_RESUME -> {
+                SessionAlarm.cancelPauseNudge(app)
+                SessionCountdownNotifier.cancelPauseNudge(app)
                 if (Prefs.isFlowPaused(app)) {
                     Prefs.resumeFlowSession(app)
                     DndSync.sync(app, shouldBeActive = true)

@@ -2,6 +2,10 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.13 - 2027-01-01
+- One quiet reminder if a session stays paused for fifteen minutes. Silent, no vibration, no badge, with Resume and an action to open the session and end it.
+- It fires once per pause and never twice: a second pause replaces the first alarm instead of adding one.
+- It is cancelled the moment the session resumes, ends, or is ended from the notification, and if the session is gone when it fires, nothing is posted.
 ## 7.6.12 - 2027-01-01
 - The Apps tab keeps a live countdown while an app is open, shows the block count in sage green when nothing was let through, and has a Lock button that closes the app at once.
 - The flow counter rounds down like a clock instead of up.

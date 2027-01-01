@@ -47,6 +47,12 @@ class SessionAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val app = context?.applicationContext ?: return
         val action = intent?.action
+        if (action == SessionAlarm.ACTION_PAUSE_NUDGE) {
+            if (Prefs.isSessionPaused(app) || Prefs.isFlowPaused(app)) {
+                SessionCountdownNotifier.postPauseNudge(app)
+            }
+            return
+        }
         runAlertReceiver(this) { onDone ->
             if (action == SessionAlarm.ACTION_BREAK_END) {
                 SessionEndDispatch.alertBreakIfDue(app, onDone)

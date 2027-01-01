@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='75' versionName='7.6.12'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='76' versionName='7.6.13'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,16 +157,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.12
-          name: Awareness 7.6.12 Session
+          tag_name: v7.6.13
+          name: Awareness 7.6.13 Session
           body: |
-            نسخة 7.6.12: تلميع وتخفيف.
-            - **تاب Apps:** العدّاد بقى بيتحدّث كل ثانية، واللون بقى أخضر لما تمنع نفسك من غير أي Pass، وفيه زر Lock يقفل التطبيق فورًا.
-            - **الفلو:** العدّاد بيقرّب لتحت زي الساعة، مش بيطلع فوق.
-            - **شاشة الإتمام:** بقت محترمة للـ cutout، مش بتغطي الكاميرا.
-            - **أخف على البطارية:** خلفيات الفلو والمارك مبقتش تبني تدرّج جديد كل فريم.
-            - **طقسة البدء:** لو الحركة مقفولة في إعدادات الموبايل، الجلسة بتبدأ فورًا بدل ما تستنى.
-            - **أسرع:** قراءة السجل بقت من كاش، وقراءة إيقاعك الأسبوعي بقت بعيد عن الواجهة.
-            - **تباين أعلى:** النص الباهت في اللايت مود بقى أوضح.
-            - **صوت النهاية:** نهاية جلسة التركيز بتحترم الصامت. منبّه الاستراحة لسه بيرن على الصامت زي ما هو.
+            نسخة 7.6.13: تذكير واحد هادي لو الجلسة فضلت متوقفة.
+            - لو الجلسة (كونت داون أو فلو) فضلت Paused ربع ساعة، بييجي إشعار واحد هادي، بلا صوت ولا اهتزاز.
+            - فيه زرار Resume وزرار يفتح الجلسة تنهيها.
+            - لو رجعت للجلسة أو خلصتها أو سبتها، التذكير بيتلغي ومش بييجي تاني.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -13,9 +13,12 @@ object SessionAlarm {
 
     private const val REQUEST_CODE_SESSION = 4301
     private const val REQUEST_CODE_BREAK = 4302
+    private const val REQUEST_CODE_PAUSE_NUDGE = 4303
+    const val PAUSE_NUDGE_DELAY_MS = 15L * 60_000L
 
     const val ACTION_SESSION_END = "com.alsayed.gatekeeper.ACTION_SESSION_END"
     const val ACTION_BREAK_END = "com.alsayed.gatekeeper.ACTION_BREAK_END"
+    const val ACTION_PAUSE_NUDGE = "com.alsayed.gatekeeper.ACTION_PAUSE_NUDGE"
 
     fun canScheduleExact(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -83,6 +86,21 @@ object SessionAlarm {
 
     fun cancelBreak(context: Context) {
         cancelFor(context, REQUEST_CODE_BREAK, ACTION_BREAK_END)
+    }
+
+    fun schedulePauseNudge(context: Context, delayMs: Long = PAUSE_NUDGE_DELAY_MS) {
+        if (delayMs <= 0L) return
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = pending(context, REQUEST_CODE_PAUSE_NUDGE, ACTION_PAUSE_NUDGE) ?: return
+        val triggerAt = System.currentTimeMillis() + delayMs
+        try {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, intent)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun cancelPauseNudge(context: Context) {
+        cancelFor(context, REQUEST_CODE_PAUSE_NUDGE, ACTION_PAUSE_NUDGE)
     }
 
     fun rearm(context: Context) {

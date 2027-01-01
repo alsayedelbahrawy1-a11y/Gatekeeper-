@@ -198,6 +198,8 @@ class SessionActivity : Activity() {
             return
         }
         SessionAlarm.cancel(this)
+        SessionAlarm.cancelPauseNudge(this)
+        SessionCountdownNotifier.cancelPauseNudge(this)
         DndSync.restoreIfNeeded(this)
         Prefs.endSessionEarlyAndRecord(this)
         val back = Intent(this, MainActivity::class.java).apply {
@@ -304,7 +306,11 @@ class SessionActivity : Activity() {
                 return true
             }
             showLaunchRitualAndStart(
-                commit = { Prefs.startFlowSession(this, flowTask) },
+                commit = {
+                    SessionAlarm.cancelPauseNudge(this)
+                    SessionCountdownNotifier.cancelPauseNudge(this)
+                    Prefs.startFlowSession(this, flowTask)
+                },
                 showUi = { renderFlowActive() }
             )
             return true
@@ -713,6 +719,8 @@ class SessionActivity : Activity() {
                         val end = Prefs.getSessionEnd(this@SessionActivity)
                         if (end > System.currentTimeMillis()) {
                             SessionAlarm.schedule(this@SessionActivity, end)
+                            SessionAlarm.cancelPauseNudge(this@SessionActivity)
+                            SessionCountdownNotifier.cancelPauseNudge(this@SessionActivity)
                             DndSync.sync(this@SessionActivity, shouldBeActive = true)
                             pauseIcon.setState(IconKind.PAUSE, sessionFgText(), true)
                             sessionMarkRef?.setState(MeridianState.ACTIVE)
@@ -727,6 +735,7 @@ class SessionActivity : Activity() {
                         Prefs.pauseSession(this@SessionActivity)
                         if (Prefs.isSessionPaused(this@SessionActivity)) {
                             SessionAlarm.cancel(this@SessionActivity)
+                            SessionAlarm.schedulePauseNudge(this@SessionActivity)
                             DndSync.sync(this@SessionActivity, shouldBeActive = false)
                             pauseIcon.setState(IconKind.PLAY, sessionFgText(), true)
                             sessionMarkRef?.setState(MeridianState.PAUSED)
@@ -945,6 +954,8 @@ class SessionActivity : Activity() {
                 IconAnim.tapBounce(this)
                 if (Prefs.isFlowPaused(this@SessionActivity)) {
                     Prefs.resumeFlowSession(this@SessionActivity)
+                    SessionAlarm.cancelPauseNudge(this@SessionActivity)
+                    SessionCountdownNotifier.cancelPauseNudge(this@SessionActivity)
                     DndSync.sync(this@SessionActivity, shouldBeActive = true)
                     icon.setState(IconKind.PAUSE, sessionFgText(), true)
                     sessionMarkRef?.setState(MeridianState.FLOW)
@@ -954,6 +965,7 @@ class SessionActivity : Activity() {
                     scheduleAutoHide()
                 } else if (Prefs.isFlowActive(this@SessionActivity)) {
                     Prefs.pauseFlowSession(this@SessionActivity)
+                    SessionAlarm.schedulePauseNudge(this@SessionActivity)
                     DndSync.sync(this@SessionActivity, shouldBeActive = false)
                     icon.setState(IconKind.PLAY, sessionFgText(), true)
                     sessionMarkRef?.setState(MeridianState.PAUSED)
@@ -1242,6 +1254,8 @@ class SessionActivity : Activity() {
     /** إنهاء جلسة Flow: يسجّل الدقايق ويوري شاشة الإتمام (أو يرجع لتاب Focus لو أقل من دقيقة). */
     private fun finishFlowSession() {
         handler.removeCallbacks(flowTick)
+        SessionAlarm.cancelPauseNudge(this)
+        SessionCountdownNotifier.cancelPauseNudge(this)
         val plan = Prefs.finishFlowSessionPendingBreak(this)
         flowSceneRef?.stopAnimating()
         flowSceneRef = null
@@ -1341,6 +1355,8 @@ class SessionActivity : Activity() {
 
     private fun commitCountdownStart(minutes: Int, task: String = "") {
         SessionAlarm.cancelBreak(this)
+        SessionAlarm.cancelPauseNudge(this)
+        SessionCountdownNotifier.cancelPauseNudge(this)
         SessionEndNotifier.cancelBreakEnd(this)
         Prefs.clearPendingBreak(this)
         val end = Prefs.startSession(this, minutes, task)

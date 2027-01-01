@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.3.0 - 2027-01-01
+- A session stamp: one printed card for one session, carrying the task as typed, the duration, and the temptation record drawn on an arc - an unbroken arc for a quiet session, a diamond for each hold, a hairline break for each pass.
+- Five grades, each adding one real printing technique on its own paper stock and its own perforation gauge: I Letterpress, II Intaglio, III Bichrome, IV Blind emboss, V Obsidian Gilt.
+- Three weekly issues rotating with the ISO week, each with its own paper tone, border structure, engraving family, numeral treatment and perforation: W01 Architectural, W02 Botanical, W03 Astronomical, and the issue decides the format - portrait, landscape or wide.
+- The figure inside the seal is one constructed engraving whose parameters come from the session's own start minute, duration and holds, so the same session always prints the same figure.
+- The postmark sits low and left, rotated, in the paper's own ink, and is allowed to run past the edge.
+- A Specimen Sheet in the Archive's Stamps tab shows the last twelve completed sessions as stamps, newest first, with the grade and issue each earned.
+
 ## 7.2.3 - 2027-01-01
 - Opening a past week in the relief atlas shows that week, not this one.
 - A week only turns gold when all seven days exist and each met the goal with no passes; an empty week is no longer vacuously perfect.

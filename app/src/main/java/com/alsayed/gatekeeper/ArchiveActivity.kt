@@ -235,6 +235,35 @@ class ArchiveActivity : Activity() {
     }
 
     private fun buildStampsTab(body: LinearLayout) {
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 12f), Ui.LINE, hairline())
+            setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9))
+            isClickable = true
+            setOnClickListener {
+                startActivity(Intent(this@ArchiveActivity, StampSpecimenActivity::class.java))
+            }
+            addView(LinearLayout(this@ArchiveActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
+                    text = "Specimen Sheet"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12.5f
+                    setTextColor(Ui.TEXT)
+                }))
+                addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
+                    text = "Your last twelve sessions, printed as stamps"
+                    typeface = Ui.SANS
+                    textSize = 10.5f
+                    setTextColor(Ui.MUTED)
+                }))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(VectorIconView(this@ArchiveActivity, IconKind.CHEVRON_RIGHT, Ui.GOLD, strokeDp = 2.0f), LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 14)))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+        })
+
         val cal = Calendar.getInstance()
         val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
         val monthKeys = (0..2).map { offset ->

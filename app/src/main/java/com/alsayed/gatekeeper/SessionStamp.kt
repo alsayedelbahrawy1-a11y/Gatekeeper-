@@ -409,6 +409,24 @@ object SessionStamp {
         }
     }
 
+    /** بروز جاف مسطّح: حلقتين متزحزحتين، من غير أي ظل داكن. */
+    private fun drawEmbossRing(canvas: Canvas, cx: Float, cy: Float, r: Float, dark: Boolean) {
+        val hi = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.WHITE
+            alpha = if (dark) 51 else 199
+            strokeWidth = 0.9f
+        }
+        val sh = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.BLACK
+            alpha = if (dark) 82 else 46
+            strokeWidth = 0.9f
+        }
+        canvas.drawCircle(cx - 0.7f, cy - 0.7f, r, hi)
+        canvas.drawCircle(cx + 0.8f, cy + 0.8f, r, sh)
+    }
+
     private fun drawCollar(canvas: Canvas, geo: Geo, issue: StampIssue, grade: Int, sealInk: Int, goldShader: Shader?) {
         val cx = geo.sealCx
         val cy = geo.sealCy

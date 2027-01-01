@@ -1614,8 +1614,7 @@ class MainActivity : Activity() {
                 })
             }
         }
-        val ownedArchive = ArchiveStore.unlockedCount(act)
-        val totalArchive = ArchiveCatalog.totalCollectibles(act)
+        val mountedMonth = ArchiveStore.mountedThisMonth(act)
         val pendingDispatches = ArchiveStore.pendingCount(act)
         val deflectionsToday = ArchiveStore.deflectionsToday(act)
         val currentRelief = ArchiveStore.getWeeklyRelief(act, 0)
@@ -1655,9 +1654,9 @@ class MainActivity : Activity() {
                 }))
                 addView(Ui.noBreak(TextView(act).apply {
                     text = if (pendingDispatches > 0) {
-                        "Tap to tear \u00B7 $ownedArchive/$totalArchive cards collected"
+                        "Tap to mount \u00B7 $mountedMonth stamped this month"
                     } else {
-                        "$ownedArchive/$totalArchive cards collected \u00B7 this week's contour is live"
+                        "$mountedMonth stamped this month \u00B7 this week's contour is live"
                     }
                     typeface = Ui.SANS
                     textSize = 11f
@@ -2281,7 +2280,7 @@ class MainActivity : Activity() {
                 setTextColor(Ui.TEXT)
             }))
             addView(Ui.singleLineEllipsize(TextView(act).apply {
-                text = "${ArchiveStore.unlockedCount(act)}/${ArchiveCatalog.totalCollectibles(act)} cards"
+                text = "${ArchiveStore.mountedThisMonth(act)} stamped"
                 typeface = Ui.MONO
                 textSize = 10.5f
                 setTextColor(Ui.GOLD)

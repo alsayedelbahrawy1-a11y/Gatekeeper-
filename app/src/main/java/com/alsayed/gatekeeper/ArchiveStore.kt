@@ -118,7 +118,8 @@ data class TearResult(
     val isNew: Boolean,
     val upgradedFrom: ArchiveRarity?,
     val copies: Int,
-    val secretAlsoUnlockedId: String? = null
+    val secretAlsoUnlockedId: String? = null,
+    val spec: StampSpec? = null
 )
 
 object ArchiveStore {
@@ -162,6 +163,7 @@ object ArchiveStore {
         var welcomeGranted: Boolean = false,
         val contractClaimedDates: MutableSet<String> = HashSet(),
         val sealedDates: MutableSet<String> = HashSet(),
+        val mountedStamps: MutableMap<String, Long> = LinkedHashMap(),
     )
 
     private val lock = Any()
@@ -474,11 +476,6 @@ object ArchiveStore {
                 st.stamps[STAMP_SEVEN_DAYS] = now
             }
 
-            if (st.dailyCount >= MAX_DISPATCHES_PER_DAY) {
-                saveLocked(context, st)
-                return@synchronized null
-            }
-
             val (kind, minRarity, label) = when {
                 minutes >= GILDED_SESSION_MINUTES -> Triple("GILDED", ArchiveRarity.GILDED, "Gilded Dispatch earned")
                 minutes >= BRASS_SESSION_MINUTES -> Triple("BRASS", ArchiveRarity.BRASS, "Brass Dispatch earned")
@@ -547,48 +544,37 @@ object ArchiveStore {
         val idx = if (dispatchId.isNullOrBlank()) 0 else st.dispatches.indexOfFirst { it.id == dispatchId }
         if (idx < 0) return@synchronized null
         val dispatch = st.dispatches.removeAt(idx)
-
-        val rolledRarity = when {
-            st.pityGold >= PITY_GILDED_THRESHOLD - 1 -> ArchiveRarity.GILDED
-            dispatch.minRarity == ArchiveRarity.GILDED -> if (Random.nextFloat() < 0.60f) ArchiveRarity.GILDED else ArchiveRarity.BRASS
-            st.pityBrass >= PITY_BRASS_THRESHOLD - 1 -> ArchiveRarity.BRASS
-            dispatch.minRarity == ArchiveRarity.BRASS -> if (Random.nextFloat() < 0.55f) ArchiveRarity.BRASS else ArchiveRarity.SAGE
-            else -> if (Random.nextFloat() < 0.40f) ArchiveRarity.SAGE else ArchiveRarity.INK
-        }
-
-        when (rolledRarity) {
-            ArchiveRarity.GILDED, ArchiveRarity.SECRET -> { st.pityGold = 0; st.pityBrass = 0 }
-            ArchiveRarity.BRASS -> { st.pityBrass = 0; st.pityGold++ }
-            else -> { st.pityBrass++; st.pityGold++ }
-        }
-
-        val hadiths = Hadith.entries(context)
-        val missing = hadiths.filter { !st.unlocked.containsKey(ArchiveCatalog.hadithItemId(it.id)) }
-        val chosen = if (missing.isNotEmpty()) missing[Random.nextInt(missing.size)] else hadiths[Random.nextInt(hadiths.size)]
-        val chosenId = ArchiveCatalog.hadithItemId(chosen.id)
-
         val now = System.currentTimeMillis()
-        val prev = st.unlocked[chosenId]
-        val result = if (prev == null) {
-            st.unlocked[chosenId] = ArchiveUnlock(chosenId, rolledRarity, 1, now, dispatch.sessionMinutes)
-            TearResult(dispatch, chosenId, true, rolledRarity, true, null, 1)
-        } else {
-            var nextRarity = if (rolledRarity.rank > prev.rarity.rank) rolledRarity else prev.rarity
-            var nextCopies = prev.copies + 1
-            var upgradedFrom: ArchiveRarity? = null
-            if (nextCopies >= DUPES_TO_UPGRADE) {
-                val up = nextRarity.nextUpgrade()
-                if (up != null) {
-                    upgradedFrom = nextRarity
-                    nextRarity = up
-                    nextCopies = 0
-                }
-            }
-            st.unlocked[chosenId] = prev.copy(rarity = nextRarity, copies = nextCopies)
-            TearResult(dispatch, chosenId, true, nextRarity, false, upgradedFrom, nextCopies)
+        val spec = StampSpecs.forDispatch(context, dispatch)
+        st.mountedStamps[dispatch.id] = now
+        while (st.mountedStamps.size > 4000) {
+            val first = st.mountedStamps.keys.firstOrNull() ?: break
+            st.mountedStamps.remove(first)
         }
         saveLocked(context, st)
-        result
+        TearResult(
+            dispatch = dispatch,
+            itemId = dispatch.id,
+            isHadith = false,
+            rarity = ArchiveRarity.INK,
+            isNew = true,
+            upgradedFrom = null,
+            copies = 1,
+            secretAlsoUnlockedId = null,
+            spec = spec
+        )
+    }
+
+    /** عدد الطوابع اللي اتركّبت. */
+    fun mountedCount(context: Context): Int = synchronized(lock) {
+        loadLocked(context).mountedStamps.size
+    }
+
+    /** عدد الطوابع اللي اتركّبت في الشهر الحالي. */
+    fun mountedThisMonth(context: Context): Int = synchronized(lock) {
+        val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
+        val prefix = fmt.format(Date())
+        loadLocked(context).mountedStamps.values.count { fmt.format(Date(it)) == prefix }
     }
 
     fun getMonthLedger(context: Context, monthKey: String): MonthLedger {
@@ -952,6 +938,10 @@ object ArchiveStore {
         }
         put("dispatches", dArr)
 
+        val mtObj = JSONObject()
+        for ((k, v) in st.mountedStamps) mtObj.put(k, v)
+        put("mounted", mtObj)
+
         val awArr = JSONArray()
         for (id in st.awardedSessionIds.toList().takeLast(500)) awArr.put(id)
         put("awarded", awArr)
@@ -1033,6 +1023,12 @@ object ArchiveStore {
                         fromFlow = o.optBoolean("flow", false)
                     )
                 )
+            }
+        }
+        obj.optJSONObject("mounted")?.let { o ->
+            for (k in o.keys()) {
+                val v = o.optLong(k, 0L)
+                if (v > 0L) st.mountedStamps[k] = v
             }
         }
         obj.optJSONArray("awarded")?.let { arr ->

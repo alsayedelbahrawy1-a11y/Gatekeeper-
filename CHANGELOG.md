@@ -2,6 +2,12 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.4 - 2027-01-01
+- Hadiths leave the reward loop. The daily hadith stays exactly as it was, one card a day, but it is no longer a reward payload: no loot roll, no card collection, no duplicates, no pity counter, and nothing in the Archive counts cards any more.
+- Every completed session of 20 minutes or more prints its own session stamp, with no daily cap. The fourth session of a day pays what the first paid.
+- The tear ritual is now what mounts the stamp: one tear per session stamp, and if it is left alone the stamp mounts itself after three seconds, so no gesture is ever forced.
+- The Archive badge and the Today card count mounted stamps for the month instead of collected cards.
+
 ## 7.3.0 - 2027-01-01
 - A session stamp: one printed card for one session, carrying the task as typed, the duration, and the temptation record drawn on an arc - an unbroken arc for a quiet session, a diamond for each hold, a hairline break for each pass.
 - Five grades, each adding one real printing technique on its own paper stock and its own perforation gauge: I Letterpress, II Intaglio, III Bichrome, IV Blind emboss, V Obsidian Gilt.

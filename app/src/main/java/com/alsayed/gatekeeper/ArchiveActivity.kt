@@ -49,8 +49,7 @@ class ArchiveActivity : Activity() {
 
     private fun render() {
         lastSig = ArchiveStore.signature(this)
-        val totalOwned = ArchiveStore.unlockedCount(this)
-        val totalAll = ArchiveCatalog.totalCollectibles(this)
+        val mountedThisMonth = ArchiveStore.mountedThisMonth(this)
         val pending = ArchiveStore.pendingCount(this)
 
         val root = LinearLayout(this).apply {
@@ -81,7 +80,7 @@ class ArchiveActivity : Activity() {
                 }))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                text = "$totalOwned/$totalAll cards"
+                text = "$mountedThisMonth mounted"
                 typeface = Ui.MONO
                 textSize = 11.5f
                 setTextColor(Ui.GOLD)
@@ -190,7 +189,7 @@ class ArchiveActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 99f), Ui.LINE, hairline())
             setPadding(Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3))
         }
-        val tabs = listOf("Stamps", "Relief Atlas", "Hadith 100", "Passport")
+        val tabs = listOf("Stamps", "Relief Atlas", "Passport")
         tabs.forEachIndexed { idx, label ->
             val active = activeTab == idx
             val tv = Ui.noBreak(TextView(this).apply {
@@ -225,7 +224,7 @@ class ArchiveActivity : Activity() {
         when (activeTab) {
             0 -> buildStampsTab(body)
             1 -> buildReliefAtlasTab(body)
-            2 -> buildHadithTab(body)
+            2 -> buildPassportTab(body)
             else -> buildPassportTab(body)
         }
         scroll.addView(body)

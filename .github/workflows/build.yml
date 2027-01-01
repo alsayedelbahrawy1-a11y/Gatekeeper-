@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='60' versionName='7.3.0'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='61' versionName='7.4'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,14 +157,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.3.0
-          name: Awareness 7.3.0 Obsidian
+          tag_name: v7.4.0
+          name: Awareness 7.4 Obsidian
           body: |
-            نسخة 7.3.0: طابع الجلسة.
-            - **طابع لكل جلسة:** ورقة مطبوعة واحدة بتحكي جلسة واحدة: المهمة اللي كتبتها، مدة الجلسة، ولحظات الصمود والـpass على قوس الختم.
-            - **خمس درجات:** من Letterpress البسيط لحد Obsidian Gilt، وكل درجة بتضيف تقنية طباعة حقيقية وورق مختلف وخرم أدق.
-            - **ثلاثة إصدارات:** كل أسبوع إصدار بشخصيته: ورقه، وإطاره، وحفره، وأرقامه، ومقاس خرمه.
-            - **ثلاثة أشكال:** عمودي وأفقي وعريض، والإصدار هو اللي بيحدد الشكل.
-            - **الختم البريدي:** تحت على الشمال، مايل، بيبان منه جزء، ومطبوع بحبر الورقة نفسها.
-            - **ورقة العيّنات:** من تاب الطوابع في الأرشيف، آخر ١٢ جلسة من تاريخك مطبوعة كطوابع.
+            نسخة 7.4: كل جلسة بتطبع طابع.
+            - **الأحاديث خرجت من المكافآت:** الحديث اليومي باقي زي ما هو، لكنه ما بقاش مكافأة ولا كارت بيتجمع.
+            - **بلا سقف:** كل جلسة ٢٠ دقيقة أو أكتر بتطبع طابعها، والتالتة زي الأولى بالظبط.
+            - **الطابع بيتركّب لوحده:** لو ما فتحتش الظرف بإيدك، بيتركّب بعد ٣ ثواني.
+            - **الظرف:** بقى هو اللي بيركّب الطابع، مش صندوق كروت.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -122,7 +122,9 @@ class DispatchActivity : Activity() {
         })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.35f))
 
+        var torn = false
         val tearView = DispatchTearView(this, dispatch) {
+            torn = true
             val result = ArchiveStore.tearDispatch(this, dispatch.id)
             if (result != null) {
                 runOnUiThread {
@@ -132,6 +134,15 @@ class DispatchActivity : Activity() {
             result
         }
         root.addView(tearView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 206)))
+
+        // مش لازم يفتح الظرف بإيده: لو ما لمسهوش، الطابع بيتركّب لوحده بعد ٣ ثواني.
+        root.postDelayed({
+            if (!torn && !isFinishing && !isDestroyed) {
+                torn = true
+                val auto = ArchiveStore.tearDispatch(this, dispatch.id)
+                if (auto != null) renderRevealScreen(auto)
+            }
+        }, 3000L)
 
         root.addView(TextView(this).apply {
             text = "Drag right past 72% to reveal your reward"

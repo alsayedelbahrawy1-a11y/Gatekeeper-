@@ -74,9 +74,8 @@ object ArchiveCatalog {
     fun parseHadithId(itemId: String): Int? =
         if (isHadithItemId(itemId)) itemId.removePrefix(HADITH_PREFIX).toIntOrNull() else null
 
-    /** عدد الكروت اللي فعلاً بتتجمع. التماثيل والطوابع شارات مش كروت، فمش بتتحسب في العدّ. */
-    fun totalCollectibles(context: Context): Int =
-        Hadith.entries(context).size.coerceAtLeast(TOTAL_HADITH_COUNT)
+    /** مفيش عدّ كروت في الاقتصاد: الأحاديث مخرجتش من ميزة الحديث اليومي وخلاص. */
+    fun totalCollectibles(context: Context): Int = 0
 
     fun loadCatalog(context: Context): ArchiveCatalogData {
         cachedCatalog?.let { return it }

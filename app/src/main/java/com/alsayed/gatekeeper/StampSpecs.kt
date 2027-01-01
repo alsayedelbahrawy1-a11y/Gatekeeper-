@@ -78,6 +78,50 @@ object StampSpecs {
         }
     }
 
+    /** طابع الظرف اللي اتفتح: بيتحسب من بيانات الجلسة اللي جواه. */
+    fun forDispatch(context: Context, d: PendingDispatch): StampSpec {
+        val endMs = if (d.earnedAtMs > 0L) d.earnedAtMs else System.currentTimeMillis()
+        val minutes = if (d.sessionMinutes > 0) d.sessionMinutes else 20
+        val startMs = endMs - minutes * 60_000L
+        val dateKey = dateFmt.format(Date(endMs))
+        val cal = Calendar.getInstance().apply { timeInMillis = startMs }
+        val startMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val task = try {
+            HistoryStore.allSessions(context).firstOrNull { it.id == d.id }?.task ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val checks = try {
+            HistoryStore.checkInsForDate(context, dateKey)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val holds = ArrayList<Int>()
+        val passes = ArrayList<Int>()
+        for (c in checks) {
+            if (c.timestamp < startMs || c.timestamp > endMs) continue
+            val offset = ((c.timestamp - startMs) / 60_000L).toInt().coerceIn(0, minutes)
+            if (c.decision == "YES") passes.add(offset) else holds.add(offset)
+        }
+        val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
+        val goalDays = goalDaysEndingAt(context, dateKey, 10, goalMin)
+        val issue = issueFor(dateKey)
+        val grade = gradeFor(minutes, false, holds.size, passes.size, startMinute, goalDays)
+        return StampSpec(
+            sessionId = d.id,
+            task = task,
+            minutes = minutes,
+            startMinuteOfDay = startMinute,
+            endMinuteOfDay = startMinute + minutes,
+            dateLabel = dateLabel(dateKey),
+            holds = holds.sorted(),
+            passes = passes.sorted(),
+            grade = grade,
+            issue = issue,
+            format = formatFor(issue)
+        )
+    }
+
     /** آخر [limit] جلسة مكتملة، الأحدث الأول، كل واحدة بطابعها. */
     fun recent(context: Context, limit: Int = 12): List<StampSpec> {
         val sessions = try {

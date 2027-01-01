@@ -33,6 +33,7 @@ import android.view.Window
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -1870,19 +1871,8 @@ class MainActivity : Activity() {
                 })
             }))
             addView(streakCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = Ui.dp(act, 8)
+                marginEnd = Ui.dp(act, 4)
             })
-            addView(Ui.noBreak(TextView(act).apply {
-                text = "See stats \u2192"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 12f
-                setTextColor(Ui.SAGE)
-                isClickable = true
-                setOnClickListener {
-                    resetStatsStack()
-                    selectTab(STATS_TAB, smooth = true)
-                }
-            }))
         }
 
         val attemptsCard = if (blocksToday > 0 || passesToday > 0) {
@@ -2027,7 +2017,7 @@ class MainActivity : Activity() {
                 setPadding(Ui.dp(act, 16), Ui.dp(act, 13), Ui.dp(act, 16), Ui.dp(act, 12))
             }
             val bodyQuote = if (hadithEntry.arabic.isNotBlank()) {
-                "\u00AB${hadithEntry.arabic.trim()}\u00BB \uFDFA"
+                "قال النبي \uFDFA: \u00AB${hadithEntry.arabic.trim()}\u00BB"
             } else {
                 hadithEntry.display
             }
@@ -2047,19 +2037,21 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(Ui.noBreak(TextView(act).apply {
-                    text = "Tap to open card"
+                    text = "Daily Hadith \u00B7 Tap to open"
                     typeface = Ui.SANS
                     textSize = 11f
                     setTextColor(Ui.DIM)
                 }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                val srcLabel = hadithEntry.attribution.ifBlank { "Daily Hadith" }
-                addView(Ui.noBreak(TextView(act).apply {
-                    text = "$srcLabel \u00B7 Daily Hadith"
-                    typeface = Ui.ARABIC_SERIF
-                    textSize = 12f
-                    setTextColor(Ui.SAGE)
-                    textDirection = View.TEXT_DIRECTION_RTL
-                }))
+                val srcLabel = hadithEntry.attribution.trim()
+                if (srcLabel.isNotBlank()) {
+                    addView(Ui.noBreak(TextView(act).apply {
+                        text = srcLabel
+                        typeface = Ui.ARABIC_SERIF
+                        textSize = 12f
+                        setTextColor(Ui.SAGE)
+                        textDirection = View.TEXT_DIRECTION_RTL
+                    }))
+                }
             })
             hadithCard.addView(inner)
             body.addView(hadithCard, cardLp(12))
@@ -2377,13 +2369,10 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, 0, 0, Ui.dp(act, 9))
-                addView(FrameLayout(act).apply {
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 10f), Ui.SAGE_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
-                    addView(
-                        MeridianMarkView(act, MeridianState.IDLE, 0.72f),
-                        FrameLayout.LayoutParams(Ui.dp(act, 17), Ui.dp(act, 17), Gravity.CENTER)
-                    )
-                }, LinearLayout.LayoutParams(Ui.dp(act, 30), Ui.dp(act, 30)))
+                addView(
+                    Ui.iconChip(act, IconKind.RECEIPT, sizeDp = 30, iconDp = 16, tint = Ui.SAGE, bg = Ui.SURFACE_2, border = Ui.SAGE_BORDER, radiusDp = 10),
+                    LinearLayout.LayoutParams(Ui.dp(act, 30), Ui.dp(act, 30))
+                )
                 addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
                 addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.SAGE, strokeDp = 2.0f), LinearLayout.LayoutParams(Ui.dp(act, 14), Ui.dp(act, 14)))
             })
@@ -2457,9 +2446,21 @@ class MainActivity : Activity() {
         libraryCard.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(MeridianMarkView(act, if (pendingDispatches > 0) MeridianState.COMPLETE else MeridianState.IDLE, 0.8f), LinearLayout.LayoutParams(Ui.dp(act, 26), Ui.dp(act, 26)).apply {
-                marginEnd = Ui.dp(act, 10)
-            })
+            addView(
+                Ui.iconChip(
+                    act,
+                    IconKind.ARCHIVE_BOOK,
+                    sizeDp = 32,
+                    iconDp = 16,
+                    tint = if (pendingDispatches > 0) Ui.GOLD else Ui.SAGE,
+                    bg = if (pendingDispatches > 0) Ui.GOLD_SOFT else Ui.SAGE_SOFT,
+                    border = if (pendingDispatches > 0) Ui.GOLD_BORDER else Ui.SAGE_BORDER,
+                    radiusDp = 10
+                ),
+                LinearLayout.LayoutParams(Ui.dp(act, 32), Ui.dp(act, 32)).apply {
+                    marginEnd = Ui.dp(act, 10)
+                }
+            )
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.noBreak(TextView(act).apply {
@@ -3104,7 +3105,7 @@ class MainActivity : Activity() {
     private fun sceneTintFor(isFlow: Boolean, sceneKey: String): Int {
         return if (isFlow) {
             when (sceneKey) {
-                FlowSceneStyle.EMBER.key -> if (Ui.isLight) Color.parseColor("#E9DFC9") else Color.parseColor("#2A2216")
+                FlowSceneStyle.EMBER.key -> if (Ui.isLight) Color.parseColor("#E9DFC9") else Color.parseColor("#191C17")
                 else -> if (Ui.isLight) Color.parseColor("#DFE7D4") else Color.parseColor("#182319")
             }
         } else {
@@ -3561,15 +3562,27 @@ class MainActivity : Activity() {
         } else null
 
         if (taskField != null) {
-            val recentWrap = WrapLayout(act, Ui.dp(act, 7), Ui.dp(act, 7)).apply {
-                visibility = View.GONE
+            val recentRow = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            body.addView(recentWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            val recentScroll = HorizontalScrollView(act).apply {
+                isHorizontalScrollBarEnabled = false
+                visibility = View.GONE
+                addView(recentRow)
+                setOnTouchListener { v, _ ->
+                    if (canScrollHorizontally(1) || canScrollHorizontally(-1)) {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    false
+                }
+            }
+            body.addView(recentScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = Ui.dp(act, 9)
             })
             var hasRecentChips = false
             fun syncRecentVis() {
-                recentWrap.visibility = if (hasRecentChips && taskField.text.isNullOrBlank()) View.VISIBLE else View.GONE
+                recentScroll.visibility = if (hasRecentChips && taskField.text.isNullOrBlank()) View.VISIBLE else View.GONE
             }
             taskField.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -3593,15 +3606,15 @@ class MainActivity : Activity() {
                     if (clean.isEmpty()) continue
                     val key = clean.lowercase(Locale.ROOT)
                     if (seen.add(key)) {
-                        recent.add(clean)
+                        if (!s.taskDone) recent.add(clean)
                         if (recent.size >= 3) break
                     }
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || fTok != focusLoadToken) return@runOnUiThread
-                    recentWrap.removeAllViews()
-                    for (task in recent) {
-                        recentWrap.addView(Ui.noBreak(TextView(act).apply {
+                    recentRow.removeAllViews()
+                    recent.forEachIndexed { rIdx, task ->
+                        recentRow.addView(Ui.noBreak(TextView(act).apply {
                             text = task
                             typeface = Ui.SANS_MEDIUM
                             textSize = 11.5f
@@ -3616,7 +3629,9 @@ class MainActivity : Activity() {
                                 taskField.setText(task)
                                 taskField.setSelection(taskField.text.length)
                             }
-                        }))
+                        }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            if (rIdx < recent.lastIndex) marginEnd = Ui.dp(act, 7)
+                        })
                     }
                     hasRecentChips = recent.isNotEmpty()
                     syncRecentVis()
@@ -3628,12 +3643,12 @@ class MainActivity : Activity() {
         val heroCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(Ui.dp(act, 20), Ui.dp(act, 22), Ui.dp(act, 20), Ui.dp(act, 20))
+            setPadding(Ui.dp(act, 18), Ui.dp(act, 15), Ui.dp(act, 18), Ui.dp(act, 15))
         }
         val heroCaps = Ui.capsLabel(act, "Selected Preset", Ui.SAGE)
         val heroTv = Ui.noBreak(TextView(act).apply {
             typeface = Ui.SERIF
-            textSize = 58f
+            textSize = 46f
             setTextColor(Ui.TEXT)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 4))
@@ -3655,14 +3670,15 @@ class MainActivity : Activity() {
         heroCard.addView(pillsRow)
         body.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(act, 14)
-            bottomMargin = Ui.dp(act, 16)
+            bottomMargin = Ui.dp(act, 12)
         })
 
         // 3) قسم الـ Presets (بدون أزرار 25/50/90/Custom وبدون افتراضيات وبدون كارت apps blocked).
+        lateinit var refreshFocusUi: () -> Unit
         val presetsHeading = Ui.capsLabel(act, "Countdown Presets", Ui.MUTED)
         val newPresetBtn = Ui.pillAction(act, "+ New preset", Ui.SAGE_SOFT, Ui.SAGE, Ui.SAGE_BORDER) {
             showPresetEditorDialog(existing = null, isFlow = focusModeFlow) {
-                renderFocusTab()
+                refreshFocusUi()
             }
         }
         val presetsHeaderRow = LinearLayout(act).apply {
@@ -3726,7 +3742,7 @@ class MainActivity : Activity() {
         }
         val startBtnText = startBtn.getChildAt(1) as? TextView
         body.addView(startBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 54)).apply {
-            topMargin = Ui.dp(act, 20)
+            topMargin = Ui.dp(act, 14)
         })
 
         fun metaPill(label: String): TextView = Ui.noBreak(TextView(act).apply {
@@ -3738,7 +3754,6 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(act, 12), Ui.dp(act, 5), Ui.dp(act, 12), Ui.dp(act, 5))
         })
 
-        lateinit var refreshFocusUi: () -> Unit
         refreshFocusUi = focusUi@ {
             if (sessionLive) {
                 heroCard.background = Ui.cardBg(act, if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182319"), 24, Ui.SAGE_BORDER)
@@ -3781,7 +3796,12 @@ class MainActivity : Activity() {
 
             pillsRow.removeAllViews()
             if (sel != null) {
-                heroCard.background = Ui.cardBg(act, sceneTintFor(flow, sel.sceneStyle), 24, Ui.SAGE_BORDER)
+                val cardBorder = if (flow && sel.sceneStyle == FlowSceneStyle.EMBER.key && !Ui.isLight) {
+                    Ui.GOLD_BORDER
+                } else {
+                    Ui.SAGE_BORDER
+                }
+                heroCard.background = Ui.cardBg(act, sceneTintFor(flow, sel.sceneStyle), 24, cardBorder)
                 heroCaps.text = sel.name
                 if (flow) {
                     heroTv.text = "\u221E"
@@ -3835,8 +3855,21 @@ class MainActivity : Activity() {
                     setPadding(Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18))
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             } else {
-                val wrap = WrapLayout(act, Ui.dp(act, 8), Ui.dp(act, 8))
-                for (tpl in list) {
+                val row = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val hScroll = HorizontalScrollView(act).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(row)
+                    setOnTouchListener { v, _ ->
+                        if (canScrollHorizontally(1) || canScrollHorizontally(-1)) {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        false
+                    }
+                }
+                list.forEachIndexed { idx, tpl ->
                     val isSel = sel != null && sel.id == tpl.id
                     val chipText = if (flow) {
                         "${tpl.name} \u00B7 ${sceneLabelFor(true, tpl.sceneStyle)}"
@@ -3890,9 +3923,11 @@ class MainActivity : Activity() {
                             marginStart = Ui.dp(act, 8)
                         })
                     }
-                    wrap.addView(chipRow)
+                    row.addView(chipRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        if (idx < list.lastIndex) marginEnd = Ui.dp(act, 8)
+                    })
                 }
-                presetsHolder.addView(wrap)
+                presetsHolder.addView(hScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
         }
 
@@ -4054,6 +4089,11 @@ class MainActivity : Activity() {
         val act = this
         val (scroll, body) = newTabScroll()
         settingsScrollRef = scroll
+        fun rebuildSettingsPreservingScroll() {
+            val savedY = settingsScrollRef?.scrollY ?: 0
+            renderSettingsTab()
+            settingsScrollRef?.post { settingsScrollRef?.scrollTo(0, savedY) }
+        }
         val (permsReady, permsTotal) = permissionsProgress()
 
         body.addView(LinearLayout(act).apply {
@@ -4447,7 +4487,7 @@ class MainActivity : Activity() {
                 if (hasCustomAudio) {
                     addView(Ui.pillAction(act, "Clear", Ui.ERROR_BG, Ui.RED, Ui.ERROR_LINE) {
                         Prefs.clearSoundCustom(act)
-                        renderSettingsTab()
+                        rebuildSettingsPreservingScroll()
                     }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                         marginEnd = Ui.dp(act, 6)
                     })
@@ -4751,7 +4791,7 @@ class MainActivity : Activity() {
                         addView(Ui.pillAction(act, "Change") {
                             editingApiKey = true
                             accGeminiOpen = true
-                            renderSettingsTab()
+                            rebuildSettingsPreservingScroll()
                         })
                     })
                     apiBody.addView(testResTv)
@@ -4779,7 +4819,7 @@ class MainActivity : Activity() {
                             addView(Ui.ghostButton(act, "Cancel") {
                                 editingApiKey = false
                                 accGeminiOpen = true
-                                renderSettingsTab()
+                                rebuildSettingsPreservingScroll()
                             })
                         }
                         addView(Ui.pillAction(act, "Save Key", Ui.SAGE, if (Ui.isLight) Ui.CREAM else Ui.INK, null) {
@@ -4792,7 +4832,7 @@ class MainActivity : Activity() {
                             editingApiKey = false
                             accGeminiOpen = true
                             Toast.makeText(act, "API key saved", Toast.LENGTH_SHORT).show()
-                            renderSettingsTab()
+                            rebuildSettingsPreservingScroll()
                         })
                     })
                 }

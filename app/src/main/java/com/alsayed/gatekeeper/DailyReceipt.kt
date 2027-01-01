@@ -699,12 +699,14 @@ object DailyReceipt {
 
         // Minimal single-line footer (no duplicate app name, no redundant cancel stamp)
         val footY = paperBottom - 11f * scale
+        val ver = Ui.appVersionName(context)
+        val leftFoot = if (ver.isNotBlank()) "AWARENESS \u00B7 v$ver" else "AWARENESS"
         textPaint.typeface = Ui.MONO
         textPaint.textSize = 7.4f * scale
         textPaint.color = pal.foot
         textPaint.letterSpacing = 0.08f
         textPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText("PAPER \u00B7 ${model.paperName.uppercase(Locale.US)}", contentLeft, footY, textPaint)
+        canvas.drawText(leftFoot, contentLeft, footY, textPaint)
         textPaint.textAlign = Paint.Align.RIGHT
         canvas.drawText("LOCAL ONLY", contentRight, footY, textPaint)
         textPaint.letterSpacing = 0f

@@ -115,6 +115,9 @@ class TabPagerView(context: Context) : ViewGroup(context) {
                 val dx = ev.x - downX
                 val dy = ev.y - downY
                 if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.45f) {
+                    if (canChildScrollHorizontally(this, false, dx.toInt(), ev.x.toInt(), ev.y.toInt())) {
+                        return false
+                    }
                     isDragging = true
                     lastX = ev.x
                     velocityTracker?.recycle()
@@ -128,6 +131,31 @@ class TabPagerView(context: Context) : ViewGroup(context) {
             }
         }
         return isDragging
+    }
+
+    private fun canChildScrollHorizontally(v: View, checkV: Boolean, dx: Int, x: Int, y: Int): Boolean {
+        if (v is ViewGroup) {
+            val sx = v.scrollX
+            val sy = v.scrollY
+            for (i in v.childCount - 1 downTo 0) {
+                val child = v.getChildAt(i)
+                if (child.visibility != VISIBLE) continue
+                if (x + sx >= child.left && x + sx < child.right &&
+                    y + sy >= child.top && y + sy < child.bottom &&
+                    canChildScrollHorizontally(child, true, dx, x + sx - child.left, y + sy - child.top)
+                ) {
+                    return true
+                }
+            }
+        }
+        if (checkV) {
+            if (v is android.widget.HorizontalScrollView) {
+                val inner = v.getChildAt(0)
+                if (inner != null && inner.width > v.width - v.paddingLeft - v.paddingRight) return true
+            }
+            if (v.canScrollHorizontally(-dx)) return true
+        }
+        return false
     }
 
     @SuppressLint("ClickableViewAccessibility")

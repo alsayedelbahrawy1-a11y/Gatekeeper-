@@ -44,7 +44,9 @@ enum class IconKind {
     EYE,
     WAVE,
     SPEAKER,
-    SPEAKER_OFF
+    SPEAKER_OFF,
+    RECEIPT,
+    ARCHIVE_BOOK
 }
 
 object IconAnim {
@@ -499,6 +501,32 @@ class VectorIconView(
                 canvas.drawPath(path, strokePaint)
                 canvas.drawLine(15.5f, 9.5f, 20.5f, 14.5f, strokePaint)
                 canvas.drawLine(20.5f, 9.5f, 15.5f, 14.5f, strokePaint)
+            }
+            IconKind.RECEIPT -> {
+                path.reset()
+                path.moveTo(6f, 3.2f)
+                path.lineTo(18f, 3.2f)
+                path.lineTo(18f, 20.6f)
+                path.lineTo(15.5f, 18.8f)
+                path.lineTo(13.2f, 20.6f)
+                path.lineTo(12f, 18.8f)
+                path.lineTo(10.8f, 20.6f)
+                path.lineTo(8.5f, 18.8f)
+                path.lineTo(6f, 20.6f)
+                path.close()
+                if (filled) canvas.drawPath(path, softFillPaint)
+                canvas.drawPath(path, strokePaint)
+                canvas.drawLine(9f, 8.2f, 15f, 8.2f, strokePaint)
+                canvas.drawLine(9f, 11.8f, 15f, 11.8f, strokePaint)
+                canvas.drawLine(9f, 15.4f, 12.8f, 15.4f, strokePaint)
+            }
+            IconKind.ARCHIVE_BOOK -> {
+                rect.set(5f, 3.2f, 19f, 20.8f)
+                if (filled) canvas.drawRoundRect(rect, 2f, 2f, softFillPaint)
+                canvas.drawRoundRect(rect, 2f, 2f, strokePaint)
+                canvas.drawLine(8.8f, 3.2f, 8.8f, 20.8f, strokePaint)
+                canvas.drawLine(11.4f, 8.4f, 16.2f, 8.4f, strokePaint)
+                canvas.drawLine(11.4f, 12f, 15.2f, 12f, strokePaint)
             }
         }
 

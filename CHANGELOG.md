@@ -2,6 +2,17 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.24 - 2027-01-01
+- The session clock no longer clips: 78 and 58 in portrait, 58 and 46 in landscape, 92 and 68 on a tablet, and in landscape the size is capped by height and shrunk to fit the width.
+- The clock text keeps its font padding, loses the negative letter spacing and gets side padding, so the digits have room in every layout.
+- The flow and session scenes clip their art to their own rectangle, the Ripples are a wide oval instead of a circle, and the Ember is wider and taller, so nothing crosses the clock in landscape.
+- A horizontal swipe inside the preset list or the recent-task row belongs to that row now, not to the tabs.
+- Two new icons, a receipt and an archive book, used on the receipt row and the library card.
+- The hadith card reads "قال النبي ﷺ: ..." with the grade and the book name in Arabic, and the attribution line only appears when there is one.
+- The weekly digest's Best Day is ruby on gold.
+- The receipt and the digest print the app name and the build's own version in the footer, never a typed number.
+- The selected book spine carries a 1.2dp gold edge.
+- Smaller things: the preset hero number is 46 instead of 58, presets and recent tasks scroll horizontally instead of wrapping, settings keeps its scroll position after a change, the stats footer loses the redundant See stats link, and only unfinished tasks are offered as recent tasks.
 ## 7.6.23 - 2027-01-01
 - The block screen no longer comes back at you: the service knows when the block screen is up or an unlocked app is launching, so it stops kicking that package. Kicks are single-flight with a 1.6s cooldown.
 - A granted pass buys 1.5s of grace, so the service does not re-block the app the moment it opens.

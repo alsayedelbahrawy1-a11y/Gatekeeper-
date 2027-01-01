@@ -116,6 +116,75 @@ object HadithTicket {
             .build()
     }
 
+    private fun translateCollectionAr(raw: String): String {
+        val t = raw.trim()
+        if (t.isBlank()) return ""
+        if (Ui.containsArabic(t)) return t
+        val l = t.lowercase(Locale.US)
+        return when {
+            l.contains("bukhari") && l.contains("muslim") -> "متفق عليه"
+            l.contains("adab") && l.contains("mufrad") -> "الأدب المفرد"
+            l.contains("bukhari") -> "صحيح البخاري"
+            l.contains("muslim") -> "صحيح مسلم"
+            l.contains("tirmidhi") -> "سنن الترمذي"
+            l.contains("abi dawud") || l.contains("abu dawud") -> "سنن أبي داود"
+            l.contains("nasa") -> "سنن النسائي"
+            l.contains("majah") -> "سنن ابن ماجه"
+            l.contains("riyad") -> "رياض الصالحين"
+            l.contains("nawawi") -> "الأربعون النووية"
+            l.contains("muwatta") || l.contains("malik") -> "موطأ مالك"
+            l.contains("ahmad") -> "مسند أحمد"
+            else -> ""
+        }
+    }
+
+    private fun translateGradeAr(raw: String): String {
+        val t = raw.trim()
+        if (t.isBlank()) return ""
+        if (Ui.containsArabic(t)) return t
+        val l = t.lowercase(Locale.US)
+        return when {
+            l.contains("agreed") || l.contains("muttafaq") -> "متفق عليه"
+            l.contains("hasan") && l.contains("sahih") -> "حسن صحيح"
+            l.contains("sahih") -> "صحيح"
+            l.contains("hasan") -> "حسن"
+            l.contains("da'if") || l.contains("daif") || l.contains("weak") -> "ضعيف"
+            else -> ""
+        }
+    }
+
+    private fun translateBookAr(raw: String): String {
+        val t = raw.trim()
+        if (t.isBlank()) return ""
+        if (Ui.containsArabic(t)) return t
+        val l = t.lowercase(Locale.US)
+        return when {
+            l.contains("riqaq") || l.contains("heart-melting") || l.contains("softening") -> "كتاب الرقاق"
+            l.contains("knowledge") || l.contains("ilm") -> "كتاب العلم"
+            l.contains("faith") || l.contains("iman") -> "كتاب الإيمان"
+            l.contains("prayer") || l.contains("salat") -> "كتاب الصلاة"
+            l.contains("fasting") || l.contains("sawm") -> "كتاب الصيام"
+            l.contains("charity") || l.contains("zakat") -> "كتاب الزكاة"
+            l.contains("manner") || l.contains("adab") -> "كتاب الأدب"
+            l.contains("supplication") || l.contains("invocation") || l.contains("du'a") || l.contains("dua") -> "كتاب الدعوات"
+            l.contains("remembrance") || l.contains("dhikr") -> "كتاب الذكر والدعاء"
+            l.contains("virtue") || l.contains("fada'il") -> "كتاب الفضائل"
+            l.contains("zuhd") || l.contains("ascetic") -> "كتاب الزهد"
+            l.contains("patience") || l.contains("sabr") -> "كتاب الصبر"
+            l.contains("repentance") || l.contains("tawbah") -> "كتاب التوبة"
+            l.contains("purification") || l.contains("taharah") -> "كتاب الطهارة"
+            l.contains("quran") -> "كتاب فضائل القرآن"
+            l.contains("revelation") -> "كتاب بدء الوحي"
+            l.contains("business") || l.contains("sales") -> "كتاب البيوع"
+            l.contains("oath") || l.contains("vow") -> "كتاب الأيمان والنذور"
+            l.contains("medicine") || l.contains("tib") -> "كتاب الطب"
+            l.contains("dream") -> "كتاب التعبير"
+            l.contains("paradise") || l.contains("jannah") -> "كتاب صفة الجنة"
+            l.contains("trial") || l.contains("fitan") -> "كتاب الفتن"
+            else -> ""
+        }
+    }
+
     private const val PREVIEW_SCALE = 3.5f
     private const val EXPORT_SCALE = 5.0f
     private const val MAX_PREVIEW_HEIGHT_PX = 4096
@@ -137,14 +206,20 @@ object HadithTicket {
             entry.display.trim()
         }
         val narratorStr = if (entry.narrator.isNotBlank()) "عن ${entry.narrator.trim()}" else ""
-        val sourceParts = ArrayList<String>(3)
-        if (entry.attribution.isNotBlank()) {
-            val num = entry.number.trim()
-            sourceParts.add(if (num.isNotBlank()) "${entry.attribution} ($num)" else entry.attribution)
-        } else if (entry.collection.isNotBlank()) {
-            sourceParts.add(entry.collection)
+        val sourceParts = ArrayList<String>(4)
+        val baseCol = if (entry.attribution.isNotBlank()) {
+            entry.attribution.trim()
+        } else {
+            translateCollectionAr(entry.collection)
         }
-        if (entry.grade.isNotBlank()) sourceParts.add(entry.grade)
+        if (baseCol.isNotBlank()) {
+            val num = entry.number.trim()
+            sourceParts.add(if (num.isNotBlank()) "$baseCol ($num)" else baseCol)
+        }
+        val bookAr = translateBookAr(entry.book)
+        if (bookAr.isNotBlank() && !baseCol.contains(bookAr)) sourceParts.add(bookAr)
+        val gradeAr = translateGradeAr(entry.grade)
+        if (gradeAr.isNotBlank() && !baseCol.contains(gradeAr)) sourceParts.add(gradeAr)
         val sourceStr = sourceParts.joinToString(" \u00B7 ")
 
         var scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
@@ -267,8 +342,7 @@ object HadithTicket {
         textPaint.textSize = 9.0f * scale
         textPaint.color = pal.muted
         textPaint.letterSpacing = 0.08f
-        val themeLabel = entry.theme.ifBlank { "VALUE OF TIME" }.uppercase(Locale.US)
-        canvas.drawText("DAILY REMINDER \u00B7 $themeLabel", totalW * 0.5f, y, textPaint)
+        canvas.drawText("DAILY REMINDER", totalW * 0.5f, y, textPaint)
         textPaint.letterSpacing = 0f
 
         y += 13f * scale

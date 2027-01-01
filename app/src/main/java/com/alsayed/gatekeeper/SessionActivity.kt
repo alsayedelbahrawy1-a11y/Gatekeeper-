@@ -124,12 +124,27 @@ class SessionActivity : Activity() {
 
     private fun updateClockText(clock: String) {
         val tv = countdownTv ?: return
-        val targetSize = clockTextSizePx(clock)
+        var targetSize = clockTextSizePx(clock)
+        if (isLandscape()) {
+            val maxByH = Ui.usableHeightPx(this) * 0.24f
+            if (maxByH > 0f && targetSize > maxByH) targetSize = maxByH
+        }
         if (targetSize != lastClockTextSizePx) {
             lastClockTextSizePx = targetSize
             tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetSize)
         }
         tv.text = clock
+        if (isLandscape()) {
+            val maxW = Ui.usableWidthPx(this) * 0.38f
+            val measured = tv.paint.measureText(clock)
+            if (measured > maxW && measured > 1f) {
+                val fitSize = (targetSize * (maxW / measured)).coerceAtLeast(Ui.dpf(this, 24f))
+                if (fitSize < lastClockTextSizePx) {
+                    lastClockTextSizePx = fitSize
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, fitSize)
+                }
+            }
+        }
     }
 
     /** حركة موحدة لمكان وحجم الساعة قبل وبعد إخفاء الأزرار في جميع الأوضاع. */
@@ -798,6 +813,8 @@ class SessionActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = false
+            clipToPadding = false
             setPadding(padH, Ui.dp(this@SessionActivity, 16), padH, Ui.dp(this@SessionActivity, 28))
         }
 
@@ -861,11 +878,12 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            includeFontPadding = false
+            includeFontPadding = true
             fontFeatureSettings = "tnum"
-            letterSpacing = -0.02f
+            letterSpacing = 0f
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
+            setPadding(Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 2), Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 2))
             Ui.noBreak(this)
         }
         val sub = TextView(this).apply {
@@ -885,6 +903,8 @@ class SessionActivity : Activity() {
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
             setPadding(0, Ui.dp(this@SessionActivity, 16), 0, Ui.dp(this@SessionActivity, 8))
@@ -1264,6 +1284,8 @@ class SessionActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = false
+            clipToPadding = false
             setPadding(padH, Ui.dp(this@SessionActivity, 16), padH, Ui.dp(this@SessionActivity, 28))
         }
 
@@ -1320,11 +1342,12 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            includeFontPadding = false
+            includeFontPadding = true
             fontFeatureSettings = "tnum"
-            letterSpacing = -0.02f
+            letterSpacing = 0f
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
+            setPadding(Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 2), Ui.dp(this@SessionActivity, 6), Ui.dp(this@SessionActivity, 2))
             Ui.noBreak(this)
         }
         val sub = TextView(this).apply {
@@ -1343,6 +1366,8 @@ class SessionActivity : Activity() {
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
             setPadding(0, Ui.dp(this@SessionActivity, 16), 0, Ui.dp(this@SessionActivity, 8))
@@ -1374,6 +1399,8 @@ class SessionActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = false
+            clipToPadding = false
             setPadding(padH, Ui.dp(this@SessionActivity, 8), padH, Ui.dp(this@SessionActivity, 10))
         }
 
@@ -1425,11 +1452,12 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            includeFontPadding = false
+            includeFontPadding = true
             fontFeatureSettings = "tnum"
-            letterSpacing = -0.02f
+            letterSpacing = 0f
             setTextColor(sessionFgText())
             gravity = Gravity.START
+            setPadding(Ui.dp(this@SessionActivity, 4), Ui.dp(this@SessionActivity, 2), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 2))
             Ui.noBreak(this)
         }
         val sub = TextView(this).apply {
@@ -1445,6 +1473,8 @@ class SessionActivity : Activity() {
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
             setPadding(0, Ui.dp(this@SessionActivity, 4), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 4))
@@ -1459,6 +1489,8 @@ class SessionActivity : Activity() {
         val midRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
             addView(View(this@SessionActivity).apply {
                 isClickable = true
@@ -1799,6 +1831,8 @@ class SessionActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = false
+            clipToPadding = false
             setPadding(padH, Ui.dp(this@SessionActivity, 8), padH, Ui.dp(this@SessionActivity, 10))
         }
 
@@ -1850,11 +1884,12 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            includeFontPadding = false
+            includeFontPadding = true
             fontFeatureSettings = "tnum"
-            letterSpacing = -0.02f
+            letterSpacing = 0f
             setTextColor(sessionFgText())
             gravity = Gravity.START
+            setPadding(Ui.dp(this@SessionActivity, 4), Ui.dp(this@SessionActivity, 2), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 2))
             Ui.noBreak(this)
         }
         val sub = TextView(this).apply {
@@ -1871,6 +1906,8 @@ class SessionActivity : Activity() {
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
             setPadding(0, Ui.dp(this@SessionActivity, 4), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 4))
@@ -1886,6 +1923,8 @@ class SessionActivity : Activity() {
         val midRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
             addView(View(this@SessionActivity).apply {
                 isClickable = true

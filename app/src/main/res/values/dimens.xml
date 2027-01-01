@@ -6,9 +6,9 @@
     <dimen name="book_shelf_height">258dp</dimen>
     <dimen name="specimen_gap">14dp</dimen>
     <dimen name="session_pad_h">22dp</dimen>
-    <dimen name="session_clock_sp">85sp</dimen>
-    <dimen name="session_clock_hour_sp">63sp</dimen>
+    <dimen name="session_clock_sp">78sp</dimen>
+    <dimen name="session_clock_hour_sp">58sp</dimen>
     <dimen name="session_mark_size">52dp</dimen>
-    <dimen name="break_clock_sp">76sp</dimen>
-    <dimen name="break_clock_hour_sp">56sp</dimen>
+    <dimen name="break_clock_sp">74sp</dimen>
+    <dimen name="break_clock_hour_sp">54sp</dimen>
 </resources>

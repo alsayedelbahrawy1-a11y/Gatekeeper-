@@ -448,6 +448,9 @@ class BookShelfView(context: Context) : View(context) {
         if (selected) {
             fillPaint.color = Color.argb(22, 255, 245, 210)
             canvas.drawRoundRect(spineRect, r, r, fillPaint)
+            strokePaint.color = Color.argb(190, 226, 190, 120)
+            strokePaint.strokeWidth = dp(1.2f).coerceAtLeast(1f)
+            canvas.drawRoundRect(spineRect, r, r, strokePaint)
         }
 
         // Four raised horizontal binding bands (2 top, 2 bottom)

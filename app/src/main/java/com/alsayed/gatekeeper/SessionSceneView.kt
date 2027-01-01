@@ -633,6 +633,8 @@ class SessionSceneView(context: Context) : View(context) {
         val rings = orbitRatios.size
         val maxBaseTilt = if (isLand) 0.38f else 0.68f
         ensureAccentShaders()
+        canvas.save()
+        canvas.clipRect(artLeft, artTop, w, sceneBottom)
 
         for (i in 0 until rings) {
             val f = i / (rings - 1f)
@@ -739,6 +741,7 @@ class SessionSceneView(context: Context) : View(context) {
             Color.argb((lerp(0.75f, 1.0f, ps) * 255f).toInt().coerceIn(0, 255), 48, 76, 38)
         }
         canvas.drawCircle(cx, cy, coreRadius, corePaint)
+        canvas.restore()
     }
 
     /* ==================== 3. CONTOUR (Spatially separated, crisp linework, minimal halo) ==================== */
@@ -786,6 +789,8 @@ class SessionSceneView(context: Context) : View(context) {
         val tot = g * rings
         val breath = sin(simTime * 0.45f) * 1.6f * s
         ensureAccentShaders()
+        canvas.save()
+        canvas.clipRect(artLeft, artTop, w, sceneBottom)
 
         for (i in 0 until rings) {
             val f = i / (rings - 1f)
@@ -883,5 +888,6 @@ class SessionSceneView(context: Context) : View(context) {
             canvas.drawCircle(0f, 0f, 1f, peakAuraPaint)
             canvas.restore()
         }
+        canvas.restore()
     }
 }

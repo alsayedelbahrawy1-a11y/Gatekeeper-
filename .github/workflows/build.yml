@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='58' versionName='7.2.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='59' versionName='7.2.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,12 +157,15 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.2.2
-          name: Awareness 7.2.2 Obsidian
+          tag_name: v7.2.3
+          name: Awareness 7.2.3 Obsidian
           body: |
-            نسخة 7.2.2: الطوابع بقت ثابتة ومالية خانتها.
-            - **ثابتة:** مفيش أي ميل مع حركة الموبايل ولا مع صباعك. البريق بقى لمعة مطبوعة في مكانها.
-            - **الطابع:** بقى مالّي عرض خانته، والارتفاع بيتبع نسبته هو، فمفيش فراغ حواليه ولا إطار فاضي.
-            - **شاشة العرض:** الطابع بقى هو المساحة، والكارت حواليه رقيق.
-            - **خريطة الأسبوع:** اتشالت من عدّ المجموعة؛ هي رسم أسبوعي حيّ مش حاجة بتتجمع، والأسابيع اللي فاتت بقت مكتوب عليها PAST WEEK.
+            نسخة 7.2.3: تصليحات في الأرشيف.
+            - **خريطة الأسبوع:** لما تفتح أسبوع قديم بقى بيبان الأسبوع بتاعه، مش أسبوعك الحالي.
+            - **أسبوع ذهبي:** ما بقاش يتلوّن ذهبي وهو فاضي؛ لازم الأيام السبعة كلها موجودة وكل واحد فيهم وصل الهدف من غير أي pass.
+            - **العمق:** أطول جلسة بقت أطول جلسة مكتملة، فالجلسة اللي سبتها في النص ما بقتش تحسب.
+            - **العدّ:** العدد اللي في الأرشيف بقى عدد الكروت بس، وبيوصل لآخره.
+            - **درع الراحة:** بيتسجل بتاريخه، والرجوع بيتحسب لما اليوم يوصل الهدف واليوم اللي قبله يكون فايت أو الدرع اشتغل فيه.
+            - **كلام مطابق:** ٢٠ دقيقة بدل ٢٥، وختم اليوم ما بقاش يوعد بعقد عند الفجر.
+            - **تنظيم:** كلمة Sovereign بقت للتمثال الكبير بس.
           files: app/build/outputs/apk/debug/app-debug.apk

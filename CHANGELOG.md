@@ -2,6 +2,15 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.2.3 - 2027-01-01
+- Opening a past week in the relief atlas shows that week, not this one.
+- A week only turns gold when all seven days exist and each met the goal with no passes; an empty week is no longer vacuously perfect.
+- Depth counts completed sessions only, so an abandoned long attempt cannot earn Gilded Depth.
+- The archive badge counts hadith cards alone and says so, so it can reach its own total instead of stopping at 100 of 109.
+- The Rest Shield keeps a set of the dates it was used, and a rebound is counted when a day met the goal and the day before either missed it or was shielded.
+- Copy that contradicted the code: 20 minutes instead of 25, and the day seal no longer promises a contract at dawn.
+- Removed an unreachable passport stamp, an unused unlock helper and an unused saved field. Sovereign now means only the 500-hour trophy; the rank is Master, the week stamp is Seven Days, and the folio and week labels are Gilded.
+
 ## 7.2.2 - 2027-01-01
 - The stamp is completely static. The inspect screen no longer tilts the card from the phone's gravity sensor or from finger drag, and the foil sheen is a fixed print instead of a moving highlight.
 - The stamp now fills its cell: the card margin around it is a thin mount rather than a frame, and the cell height follows the stamp's own 1.46 aspect plus the name and grade row, so no space is left empty and nothing is letterboxed.

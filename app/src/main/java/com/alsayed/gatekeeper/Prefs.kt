@@ -1780,7 +1780,9 @@ object Prefs {
             put(KEY_STREAK_COUNT, s.getInt(KEY_STREAK_COUNT, 0))
             put(KEY_STREAK_GRACE_WEEK, s.getString(KEY_STREAK_GRACE_WEEK, "") ?: "")
             put(KEY_REST_SHIELD_USED_DATE, s.getString(KEY_REST_SHIELD_USED_DATE, "") ?: "")
-            put(KEY_REST_SHIELD_DATES, JSONArray(s.getStringSet(KEY_REST_SHIELD_DATES, emptySet()) ?: emptySet()))
+            val shieldArr = JSONArray()
+            for (d in s.getStringSet(KEY_REST_SHIELD_DATES, emptySet<String>()) ?: emptySet<String>()) shieldArr.put(d)
+            put(KEY_REST_SHIELD_DATES, shieldArr)
             put(KEY_FAV_HADITHS, s.getString(KEY_FAV_HADITHS, "") ?: "")
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))

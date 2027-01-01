@@ -1676,6 +1676,7 @@ class MainActivity : Activity() {
             topMargin = Ui.dp(act, 10)
         })
         body.addView(archiveCard, cardLp(14))
+        MorningBriefing.card(act)?.let { body.addView(it, cardLp(14)) }
 
         val contract = ArchiveStore.morningContract(act)
         val contractCard = LinearLayout(act).apply {
@@ -2342,7 +2343,7 @@ class MainActivity : Activity() {
             val ft = HistoryStore.followThrough30d(appCtx)
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
-                lifetimeSubTv.text = "${Ui.formatDuration(lifetime.totalFocusMinutes)} \u00B7 ${lifetime.bestStreak}d streak"
+                lifetimeSubTv.text = "${Ui.formatDuration(lifetime.totalFocusMinutes)} \u00B7 ${lifetime.totalSessions} sessions"
 
                 val peakShort = compactHourWindow(cross.peakFocusWindow)
                 val driftShort = compactHourWindow(cross.weakDriftWindow)

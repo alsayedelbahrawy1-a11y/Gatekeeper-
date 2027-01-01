@@ -416,7 +416,7 @@ object StatsSubViews {
             orientation = LinearLayout.HORIZONTAL
             addView(statTile(ctx, Ui.formatDuration(lifetime.totalFocusMinutes), "Total focus", Ui.SAGE),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(ctx, 6) })
-            addView(statTile(ctx, "${lifetime.bestStreak}d", "Best streak", Ui.AMBER),
+            addView(statTile(ctx, "${lifetime.activeDays}", "Active days", Ui.SAGE),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(ctx, 6) })
         }, cardLp(ctx, 10))
 

@@ -2,6 +2,11 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6 - 2027-01-01
+- Morning briefing: the first card on Today is a real echo from your own history. It names the last session you actually studied before today, the weekday and time it started, how long it ran, and how many distractions it held through. No generic greeting.
+- The thread stays open: under the echo it names the task you left open, which session of it this will be, and how much time you have already put into it.
+- Subject threads in the Archive, built only from your saved focus presets and only by exact text match. Each thread shows its sessions, its hours, and how many of them held. Free-typed tasks never get mixed into a thread, so the numbers cannot drift on spelling.
+- Every streak and shame surface is gone from the Archive and from its lifetime stats: no streak count, no "keep your streak" line, no best-streak tile. What is left is real - active days, sessions, total focus time.
 ## 7.5 - 2027-01-01
 - Month close: the whole month lands on one 31 by 24 sheet, day down the columns and hour across the rows. Every session of the month is a mark on it, coloured by what it was - quiet, held twice or more, or finished with a pass - and the sheet never gets deleted or stacked behind a chevron.
 - Tapping a mark brings that night back in full: the task as typed, the minutes, how many holds it survived, and where the passes landed.

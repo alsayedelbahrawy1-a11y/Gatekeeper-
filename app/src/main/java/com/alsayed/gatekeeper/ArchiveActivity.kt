@@ -478,6 +478,56 @@ class ArchiveActivity : Activity() {
             bottomMargin = Ui.dp(this@ArchiveActivity, 12)
         })
 
+        // خيوط المواد: من قوالب التركيز المحفوظة بس، مطابقة نصية بالظبط. مفيش تخمين لغوي.
+        val templates = try {
+            Prefs.getTemplates(this)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (templates.isNotEmpty()) {
+            val rows = ArrayList<Pair<String, String>>()
+            for (t in templates) {
+                val key = t.task.trim()
+                if (key.isBlank()) continue
+                val mine = monthSpecs.filter { it.task.trim().equals(key, ignoreCase = true) }
+                if (mine.isEmpty()) continue
+                val totalMin = mine.sumOf { it.minutes }
+                val heldN = mine.count { it.holds.size >= 2 }
+                val label = if (t.name.isNotBlank()) t.name else key
+                rows.add(label to "${mine.size} sessions \u00B7 ${Ui.formatDuration(totalMin)} \u00B7 $heldN held")
+            }
+            if (rows.isNotEmpty()) {
+                val threadCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 20f), Ui.LINE, hairline())
+                    setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 11))
+                }
+                threadCard.addView(Ui.capsLabel(this@ArchiveActivity, "Subject threads", Ui.GOLD, 10f))
+                for ((label, sub) in rows) {
+                    threadCard.addView(LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0)
+                        addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                            text = label
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 11.5f
+                            setTextColor(Ui.TEXT)
+                        }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                        addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                            text = sub
+                            typeface = Ui.MONO
+                            textSize = 9.5f
+                            setTextColor(Ui.MUTED)
+                        }))
+                    })
+                }
+                body.addView(threadCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+                })
+            }
+        }
+
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 20f), if (allGold) Ui.GOLD_BORDER else Ui.LINE_STRONG, hairline())

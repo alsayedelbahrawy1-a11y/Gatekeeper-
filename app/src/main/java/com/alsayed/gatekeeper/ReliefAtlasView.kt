@@ -21,7 +21,7 @@ class ReliefAtlasView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val r = currentRelief ?: return
-        drawRelief(canvas, r, width.toFloat(), height.toFloat())
+        drawRelief(canvas, r, width.toFloat(), height.toFloat(), resources.displayMetrics.density)
     }
 
     companion object {
@@ -29,9 +29,11 @@ class ReliefAtlasView(context: Context) : View(context) {
             canvas: Canvas,
             relief: WeeklyRelief,
             w: Float,
-            h: Float
+            h: Float,
+            density: Float = 1f
         ) {
             if (w <= 0f || h <= 0f) return
+            val d = density.coerceAtLeast(1f)
             val isLight = Ui.isLight
             val isGold = relief.allGoalClean
             val bg = when {
@@ -53,14 +55,14 @@ class ReliefAtlasView(context: Context) : View(context) {
 
             canvas.drawColor(bg)
 
-            val padX = 14f
-            val topY = 22f
-            val botY = h - 24f
+            val padX = 14f * d
+            val topY = 22f * d
+            val botY = h - 24f * d
             val usableW = w - padX * 2f
 
             val gridP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isLight) Color.argb(18, 22, 24, 15) else Color.argb(18, 242, 241, 232)
-                strokeWidth = 0.8f
+                strokeWidth = 0.8f * d
             }
             listOf(0, 6, 12, 18, 23).forEach { hour ->
                 val x = padX + (hour / 23f) * usableW
@@ -100,7 +102,7 @@ class ReliefAtlasView(context: Context) : View(context) {
                     }
                 }
                 contourP.color = lineCol
-                contourP.strokeWidth = if (l == layers - 1) 1.6f else 0.85f
+                contourP.strokeWidth = (if (l == layers - 1) 1.6f else 0.85f) * d
                 contourP.alpha = if (l == layers - 1) 235 else (40 + f * 155f).toInt()
                 canvas.drawPath(p, contourP)
             }
@@ -108,12 +110,12 @@ class ReliefAtlasView(context: Context) : View(context) {
             // Drift faults where passes occurred
             val faultP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = faultCol
-                strokeWidth = 1.6f
+                strokeWidth = 1.6f * d
             }
             relief.driftByHour.forEachIndexed { hour, driftCount ->
                 if (driftCount > 0) {
                     val x = padX + (hour / 23f) * usableW
-                    val barH = (driftCount * 7f).coerceAtMost((botY - topY) * 0.35f)
+                    val barH = (driftCount * 7f * d).coerceAtMost((botY - topY) * 0.35f)
                     canvas.drawLine(x, botY, x, botY - barH, faultP)
                 }
             }
@@ -121,18 +123,18 @@ class ReliefAtlasView(context: Context) : View(context) {
             val monoText = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
                 color = textCol
                 typeface = Ui.MONO
-                textSize = 9.5f
+                textSize = 9.5f * d
             }
             monoText.textAlign = Paint.Align.LEFT
-            canvas.drawText("${relief.weekId} \u00B7 ${relief.dateRange.uppercase(java.util.Locale.US)}", padX, 15f, monoText)
+            canvas.drawText("${relief.weekId} \u00B7 ${relief.dateRange.uppercase(java.util.Locale.US)}", padX, 15f * d, monoText)
             monoText.textAlign = Paint.Align.RIGHT
             val passTag = if (relief.passesTotal == 0) "0 PASSES" else "${relief.passesTotal} PASSES"
-            canvas.drawText("${relief.focusTotalDuration} \u00B7 $passTag", w - padX, 15f, monoText)
+            canvas.drawText("${relief.focusTotalDuration} \u00B7 $passTag", w - padX, 15f * d, monoText)
 
             monoText.textAlign = Paint.Align.CENTER
             listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18", 23 to "24").forEach { (hr, lbl) ->
                 val x = padX + (hr / 23f) * usableW
-                canvas.drawText(lbl, x, h - 7f, monoText)
+                canvas.drawText(lbl, x, h - 7f * d, monoText)
             }
         }
     }

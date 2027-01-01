@@ -155,6 +155,50 @@ object Ui {
 
     fun dpf(ctx: Context, value: Float): Float = value * ctx.resources.displayMetrics.density
 
+    fun dimenPx(ctx: Context, resId: Int): Int =
+        ctx.resources.getDimensionPixelSize(resId)
+
+    private fun findActivity(ctx: Context): Activity? {
+        var cur: Context? = ctx
+        while (cur is android.content.ContextWrapper) {
+            if (cur is Activity) return cur
+            cur = cur.baseContext
+        }
+        return null
+    }
+
+    /** عرض النافذة الصافي بدون أشرطة النظام والقطع (Cutout). */
+    fun usableWidthPx(ctx: Context): Int {
+        val act = findActivity(ctx)
+        if (act != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = act.windowManager.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            return (metrics.bounds.width() - insets.left - insets.right).coerceAtLeast(1)
+        }
+        val dm = ctx.resources.displayMetrics
+        val rootInsets = act?.window?.decorView?.rootWindowInsets
+        val px = if (rootInsets != null) insetPx(rootInsets) else intArrayOf(0, 0, 0, 0, 0)
+        return (dm.widthPixels - px[1] - px[2]).coerceAtLeast(1)
+    }
+
+    /** ارتفاع النافذة الصافي بدون الستاتس بار والناف بار والقطع (Cutout). */
+    fun usableHeightPx(ctx: Context): Int {
+        val act = findActivity(ctx)
+        if (act != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = act.windowManager.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            return (metrics.bounds.height() - insets.top - insets.bottom).coerceAtLeast(1)
+        }
+        val dm = ctx.resources.displayMetrics
+        val rootInsets = act?.window?.decorView?.rootWindowInsets
+        val px = if (rootInsets != null) insetPx(rootInsets) else intArrayOf(0, 0, 0, 0, 0)
+        return (dm.heightPixels - px[0] - px[3]).coerceAtLeast(1)
+    }
+
     /** يحسم Light / Dark / System من الإعدادات (وضع النظام لو مختار System). */
     fun resolveIsLight(ctx: Context): Boolean = when (Prefs.themeMode(ctx)) {
         "light" -> true

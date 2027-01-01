@@ -235,13 +235,13 @@ class BookShelfView(context: Context) : View(context) {
         val neededW = contentWidthPx()
         val mode = MeasureSpec.getMode(widthMeasureSpec)
         val specW = MeasureSpec.getSize(widthMeasureSpec)
-        val minViewport = (resources.displayMetrics.widthPixels - Ui.dp(context, 40)).coerceAtLeast(1)
+        val minViewport = (Ui.usableWidthPx(context) - Ui.dp(context, 40)).coerceAtLeast(1)
         val w = when (mode) {
             MeasureSpec.EXACTLY -> max(specW, neededW)
             MeasureSpec.AT_MOST -> max(specW, neededW)
             else -> max(minViewport, neededW)
         }
-        setMeasuredDimension(w, Ui.dp(context, 258))
+        setMeasuredDimension(w, Ui.dimenPx(context, R.dimen.book_shelf_height))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -421,7 +421,7 @@ class BookShelfView(context: Context) : View(context) {
         canvas.drawRoundRect(spineRect, r, r, fillPaint)
 
         // Subtle woven linen grain lines
-        strokePaint.strokeWidth = 0.7f
+        strokePaint.strokeWidth = dp(0.7f)
         strokePaint.color = Color.argb(7, 255, 255, 255)
         var ly = t + dp(3f)
         while (ly < b - dp(2f)) {
@@ -582,7 +582,7 @@ class PulledBookPreviewView(context: Context) : View(context) {
         fillPaint.color = 0xFFDDD5C2.toInt()
         canvas.drawRoundRect(pRect, dp(2f), dp(2f), fillPaint)
         strokePaint.color = 0xFFA39A86.toInt()
-        strokePaint.strokeWidth = 0.9f
+        strokePaint.strokeWidth = dp(0.9f)
         var px = pRect.left + dp(1.5f)
         while (px < pRect.right) {
             canvas.drawLine(px, pRect.top, px, pRect.bottom, strokePaint)
@@ -593,7 +593,7 @@ class PulledBookPreviewView(context: Context) : View(context) {
         val fRect = RectF(spineW - dp(1f), top, coverRight, bot)
         fillPaint.color = b.format.coverColor()
         canvas.drawRoundRect(fRect, dp(4f), dp(4f), fillPaint)
-        strokePaint.strokeWidth = 0.6f
+        strokePaint.strokeWidth = dp(0.6f)
         strokePaint.color = Color.argb(8, 255, 255, 255)
         var ly = top + dp(3f)
         while (ly < bot - dp(2f)) {

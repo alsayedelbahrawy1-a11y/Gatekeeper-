@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.18 - 2027-01-01
+- The app rotates: Today, the Archive, the specimen sheet and the trophy inspector are free to turn, while onboarding, the block screen and the dispatch screen stay portrait on purpose.
+- Sizes come from three dimens files (default, landscape, sw600dp), so horizontal padding, the shelf height, the session clock and the session mark follow the screen instead of a fixed number.
+- The book page reads its paper from the interface colours, so it is paper in light mode and dark paper in dark mode instead of hardcoded near-black.
+- The session clock and the animated scene now have separate zones: clock above the art in portrait, clock left and art right in landscape, measured from where the views actually are, so nothing is dimmed over the animation.
+- The section is called Archive everywhere, and its first tab is Books instead of Library.
+- Activity and History shows the tasks and sessions for the day you pick on the ninety day map, under the map, instead of a long repeated log below.
+- The receipt is reachable from two places only: the Receipts card on Today and the end of day notification.
 ## 7.6.17 - 2027-01-01
 - The hold ticket has a Focus instead button: it opens the Focus tab, records the resistance, and never opens the blocked app.
 - The break chip in the session done screen takes minus and plus, five minutes a step between five and thirty, and a long break stays long only at fifteen or more.

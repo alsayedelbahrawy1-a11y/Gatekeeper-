@@ -72,6 +72,8 @@ class SessionSceneView(context: Context) : View(context) {
     private var hasInitialProgress: Boolean = false
     private var sessionDurationSec: Float = 25f * 60f
     private var bottomInsetPx: Float = 0f
+    private var topSafePx: Float = 0f
+    private var leftSafePx: Float = 0f
     private var isPaused: Boolean = false
     private var isRunning: Boolean = false
     private var frameScheduled: Boolean = false
@@ -418,6 +420,21 @@ class SessionSceneView(context: Context) : View(context) {
         }
     }
 
+    /** يحدّد منطقة الأمان للعداد عشان الأنيميشن يتحرك في منطقته المنفصلة من غير تداخل. */
+    fun setSafeZone(topPx: Float, leftPx: Float, bottomPx: Float) {
+        val t = if (topPx < 0f) 0f else topPx
+        val l = if (leftPx < 0f) 0f else leftPx
+        val b = if (bottomPx < 0f) 0f else bottomPx
+        if (t != topSafePx || l != leftSafePx || b != bottomInsetPx) {
+            topSafePx = t
+            leftSafePx = l
+            bottomInsetPx = b
+            cachedMistW = 0f
+            cachedGlowY = -1f
+            invalidate()
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         startAnimating()
@@ -497,11 +514,17 @@ class SessionSceneView(context: Context) : View(context) {
         cachedMistDark = darkMode
         val isLand = w > h
         val scale = sceneBase(w, h) / 386f
+        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.42f)
+        val artBottom = (h - bottomInsetPx).coerceAtLeast(artTop + 100f)
+        val artH = (artBottom - artTop).coerceAtLeast(100f)
         for (i in 0 until 12) {
             val f = i / 11f
-            val yStart = lerp(h * (if (isLand) 0.56f else 0.62f), h * 1.05f, f)
-            val yEnd = lerp(h * (if (isLand) 0.17f else 0.30f), h * 0.89f, f)
-            val amp = lerp(18f, 42f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale
+            val yStart = if (isLand) lerp(artTop + artH * 0.46f, h * 1.04f, f) else lerp(artTop + artH * 0.30f, h * 1.02f, f)
+            val yEnd = if (isLand) lerp(artTop + artH * 0.12f, h * 0.90f, f) else lerp(artTop + artH * 0.16f, h * 0.90f, f)
+            val amp = min(
+                lerp(14f, 30f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale,
+                artH * 0.10f
+            )
             val topY = min(yStart, yEnd) - amp
             mistShaders[i] = if (darkMode) {
                 LinearGradient(
@@ -547,25 +570,35 @@ class SessionSceneView(context: Context) : View(context) {
 
     private fun renderMist(canvas: Canvas, w: Float, h: Float, ps: Float) {
         val isLand = w > h
-        drawBaseBg(canvas, w, h, if (isLand) 0.64f else 0.50f, 0.60f, lerp(0.08f, 0.17f, ps))
+        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
+        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.42f)
+        val artBottom = (h - bottomInsetPx).coerceAtLeast(artTop + 100f)
+        val artW = (w - artLeft).coerceAtLeast(100f)
+        val artH = (artBottom - artTop).coerceAtLeast(100f)
+        drawBaseBg(canvas, w, h, (artLeft + artW * 0.5f) / w, (artTop + artH * 0.55f) / h, lerp(0.08f, 0.17f, ps))
         ensureMistShaders(w, h)
 
         val scale = sceneBase(w, h) / 386f
         val bands = 12
         val steps = 64
 
+        canvas.save()
+        canvas.clipRect(artLeft, artTop, w, h)
         for (i in 0 until bands) {
             val f = i / (bands - 1f)
-            val yStart = lerp(h * (if (isLand) 0.56f else 0.62f), h * 1.05f, f)
-            val yEnd = lerp(h * (if (isLand) 0.17f else 0.30f), h * 0.89f, f)
-            val amp = lerp(18f, 42f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale
+            val yStart = if (isLand) lerp(artTop + artH * 0.46f, h * 1.04f, f) else lerp(artTop + artH * 0.30f, h * 1.02f, f)
+            val yEnd = if (isLand) lerp(artTop + artH * 0.12f, h * 0.90f, f) else lerp(artTop + artH * 0.16f, h * 0.90f, f)
+            val amp = min(
+                lerp(14f, 30f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale,
+                artH * 0.10f
+            )
             val hero = i == 0 || i == 4 || i == 8
 
             path.reset()
             fillPath.reset()
             for (st in 0..steps) {
                 val u = st.toFloat() / steps
-                val x = u * w
+                val x = artLeft + u * artW
                 val y = lerp(yStart, yEnd, u) +
                     sin(u * PI_F * 1.8f - simTime * (0.28f + f * 0.16f) + i * 0.65f) * amp +
                     cos(u * PI_F * 0.9f + simTime * 0.18f + i) * (amp * 0.25f)
@@ -578,7 +611,7 @@ class SessionSceneView(context: Context) : View(context) {
                 }
             }
             fillPath.lineTo(w, h)
-            fillPath.lineTo(0f, h)
+            fillPath.lineTo(artLeft, h)
             fillPath.close()
 
             fillPaint.shader = mistShaders[i]
@@ -597,6 +630,27 @@ class SessionSceneView(context: Context) : View(context) {
             strokePaint.strokeWidth = (if (hero) 1.35f else 0.9f) * scale
             canvas.drawPath(path, strokePaint)
         }
+        val featherBg = if (darkMode) colBg else colBgLight
+        if (isLand && artLeft > 0f) {
+            val fadeW = min(44f * scale, artW * 0.18f).coerceAtLeast(1f)
+            fillPaint.shader = LinearGradient(
+                artLeft, 0f, artLeft + fadeW, 0f,
+                featherBg, Color.argb(0, Color.red(featherBg), Color.green(featherBg), Color.blue(featherBg)),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(artLeft, artTop, artLeft + fadeW, h, fillPaint)
+            fillPaint.shader = null
+        } else if (!isLand && artTop > 0f) {
+            val fadeH = min(32f * scale, artH * 0.18f).coerceAtLeast(1f)
+            fillPaint.shader = LinearGradient(
+                0f, artTop, 0f, artTop + fadeH,
+                featherBg, Color.argb(0, Color.red(featherBg), Color.green(featherBg), Color.blue(featherBg)),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, artTop, w, artTop + fadeH, fillPaint)
+            fillPaint.shader = null
+        }
+        canvas.restore()
     }
 
     /* ==================== 2. ORBITS (Solid full rings + glowing nucleus) ==================== */
@@ -606,11 +660,16 @@ class SessionSceneView(context: Context) : View(context) {
         val base = sceneBase(w, h)
         val s = base / 386f
         val safeInset = if (bottomInsetPx > 0f) bottomInsetPx else h * (if (isLand) 0.23f else 0.13f)
-        val sceneBottom = (h - safeInset).coerceAtLeast(h * 0.55f)
+        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
+        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.40f)
+        val sceneBottom = (h - safeInset).coerceAtLeast(artTop + 100f)
+        val artW = (w - artLeft).coerceAtLeast(100f)
+        val artH = (sceneBottom - artTop).coerceAtLeast(100f)
 
-        val cx = if (isLand) w * 0.678f else w * 0.50f
-        val cy = if (isLand) h * 0.433f else min(h * 0.665f, sceneBottom - 166f * s)
-        val maxRx = if (isLand) min(166f * s, w * 0.26f) else min(w * 0.428f, 154f * s)
+        val cx = artLeft + artW * 0.50f
+        val cy = artTop + artH * 0.50f
+        val maxRx = if (isLand) min(min(166f * s, artW * 0.44f), artH * 0.56f)
+        else min(min(w * 0.428f, 154f * s), artH * 0.56f)
 
         drawBaseBg(canvas, w, h, cx / w, cy / h, lerp(0.08f, 0.24f, ps))
 
@@ -690,8 +749,8 @@ class SessionSceneView(context: Context) : View(context) {
         }
 
         val breath = 0.5f + 0.5f * sin(simTime * 1.35f)
-        val outerGlowR = (lerp(30f, 96f, ps) + breath * lerp(2f, 6f, ps)) * s
-        val midGlowR = (lerp(14f, 42f, ps) + breath * 2.5f) * s
+        val outerGlowR = min((lerp(30f, 96f, ps) + breath * lerp(2f, 6f, ps)) * s, artH * 0.44f)
+        val midGlowR = min((lerp(14f, 42f, ps) + breath * 2.5f) * s, artH * 0.30f)
         val coreRadius = lerp(3.8f, 8.5f, ps) * s
         val shellR = lerp(11f, 20f, ps) * s
 
@@ -729,7 +788,7 @@ class SessionSceneView(context: Context) : View(context) {
 
     private fun computeContourPoint(
         cx: Float, cy: Float, maxR: Float, rxFactor: Float, ryFactor: Float,
-        s: Float, ps: Float, isLand: Boolean, breath: Float, f: Float, a: Float
+        s: Float, ps: Float, isLand: Boolean, artH: Float, breath: Float, f: Float, a: Float
     ) {
         val rb = lerp(maxR, maxR * 0.08f, f.pow(0.92f))
         val org = 1.0f +
@@ -738,7 +797,7 @@ class SessionSceneView(context: Context) : View(context) {
             cos(a * 5.0f + 0.30f - f * 1.6f) * 0.05f * (1f - f * 0.55f)
 
         val ridgeX = sin(f * 1.9f) * 14f * s * (if (isLand) 1.15f else 1.0f)
-        val ridgeY = -f * (if (isLand) 20f else 28f) * s * (0.45f + 0.55f * ps) + breath * f
+        val ridgeY = -f * min((if (isLand) 20f else 28f) * s, artH * 0.10f) * (0.45f + 0.55f * ps) + breath * f
 
         ptX = cx + ridgeX + cos(a) * rb * org * rxFactor
         ptY = cy + ridgeY + sin(a) * rb * org * ryFactor
@@ -750,13 +809,18 @@ class SessionSceneView(context: Context) : View(context) {
         val base = sceneBase(w, h)
         val s = base / 386f
         val safeInset = if (bottomInsetPx > 0f) bottomInsetPx else h * (if (isLand) 0.23f else 0.13f)
-        val sceneBottom = (h - safeInset).coerceAtLeast(h * 0.55f)
+        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
+        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.40f)
+        val sceneBottom = (h - safeInset).coerceAtLeast(artTop + 100f)
+        val artW = (w - artLeft).coerceAtLeast(100f)
+        val artH = (sceneBottom - artTop).coerceAtLeast(100f)
 
-        val cx = if (isLand) w * 0.66f else w * 0.50f
-        val maxR = if (isLand) min(base * 0.317f, w * 0.22f) else min(w * 0.405f, 146f * s)
-        val rxFactor = if (isLand) 1.26f else 1.00f
+        val cx = artLeft + artW * 0.50f
+        val maxR = if (isLand) min(min(base * 0.317f, artW * 0.34f), artH * 0.50f)
+        else min(min(w * 0.405f, 146f * s), artH * 0.44f)
+        val rxFactor = if (isLand) 1.22f else 1.00f
         val ryFactor = if (isLand) 0.61f else 0.68f
-        val cy = if (isLand) h * 0.517f else min(h * 0.665f, sceneBottom - maxR * ryFactor * 0.90f)
+        val cy = artTop + artH * 0.55f
 
         drawBaseBg(canvas, w, h, cx / w, cy / h, lerp(0.06f, 0.17f, ps))
 
@@ -774,7 +838,7 @@ class SessionSceneView(context: Context) : View(context) {
             path.reset()
             for (k in 0..stepsPerRing) {
                 val a = sa + (k / stepsPerRing.toFloat()) * TWO_PI
-                computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, breath, f, a)
+                computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, artH, breath, f, a)
                 if (k == 0) path.moveTo(ptX, ptY) else path.lineTo(ptX, ptY)
             }
             ensureAccentShaders()
@@ -792,11 +856,11 @@ class SessionSceneView(context: Context) : View(context) {
                 path.reset()
                 for (k in 0..mk) {
                     val a = sa + (k / stepsPerRing.toFloat()) * TWO_PI
-                    computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, breath, f, a)
+                    computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, artH, breath, f, a)
                     if (k == 0) path.moveTo(ptX, ptY) else path.lineTo(ptX, ptY)
                 }
                 val ea = sa + rp * TWO_PI
-                computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, breath, f, ea)
+                computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, artH, breath, f, ea)
                 val nx = ptX
                 val ny = ptY
                 path.lineTo(nx, ny)
@@ -853,7 +917,7 @@ class SessionSceneView(context: Context) : View(context) {
 
         if (ps > 0.88f) {
             val peakG = clamp01((ps - 0.88f) / 0.12f)
-            computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, breath, 1.0f, 0f)
+            computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, artH, breath, 1.0f, 0f)
             val pr = (22f * peakG * s).coerceAtLeast(1f)
             peakAuraPaint.alpha = (225f * peakG).toInt().coerceIn(0, 255)
             canvas.save()

@@ -888,8 +888,8 @@ object DailyReceipt {
         var loadedWeeklyAnchor: String? = null
         var weeklyLoading = false
         var weeklyToken = 0
-        var saveBtnRef: View? = null
-        var shareBtnRef: View? = null
+        var exportBtnRef: View? = null
+        var exportDialog: Dialog? = null
 
         fun refreshActionAvailability() {
             val ready = if (showingWeekly) {
@@ -898,10 +898,8 @@ object DailyReceipt {
                 loadedModel != null && !dailyLoading
             }
             val a = if (ready) 1f else 0.45f
-            saveBtnRef?.isEnabled = ready
-            saveBtnRef?.alpha = a
-            shareBtnRef?.isEnabled = ready
-            shareBtnRef?.alpha = a
+            exportBtnRef?.isEnabled = ready
+            exportBtnRef?.alpha = a
         }
 
         val dialog = Dialog(activity)
@@ -1306,44 +1304,75 @@ object DailyReceipt {
             }
         }
 
-        val maxScrollH = (activity.resources.displayMetrics.heightPixels * 0.40f).roundToInt()
+        val maxScrollH = (Ui.usableHeightPx(activity) * 0.40f).roundToInt()
         card.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxScrollH))
 
         val actionRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, Ui.dp(activity, 12), 0, 0)
         }
-        val saveBtn = Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
+        fun showExportSheet() {
+            val sheet = Dialog(activity)
+            sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            sheet.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val sheetCard = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                background = Ui.cardBg(activity, Ui.BG, 22, Ui.LINE_STRONG)
+                setPadding(Ui.dp(activity, 18), Ui.dp(activity, 16), Ui.dp(activity, 18), Ui.dp(activity, 14))
+                addView(Ui.capsLabel(activity, if (showingWeekly) "Export Weekly Digest" else "Export Daily Receipt", Ui.MUTED, 9.5f))
+                addView(Ui.creamButton(activity, "Save PNG") {
+                    sheet.dismiss()
+                    if (showingWeekly) {
+                        val wm = loadedWeeklyModel ?: return@creamButton
+                        if (onRequestSaveWeekly != null) {
+                            onRequestSaveWeekly(wm, darkTicket)
+                        } else {
+                            WeeklyDigest.shareDigest(activity, wm, darkTicket)
+                        }
+                    } else {
+                        val m = loadedModel ?: return@creamButton
+                        onRequestSave(m, showStamps, darkTicket)
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48)).apply {
+                    topMargin = Ui.dp(activity, 12)
+                })
+                addView(Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
+                    sheet.dismiss()
+                    if (showingWeekly) {
+                        val wm = loadedWeeklyModel ?: return@pillAction
+                        WeeklyDigest.shareDigest(activity, wm, darkTicket)
+                    } else {
+                        val m = loadedModel ?: return@pillAction
+                        shareReceipt(activity, m, showStamps, darkTicket)
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)).apply {
+                    topMargin = Ui.dp(activity, 8)
+                })
+                addView(Ui.ghostButton(activity, "Cancel", Ui.MUTED) { sheet.dismiss() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(activity, 4)
+                })
+            }
+            val sheetFrame = FrameLayout(activity).apply {
+                setPadding(Ui.dp(activity, 18), 0, Ui.dp(activity, 18), 0)
+                addView(sheetCard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            }
+            sheet.setContentView(sheetFrame)
+            sheet.setOnDismissListener { if (exportDialog === sheet) exportDialog = null }
+            exportDialog = sheet
+            sheet.show()
+            Ui.applyDialogSafeArea(activity, sheet, sheetFrame, sheetCard, 18, 12)
+        }
+        val exportBtn = Ui.pillAction(activity, "Export", Ui.CTA_BG, Ui.CTA_FG, null) {
             // لسه بيرسم: بنقول للمستخدم بدل ما الزرار يسكت من غير أي رد فعل.
             if ((showingWeekly && loadedWeeklyModel == null) || (!showingWeekly && loadedModel == null)) {
                 Toast.makeText(activity, "Still rendering \u00B7 one moment", Toast.LENGTH_SHORT).show()
                 return@pillAction
             }
-            if (showingWeekly) {
-                val wm = loadedWeeklyModel ?: return@pillAction
-                if (onRequestSaveWeekly != null) {
-                    onRequestSaveWeekly(wm, darkTicket)
-                } else {
-                    WeeklyDigest.shareDigest(activity, wm, darkTicket)
-                }
-            } else {
-                val m = loadedModel ?: return@pillAction
-                onRequestSave(m, showStamps, darkTicket)
-            }
+            showExportSheet()
         }
-        saveBtnRef = saveBtn
-        actionRow.addView(saveBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply { marginEnd = Ui.dp(activity, 8) })
-        val shareBtn = Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
-            if (showingWeekly) {
-                val wm = loadedWeeklyModel ?: return@pillAction
-                WeeklyDigest.shareDigest(activity, wm, darkTicket)
-            } else {
-                val m = loadedModel ?: return@pillAction
-                shareReceipt(activity, m, showStamps, darkTicket)
-            }
-        }
-        shareBtnRef = shareBtn
-        actionRow.addView(shareBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
+        exportBtnRef = exportBtn
+        actionRow.addView(exportBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)))
         refreshActionAvailability()
         card.addView(actionRow)
 
@@ -1409,6 +1438,8 @@ object DailyReceipt {
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.setOnDismissListener {
             renderToken++
+            exportDialog?.dismiss()
+            exportDialog = null
             previewImg.animate().cancel()
             previewImg.setImageDrawable(null)
             val old = shownBitmap

@@ -262,7 +262,7 @@ object StatsSubViews {
         }
     }
 
-    /** المستوى 2: شاشة Lifetime + خريطة 90 يوم + سجل المهام والجلسات اليومية + رابط Receipt لكل يوم. */
+    /** المستوى 2: شاشة Lifetime + خريطة 90 يوم مع تفاصيل التاسكات والجلسات لليوم المختار فقط. */
     fun buildLifetimeDetailView(
         ctx: Context,
         lifetime: LifetimeStats,
@@ -270,8 +270,7 @@ object StatsSubViews {
         goalMinutes: Int,
         sessions: List<SessionEntry>,
         tasksByDate: List<Pair<String, List<TaskSummary>>>,
-        onBack: () -> Unit,
-        onOpenReceipt: (String) -> Unit = {}
+        onBack: () -> Unit
     ): View {
         val (scroll, body) = newDetailScroll(ctx)
         body.addView(backHeader(ctx, "Activity & History", "All-time progress & daily log", onBack))
@@ -293,6 +292,9 @@ object StatsSubViews {
         }, cardLp(ctx, 14))
 
         // خريطة 90 يوم.
+        val taskMap = tasksByDate.toMap()
+        val sessionsByDate = sessions.groupBy { it.date }
+
         body.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(ctx, Ui.SURFACE, 22)
@@ -309,131 +311,49 @@ object StatsSubViews {
                     setTextColor(Ui.DIM)
                 }))
             })
-            var selectedDay = gridDays.lastOrNull()
             val hmInfoTv = Ui.singleLineEllipsize(TextView(ctx).apply {
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11.5f
                 setTextColor(Ui.MUTED)
             })
-            val hmReceiptBtn = Ui.noBreak(TextView(ctx).apply {
-                text = "Receipt \u203A"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11f
-                setTextColor(Ui.SAGE)
-                background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(ctx, 99f), Ui.SAGE_BORDER, Ui.dp(ctx, 1).coerceAtLeast(1))
-                setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 4), Ui.dp(ctx, 10), Ui.dp(ctx, 4))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    val d = selectedDay ?: return@setOnClickListener
-                    IconAnim.tapBounce(this)
-                    onOpenReceipt(d.date)
-                }
-            })
+            val dayTasksHost = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+            }
             fun bindSelectedDay(d: DayStats?) {
-                selectedDay = d
+                dayTasksHost.removeAllViews()
                 val hasData = d != null && (d.focusMinutes > 0 || d.passMinutes > 0 || d.blocks > 0 || d.passes > 0)
                 if (d == null) {
                     hmInfoTv.text = "No days recorded yet."
-                    hmReceiptBtn.visibility = View.GONE
+                    return
                 } else if (!hasData) {
                     hmInfoTv.text = "${formatDateNice(d.date)} \u00B7 no sessions"
-                    hmReceiptBtn.visibility = View.GONE
                 } else {
                     hmInfoTv.text = "${formatDateNice(d.date)} \u00B7 ${Ui.formatDuration(d.focusMinutes)} \u00B7 ${d.blocks} held \u00B7 ${Ui.formatDuration(d.passMinutes)} allowed"
-                    hmReceiptBtn.visibility = View.VISIBLE
                 }
-            }
-            bindSelectedDay(selectedDay)
-            addView(ActivityHeatmapView(ctx, gridDays, goalMinutes) { day -> bindSelectedDay(day) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(ctx, 12f))
-                setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 8), Ui.dp(ctx, 10), Ui.dp(ctx, 8))
-                addView(hmInfoTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(ctx, 8) })
-                addView(hmReceiptBtn)
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(ctx, 10)
-            })
-        }, cardLp(ctx, 14))
-
-        // سجل المهام والجلسات مجمّع حسب اليوم.
-        val sessionsByDate = sessions.groupBy { it.date }
-        val allDates = (tasksByDate.map { it.first } + sessionsByDate.keys)
-            .distinct()
-            .sortedDescending()
-            .take(60)
-
-        val logCard = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(ctx, Ui.SURFACE, 22)
-            setPadding(Ui.dp(ctx, 18), Ui.dp(ctx, 16), Ui.dp(ctx, 18), Ui.dp(ctx, 16))
-            addView(Ui.capsLabel(ctx, "Tasks & Sessions", Ui.MUTED).apply {
-                setPadding(0, 0, 0, Ui.dp(ctx, 8))
-            })
-        }
-
-        if (allDates.isEmpty()) {
-            logCard.addView(TextView(ctx).apply {
-                text = "No completed or partial sessions logged yet."
-                typeface = Ui.SANS
-                textSize = 13f
-                setTextColor(Ui.DIM)
-                setPadding(0, Ui.dp(ctx, 10), 0, Ui.dp(ctx, 8))
-            })
-        } else {
-            val taskMap = tasksByDate.toMap()
-            allDates.forEachIndexed { dateIdx, date ->
-                if (dateIdx > 0) logCard.addView(Ui.divider(ctx, 12))
-                logCard.addView(LinearLayout(ctx).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, Ui.dp(ctx, 2), 0, Ui.dp(ctx, 6))
-                    addView(Ui.noBreak(TextView(ctx).apply {
-                        text = formatDateNice(date)
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 12.5f
-                        setTextColor(Ui.SAGE)
-                    }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Ui.noBreak(TextView(ctx).apply {
-                        text = "Receipt"
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 11f
-                        setTextColor(Ui.MUTED)
-                        background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(ctx, 99f), Ui.LINE, Ui.dp(ctx, 1).coerceAtLeast(1))
-                        setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 3), Ui.dp(ctx, 10), Ui.dp(ctx, 3))
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            IconAnim.tapBounce(this)
-                            onOpenReceipt(date)
-                        }
-                    }))
-                })
-
-                val dayTasks = taskMap[date].orEmpty()
+                val dayTasks = taskMap[d.date].orEmpty()
+                val untitled = sessionsByDate[d.date].orEmpty().filter { it.task.isBlank() }
+                if (dayTasks.isEmpty() && untitled.isEmpty()) return
+                dayTasksHost.addView(Ui.divider(ctx, 8))
                 for (t in dayTasks) {
                     val blocksLbl = if (t.sessionCount == 1) "1 block" else "${t.sessionCount} blocks"
                     val partialLbl = if (t.partialCount > 0) " \u00B7 Partial" else ""
-                    logCard.addView(LinearLayout(ctx).apply {
+                    dayTasksHost.addView(LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(0, Ui.dp(ctx, 5), 0, Ui.dp(ctx, 5))
+                        setPadding(0, Ui.dp(ctx, 4), 0, Ui.dp(ctx, 4))
                         addView(LinearLayout(ctx).apply {
                             orientation = LinearLayout.VERTICAL
                             addView(TextView(ctx).apply {
                                 text = t.task
                                 typeface = Ui.SANS_MEDIUM
-                                textSize = 13.5f
+                                textSize = 12.5f
                                 setTextColor(Ui.TEXT)
                                 Ui.applySmartDirection(this, t.task)
                             })
                             addView(Ui.noBreak(TextView(ctx).apply {
                                 text = "${Ui.formatDuration(t.totalMinutes)} \u00B7 $blocksLbl$partialLbl"
                                 typeface = Ui.SANS
-                                textSize = 11.5f
+                                textSize = 11f
                                 setTextColor(Ui.MUTED)
                             }))
                         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -442,44 +362,52 @@ object StatsSubViews {
                         addView(Ui.noBreak(TextView(ctx).apply {
                             text = if (t.done) "Done \u2713" else "In progress"
                             typeface = Ui.SANS_MEDIUM
-                            textSize = 11f
+                            textSize = 10.5f
                             setTextColor(if (t.done) Ui.GREEN else Ui.MUTED)
                             background = Ui.roundRect(
-                                if (t.done) (if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#1A2719")) else Ui.SURFACE_2,
+                                if (t.done) (if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#1A2719")) else Ui.SURFACE,
                                 Ui.dpf(ctx, 99f),
                                 if (t.done) (if (Ui.isLight) Ui.SAGE_BORDER else Color.parseColor("#2C3F28")) else Ui.LINE,
                                 Ui.dp(ctx, 1).coerceAtLeast(1)
                             )
-                            setPadding(Ui.dp(ctx, 9), Ui.dp(ctx, 4), Ui.dp(ctx, 9), Ui.dp(ctx, 4))
+                            setPadding(Ui.dp(ctx, 8), Ui.dp(ctx, 3), Ui.dp(ctx, 8), Ui.dp(ctx, 3))
                         }))
                     })
                 }
-
-                // الجلسات اللي من غير تاسك مسمّى.
-                val untitled = sessionsByDate[date].orEmpty().filter { it.task.isBlank() }
                 for (s in untitled) {
                     val label = if (s.partial) "Focus session \u00B7 Partial" else "Focus session"
-                    logCard.addView(LinearLayout(ctx).apply {
+                    dayTasksHost.addView(LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(0, Ui.dp(ctx, 4), 0, Ui.dp(ctx, 4))
+                        setPadding(0, Ui.dp(ctx, 3), 0, Ui.dp(ctx, 3))
                         addView(Ui.noBreak(TextView(ctx).apply {
                             text = label
                             typeface = Ui.SANS
-                            textSize = 13f
+                            textSize = 12f
                             setTextColor(Ui.MUTED)
                         }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                         addView(Ui.noBreak(TextView(ctx).apply {
                             text = Ui.formatDuration(s.minutes)
                             typeface = Ui.SANS_MEDIUM
-                            textSize = 12f
+                            textSize = 11.5f
                             setTextColor(Ui.TEXT)
                         }))
                     })
                 }
             }
-        }
-        body.addView(logCard, cardLp(ctx, 12))
+            bindSelectedDay(gridDays.lastOrNull())
+            addView(ActivityHeatmapView(ctx, gridDays, goalMinutes) { day -> bindSelectedDay(day) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(ctx, 12f))
+                setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 9), Ui.dp(ctx, 12), Ui.dp(ctx, 9))
+                addView(hmInfoTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(dayTasksHost)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(ctx, 10)
+            })
+        }, cardLp(ctx, 12))
         return scroll
     }
 

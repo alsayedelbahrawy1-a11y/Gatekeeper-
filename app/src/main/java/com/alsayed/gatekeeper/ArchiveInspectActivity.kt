@@ -132,7 +132,8 @@ class ArchiveInspectActivity : Activity() {
         }
 
         val isLand = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val view3dH = if (isLand) (resources.displayMetrics.heightPixels * 0.44f).roundToInt().coerceAtLeast(Ui.dp(this, 180)) else Ui.dp(this, 380)
+        val usableH = Ui.usableHeightPx(this)
+        val view3dH = if (isLand) (usableH * 0.44f).roundToInt().coerceAtLeast(Ui.dp(this, 180)) else Ui.dp(this, 380)
 
         var loaded3d = false
         if (ArchiveCatalog.hasModelAsset(this, trophy.model)) {
@@ -220,18 +221,11 @@ class ArchiveInspectActivity : Activity() {
         cardHost.addView(sheen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         attachFoilTilt(cardHost, sheen)
 
-        // الكارت بياخد عرضه من طول الشاشة المتاح بنسبة الطابع، فالطابع هو اللي بيملا الشاشة.
-        val dm = resources.displayMetrics
-        val contentW = dm.widthPixels - Ui.dp(this, 40)
-        val targetH = dm.heightPixels * 0.56f
-        val cardW = minOf(contentW, (targetH / MonthlyStampView.BOX_ASPECT).toInt()).coerceAtLeast(Ui.dp(this, 200))
-        midBody.addView(FrameLayout(this).apply {
-            addView(cardHost, FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        midBody.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-
-        midBody.addView(LinearLayout(this).apply {
+        val isLandS = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val usableW = Ui.usableWidthPx(this)
+        val usableH = Ui.usableHeightPx(this)
+        val padH = Ui.dimenPx(this, R.dimen.screen_pad_h)
+        val metaCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
             setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12))
@@ -255,7 +249,30 @@ class ArchiveInspectActivity : Activity() {
                 setTextColor(Ui.MUTED)
                 setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
             })
-        })
+        }
+        if (isLandS) {
+            val targetH = (usableH - Ui.dp(this, 138)).coerceAtLeast(Ui.dp(this, 140))
+            val cardW = (targetH / MonthlyStampView.BOX_ASPECT).toInt().coerceIn(Ui.dp(this, 110), (usableW * 0.42f).toInt())
+            midBody.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(FrameLayout(this@ArchiveInspectActivity).apply {
+                    addView(cardHost, FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+                }, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@ArchiveInspectActivity, 16)
+                })
+                addView(metaCard, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        } else {
+            val contentW = (usableW - padH * 2).coerceAtLeast(Ui.dp(this, 180))
+            val targetH = usableH * 0.54f
+            val cardW = minOf(contentW, (targetH / MonthlyStampView.BOX_ASPECT).toInt()).coerceAtLeast(Ui.dp(this, 180))
+            midBody.addView(FrameLayout(this).apply {
+                addView(cardHost, FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            midBody.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+            midBody.addView(metaCard)
+        }
         midScroll.addView(midBody)
         root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(Ui.creamButton(this, "Close") { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
@@ -288,7 +305,8 @@ class ArchiveInspectActivity : Activity() {
             setRelief(relief)
         }
         val isLandW = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val atlasH = if (isLandW) minOf(Ui.dp(this, 220), (resources.displayMetrics.heightPixels * 0.44f).toInt()) else Ui.dp(this, 300)
+        val usableH = Ui.usableHeightPx(this)
+        val atlasH = if (isLandW) minOf(Ui.dp(this, 220), (usableH * 0.44f).toInt()) else Ui.dp(this, 300)
         cardHost.addView(atlas, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, atlasH))
         midBody.addView(cardHost)
 

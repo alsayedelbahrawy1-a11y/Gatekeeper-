@@ -986,7 +986,7 @@ class BlockActivity : Activity() {
                 setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.18f)
                 background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11))
-                maxWidth = (resources.displayMetrics.widthPixels * 0.84f).toInt()
+                maxWidth = (Ui.usableWidthPx(this@BlockActivity) * 0.84f).toInt()
                 Ui.applySmartDirection(this, text)
             })
         }
@@ -1005,7 +1005,7 @@ class BlockActivity : Activity() {
                 setLineSpacing(Ui.dpf(this@BlockActivity, 2f), 1.15f)
                 background = Ui.roundRect(Ui.USER_BUBBLE_BG, Ui.dpf(this@BlockActivity, 18f))
                 setPadding(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11))
-                maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+                maxWidth = (Ui.usableWidthPx(this@BlockActivity) * 0.82f).toInt()
                 Ui.applySmartDirection(this, text)
             })
         }
@@ -1024,7 +1024,7 @@ class BlockActivity : Activity() {
                 setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.15f)
                 background = Ui.roundRect(Ui.ERROR_BG, Ui.dpf(this@BlockActivity, 18f), Ui.ERROR_LINE, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11))
-                maxWidth = (resources.displayMetrics.widthPixels * 0.84f).toInt()
+                maxWidth = (Ui.usableWidthPx(this@BlockActivity) * 0.84f).toInt()
                 Ui.applySmartDirection(this, text)
             })
         }

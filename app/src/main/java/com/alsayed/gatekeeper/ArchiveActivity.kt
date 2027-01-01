@@ -3,6 +3,7 @@ package com.alsayed.gatekeeper
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -90,16 +91,17 @@ class ArchiveActivity : Activity() {
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.3f)
         }
 
+        val padH = Ui.dimenPx(this@ArchiveActivity, R.dimen.archive_pad_h)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(this@ArchiveActivity, 18), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 18), Ui.dp(this@ArchiveActivity, 8))
+            setPadding(padH, Ui.dp(this@ArchiveActivity, 12), padH, Ui.dp(this@ArchiveActivity, 8))
             addView(Ui.circleIconButton(this@ArchiveActivity, IconKind.CLOSE, 36, 15) { finish() })
             addView(LinearLayout(this@ArchiveActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@ArchiveActivity, 10), 0, 0, 0)
                 addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
-                    text = "The Archive"
+                    text = "Archive"
                     typeface = Ui.SERIF
                     textSize = 20f
                     setTextColor(Ui.TEXT)
@@ -153,7 +155,7 @@ class ArchiveActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 99f), Ui.LINE, hairline())
             setPadding(Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3))
         }
-        val tabs = listOf("Library", "Ledger")
+        val tabs = listOf("Books", "Ledger")
         tabs.forEachIndexed { idx, label ->
             val active = activeTab == idx
             val tv = Ui.noBreak(TextView(this).apply {
@@ -175,8 +177,8 @@ class ArchiveActivity : Activity() {
             segWrap.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(segWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = Ui.dp(this@ArchiveActivity, 20)
-            marginEnd = Ui.dp(this@ArchiveActivity, 20)
+            marginStart = padH
+            marginEnd = padH
             bottomMargin = Ui.dp(this@ArchiveActivity, 10)
         })
 
@@ -197,9 +199,10 @@ class ArchiveActivity : Activity() {
             root.addView(viewer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         } else {
             val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+            val bodyPadH = Ui.dimenPx(this@ArchiveActivity, R.dimen.screen_pad_h)
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 4), Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 32))
+                setPadding(bodyPadH, Ui.dp(this@ArchiveActivity, 4), bodyPadH, Ui.dp(this@ArchiveActivity, 32))
             }
             when (activeTab) {
                 0 -> buildStampsTab(body)
@@ -242,9 +245,6 @@ class ArchiveActivity : Activity() {
             clipToOutline = true
             addView(shelfScroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
-        body.addView(shelfFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-        })
 
         // 3/4 pulled-out hardcover preview
         val sealedCount = selectedBook.notebookSealed.count { it }
@@ -299,9 +299,27 @@ class ArchiveActivity : Activity() {
                 }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        body.addView(pulledCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-        })
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (isLand) {
+            val topPair = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(shelfFrame, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f).apply {
+                    marginEnd = Ui.dp(this@ArchiveActivity, 12)
+                })
+                addView(pulledCard, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            body.addView(topPair, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+            })
+        } else {
+            body.addView(shelfFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+            })
+            body.addView(pulledCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+            })
+        }
 
         // Annual slipcase (JAN..DEC for the selected book's calendar year)
         val yearSlots = BookShelfStore.loadYearSlots(this, selectedBook.year, shelfBooks)

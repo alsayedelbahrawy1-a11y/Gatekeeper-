@@ -450,7 +450,7 @@ object HadithTicket {
             setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (activity.resources.displayMetrics.heightPixels * 0.56f).roundToInt()
+                (Ui.usableHeightPx(activity) * 0.56f).roundToInt()
             ).apply {
                 topMargin = Ui.dp(activity, 12)
             }
@@ -513,7 +513,7 @@ object HadithTicket {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (activity.resources.displayMetrics.heightPixels * 0.56f).roundToInt()
+                (Ui.usableHeightPx(activity) * 0.56f).roundToInt()
             ).apply {
                 topMargin = Ui.dp(activity, 12)
             }

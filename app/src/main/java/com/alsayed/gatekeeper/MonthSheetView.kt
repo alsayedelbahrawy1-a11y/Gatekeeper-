@@ -34,12 +34,12 @@ class MonthSheetView(context: Context) : View(context) {
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x1AFFFFFF
         style = Paint.Style.STROKE
-        strokeWidth = 1f
+        strokeWidth = Ui.dpf(context, 0.75f).coerceAtLeast(1f)
     }
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF6E6A61.toInt()
-        textSize = 18f
+        textSize = Ui.dpf(context, 11f)
         typeface = android.graphics.Typeface.MONOSPACE
     }
 

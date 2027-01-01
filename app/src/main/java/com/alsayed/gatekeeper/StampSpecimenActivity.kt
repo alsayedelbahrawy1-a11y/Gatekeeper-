@@ -1,6 +1,7 @@
 package com.alsayed.gatekeeper
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -25,11 +26,12 @@ class StampSpecimenActivity : Activity() {
             emptyList()
         }
 
+        val padH = Ui.dimenPx(this@StampSpecimenActivity, R.dimen.archive_pad_h)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.32f)
-            setPadding(Ui.dp(this@StampSpecimenActivity, 18), Ui.dp(this@StampSpecimenActivity, 14), Ui.dp(this@StampSpecimenActivity, 18), Ui.dp(this@StampSpecimenActivity, 26))
+            setPadding(padH, Ui.dp(this@StampSpecimenActivity, 14), padH, Ui.dp(this@StampSpecimenActivity, 26))
         }
 
         root.addView(buildTopRow(specs.size))
@@ -45,9 +47,29 @@ class StampSpecimenActivity : Activity() {
             })
         }
 
-        val widthPx = resources.displayMetrics.widthPixels - Ui.dp(this, 36)
-        for (spec in specs) {
-            root.addView(buildStampCard(spec, widthPx))
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val usableW = Ui.usableWidthPx(this)
+        val usableH = Ui.usableHeightPx(this)
+        val gap = Ui.dimenPx(this, R.dimen.specimen_gap)
+        val contentW = (usableW - padH * 2).coerceAtLeast(Ui.dp(this, 180))
+        if (isLand) {
+            val colW = ((contentW - gap) / 2).coerceAtLeast(Ui.dp(this, 140))
+            val maxH = (usableH * 0.68f).toInt().coerceAtLeast(Ui.dp(this, 140))
+            for (pair in specs.chunked(2)) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                pair.forEachIndexed { idx, spec ->
+                    row.addView(buildStampCard(spec, colW, maxH), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (idx == 0 && pair.size > 1) marginEnd = gap
+                    })
+                }
+                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                root.addView(row)
+            }
+        } else {
+            val maxH = (usableH * 0.72f).toInt().coerceAtLeast(Ui.dp(this, 180))
+            for (spec in specs) {
+                root.addView(buildStampCard(spec, contentW, maxH))
+            }
         }
 
         val scroll = ScrollView(this).apply {
@@ -84,10 +106,13 @@ class StampSpecimenActivity : Activity() {
         }
     }
 
-    private fun buildStampCard(spec: StampSpec, widthPx: Int): LinearLayout {
-        val heightPx = (widthPx * SessionStamp.aspect(spec.format)).toInt().coerceAtLeast(1)
+    private fun buildStampCard(spec: StampSpec, widthPx: Int, maxHeightPx: Int): LinearLayout {
+        val aspect = SessionStamp.aspect(spec.format)
+        val rawH = (widthPx * aspect).toInt().coerceAtLeast(1)
+        val heightPx = minOf(rawH, maxHeightPx)
+        val renderW = if (rawH > maxHeightPx) (heightPx / aspect).toInt().coerceAtLeast(1) else widthPx
         val bmp = try {
-            SessionStamp.bitmap(spec, widthPx, heightPx)
+            SessionStamp.bitmap(spec, renderW, heightPx)
         } catch (_: Throwable) {
             null
         }
@@ -96,7 +121,7 @@ class StampSpecimenActivity : Activity() {
             setPadding(0, 0, 0, Ui.dp(this@StampSpecimenActivity, 16))
             addView(ImageView(this@StampSpecimenActivity).apply {
                 setImageBitmap(bmp)
-                scaleType = ImageView.ScaleType.FIT_XY
+                scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = spec.task
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, heightPx))
             addView(LinearLayout(this@StampSpecimenActivity).apply {

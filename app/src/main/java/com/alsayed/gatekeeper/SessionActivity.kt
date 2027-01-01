@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -563,8 +564,71 @@ class SessionActivity : Activity() {
         return row
     }
 
+    private fun bindPortraitSafeZone(
+        root: View,
+        scene: View,
+        heroBlock: View,
+        controls: View,
+        applyZone: (topPx: Float, bottomPx: Float) -> Unit
+    ) {
+        val sceneLoc = IntArray(2)
+        val heroLoc = IntArray(2)
+        val ctrlLoc = IntArray(2)
+        val sync = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            if (scene.height <= 0 || heroBlock.height <= 0 || controls.height <= 0) return@Runnable
+            scene.getLocationInWindow(sceneLoc)
+            heroBlock.getLocationInWindow(heroLoc)
+            controls.getLocationInWindow(ctrlLoc)
+            val topPx = (heroLoc[1] + heroBlock.height - sceneLoc[1] + Ui.dp(this, 14)).toFloat().coerceAtLeast(0f)
+            val bottomPx = (sceneLoc[1] + scene.height - ctrlLoc[1] + Ui.dp(this, 10)).toFloat().coerceAtLeast(0f)
+            applyZone(topPx, bottomPx)
+        }
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            root.post(sync)
+        }
+        root.addOnLayoutChangeListener(listener)
+        heroBlock.addOnLayoutChangeListener(listener)
+        controls.addOnLayoutChangeListener(listener)
+        root.post(sync)
+    }
+
+    private fun bindLandscapeSafeZone(
+        root: View,
+        scene: View,
+        header: View,
+        heroBlock: View,
+        bottomRow: View,
+        applyZone: (topPx: Float, leftPx: Float, bottomPx: Float) -> Unit
+    ) {
+        val sceneLoc = IntArray(2)
+        val headLoc = IntArray(2)
+        val heroLoc = IntArray(2)
+        val botLoc = IntArray(2)
+        val sync = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            if (scene.width <= 0 || scene.height <= 0 || heroBlock.width <= 0) return@Runnable
+            scene.getLocationInWindow(sceneLoc)
+            header.getLocationInWindow(headLoc)
+            heroBlock.getLocationInWindow(heroLoc)
+            bottomRow.getLocationInWindow(botLoc)
+            val topPx = (headLoc[1] + header.height - sceneLoc[1] + Ui.dp(this, 6)).toFloat().coerceAtLeast(0f)
+            val leftPx = (heroLoc[0] + heroBlock.width - sceneLoc[0] + Ui.dp(this, 16)).toFloat().coerceAtLeast(0f)
+            val bottomPx = (sceneLoc[1] + scene.height - botLoc[1] + Ui.dp(this, 6)).toFloat().coerceAtLeast(0f)
+            applyZone(topPx, leftPx, bottomPx)
+        }
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            root.post(sync)
+        }
+        root.addOnLayoutChangeListener(listener)
+        header.addOnLayoutChangeListener(listener)
+        heroBlock.addOnLayoutChangeListener(listener)
+        bottomRow.addOnLayoutChangeListener(listener)
+        root.post(sync)
+    }
+
     private fun renderActive() {
-        barTotalWidthPx = Ui.dp(this, 168)
+        barTotalWidthPx = Ui.dp(this, if (isLandscape()) 148 else 168)
         keepScreenOn(true)
         breakOverlay = null
         breakFinishedUiShown = false
@@ -594,10 +658,11 @@ class SessionActivity : Activity() {
     }
 
     private fun buildActivePortrait(scene: SessionSceneView): View {
+        val padH = Ui.dimenPx(this@SessionActivity, R.dimen.session_pad_h)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 30))
+            setPadding(padH, Ui.dp(this@SessionActivity, 16), padH, Ui.dp(this@SessionActivity, 28))
         }
 
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
@@ -650,8 +715,7 @@ class SessionActivity : Activity() {
         root.addView(header)
         chromeViews.add(header)
 
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.30f))
-
+        val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
         val mark = MeridianMarkView(
             this,
             if (Prefs.isSessionPaused(this)) MeridianState.PAUSED else MeridianState.ACTIVE,
@@ -662,7 +726,8 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 66f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
+            includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
@@ -673,7 +738,7 @@ class SessionActivity : Activity() {
             textSize = 13f
             setTextColor(sessionSubColor())
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
+            setPadding(0, Ui.dp(this@SessionActivity, 6), 0, Ui.dp(this@SessionActivity, 10))
             Ui.noBreak(this)
         }
         subtitleTv = sub
@@ -681,19 +746,16 @@ class SessionActivity : Activity() {
         val track = buildTrack()
         val controls = buildSessionControls()
 
-        val midScroll = ScrollView(this).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-        }
-        val midBody = LinearLayout(this).apply {
+        // الساعة في النطاق العلوي فوق الأنيميشن عشان الاتنين ميغطوش على بعض خالص.
+        val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
-            setPadding(0, Ui.dp(this@SessionActivity, 10), 0, Ui.dp(this@SessionActivity, 10))
-            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 88), Ui.dp(this@SessionActivity, 88)).apply {
+            setPadding(0, Ui.dp(this@SessionActivity, 14), 0, Ui.dp(this@SessionActivity, 8))
+            addView(mark, LinearLayout.LayoutParams(markPx, markPx).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = Ui.dp(this@SessionActivity, 12)
+                bottomMargin = Ui.dp(this@SessionActivity, 8)
             })
             addView(countdownTv)
             addView(sub)
@@ -701,13 +763,15 @@ class SessionActivity : Activity() {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
         }
-        midScroll.addView(midBody)
-        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val artSpace = View(this).apply {
+            isClickable = true
+            setOnClickListener { toggleSessionChrome() }
+        }
+        root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(artSpace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(controls)
 
-        root.post {
-            scene.setBottomInset((root.height - controls.top).toFloat().coerceAtLeast(0f))
-        }
+        bindPortraitSafeZone(root, scene, heroBlock, controls) { t, b -> scene.setSafeZone(t, 0f, b) }
         chromeViews.add(sub)
         chromeViews.add(track)
         chromeViews.add(controls)
@@ -1059,10 +1123,11 @@ class SessionActivity : Activity() {
     }
 
     private fun buildFlowPortrait(scene: FlowSceneView): View {
+        val padH = Ui.dimenPx(this@SessionActivity, R.dimen.session_pad_h)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 22), Ui.dp(this@SessionActivity, 30))
+            setPadding(padH, Ui.dp(this@SessionActivity, 16), padH, Ui.dp(this@SessionActivity, 28))
         }
 
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1106,8 +1171,7 @@ class SessionActivity : Activity() {
         root.addView(header)
         chromeViews.add(header)
 
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.30f))
-
+        val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
         val mark = MeridianMarkView(
             this,
             if (Prefs.isFlowPaused(this)) MeridianState.PAUSED else MeridianState.FLOW,
@@ -1118,7 +1182,8 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 66f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
+            includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
@@ -1129,42 +1194,45 @@ class SessionActivity : Activity() {
             textSize = 13f
             setTextColor(flowSubColor())
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@SessionActivity, 8), 0, Ui.dp(this@SessionActivity, 14))
+            setPadding(0, Ui.dp(this@SessionActivity, 6), 0, Ui.dp(this@SessionActivity, 8))
             Ui.noBreak(this)
         }
         subtitleTv = sub
-        val midScroll = ScrollView(this).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-        }
-        val midBody = LinearLayout(this).apply {
+        // الساعة فوق والخلفية المتحركة للفلو تحتها في مساحتها الخاصة.
+        val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
-            setPadding(0, Ui.dp(this@SessionActivity, 10), 0, Ui.dp(this@SessionActivity, 10))
-            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 88), Ui.dp(this@SessionActivity, 88)).apply {
+            setPadding(0, Ui.dp(this@SessionActivity, 14), 0, Ui.dp(this@SessionActivity, 8))
+            addView(mark, LinearLayout.LayoutParams(markPx, markPx).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = Ui.dp(this@SessionActivity, 12)
+                bottomMargin = Ui.dp(this@SessionActivity, 8)
             })
             addView(countdownTv)
             addView(sub)
         }
-        midScroll.addView(midBody)
-        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val artSpace = View(this).apply {
+            isClickable = true
+            setOnClickListener { toggleSessionChrome() }
+        }
+        root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(artSpace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val controls = buildFlowControls()
         root.addView(controls)
+        bindPortraitSafeZone(root, scene, heroBlock, controls) { t, b -> scene.setSafeZone(t, 0f, b) }
         chromeViews.add(sub)
         chromeViews.add(controls)
         return root
     }
 
     private fun buildFlowLandscape(scene: FlowSceneView): View {
+        val padH = Ui.dimenPx(this@SessionActivity, R.dimen.session_pad_h)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 10))
+            setPadding(padH, Ui.dp(this@SessionActivity, 8), padH, Ui.dp(this@SessionActivity, 10))
         }
 
         val header = TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
@@ -1203,6 +1271,7 @@ class SessionActivity : Activity() {
         root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         chromeViews.add(header)
 
+        val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
         val mark = MeridianMarkView(
             this,
             if (Prefs.isFlowPaused(this)) MeridianState.PAUSED else MeridianState.FLOW,
@@ -1213,7 +1282,7 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 48f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
             includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
@@ -1229,24 +1298,28 @@ class SessionActivity : Activity() {
             Ui.noBreak(this)
         }
         subtitleTv = sub
-        val midScroll = ScrollView(this).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-        }
-        val midBody = LinearLayout(this).apply {
+        val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
-            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 4))
-            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 56), Ui.dp(this@SessionActivity, 56)).apply {
+            setPadding(0, Ui.dp(this@SessionActivity, 4), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 4))
+            addView(mark, LinearLayout.LayoutParams(markPx, markPx).apply {
                 bottomMargin = Ui.dp(this@SessionActivity, 4)
             })
             addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        midScroll.addView(midBody)
-        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val midRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+            addView(View(this@SessionActivity).apply {
+                isClickable = true
+                setOnClickListener { toggleSessionChrome() }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        }
+        root.addView(midRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1258,6 +1331,7 @@ class SessionActivity : Activity() {
             })
         }
         root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        bindLandscapeSafeZone(root, scene, header, heroBlock, bottomRow) { t, l, b -> scene.setSafeZone(t, l, b) }
         chromeViews.add(sub)
         chromeViews.add(bottomRow)
         return root
@@ -1541,11 +1615,12 @@ class SessionActivity : Activity() {
     }
 
     private fun buildActiveLandscape(scene: SessionSceneView): View {
+        val padH = Ui.dimenPx(this@SessionActivity, R.dimen.session_pad_h)
         val totalMin = Prefs.getSessionMinutes(this).coerceAtLeast(1)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 8), Ui.dp(this@SessionActivity, 28), Ui.dp(this@SessionActivity, 10))
+            setPadding(padH, Ui.dp(this@SessionActivity, 8), padH, Ui.dp(this@SessionActivity, 10))
         }
 
         // في اللاندسكيب، TitleHeaderRow بيسيب الاتنين في صف واحد لو المكان كافي:
@@ -1586,6 +1661,7 @@ class SessionActivity : Activity() {
         root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         chromeViews.add(header)
 
+        val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
         val mark = MeridianMarkView(
             this,
             if (Prefs.isSessionPaused(this)) MeridianState.PAUSED else MeridianState.ACTIVE,
@@ -1596,7 +1672,7 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 48f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
             includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
@@ -1614,25 +1690,29 @@ class SessionActivity : Activity() {
         subtitleTv = sub
 
         val track = buildTrack()
-        val midScroll = ScrollView(this).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-        }
-        val midBody = LinearLayout(this).apply {
+        val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
-            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 4))
-            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 56), Ui.dp(this@SessionActivity, 56)).apply {
+            setPadding(0, Ui.dp(this@SessionActivity, 4), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 4))
+            addView(mark, LinearLayout.LayoutParams(markPx, markPx).apply {
                 bottomMargin = Ui.dp(this@SessionActivity, 4)
             })
             addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this@SessionActivity, 3)))
         }
-        midScroll.addView(midBody)
-        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val midRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+            addView(View(this@SessionActivity).apply {
+                isClickable = true
+                setOnClickListener { toggleSessionChrome() }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        }
+        root.addView(midRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         chromeViews.add(sub)
         chromeViews.add(track)
 
@@ -1651,9 +1731,7 @@ class SessionActivity : Activity() {
         root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         chromeViews.add(bottomRow)
 
-        root.post {
-            scene.setBottomInset((root.height - bottomRow.top).toFloat().coerceAtLeast(0f))
-        }
+        bindLandscapeSafeZone(root, scene, header, heroBlock, bottomRow) { t, l, b -> scene.setSafeZone(t, l, b) }
 
         return root
     }

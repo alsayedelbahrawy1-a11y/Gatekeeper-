@@ -106,7 +106,7 @@ class DispatchActivity : Activity() {
         })
         midScroll.addView(midBox)
         root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(Ui.creamButton(this, "Open The Archive") {
+        root.addView(Ui.creamButton(this, "Open Archive") {
             startActivity(Intent(this, ArchiveActivity::class.java))
             finish()
         })
@@ -205,7 +205,7 @@ class DispatchActivity : Activity() {
         }
 
         if (spec != null) {
-            val stampW = (resources.displayMetrics.widthPixels - Ui.dp(this, 68)).coerceAtLeast(1)
+            val stampW = (Ui.usableWidthPx(this) - Ui.dp(this, 68)).coerceAtLeast(Ui.dp(this, 180))
             val stampH = (stampW * SessionStamp.aspect(spec.format)).toInt().coerceAtLeast(1)
             val bmp = try {
                 SessionStamp.bitmap(spec, stampW, stampH)

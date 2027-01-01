@@ -54,6 +54,9 @@ class FlowSceneView(context: Context) : View(context) {
     private var frameScheduled: Boolean = false
     private var simTime: Float = 0f
     private var lastFrameMs: Long = 0L
+    private var topSafePx: Float = 0f
+    private var leftSafePx: Float = 0f
+    private var bottomInsetPx: Float = 0f
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -158,6 +161,19 @@ class FlowSceneView(context: Context) : View(context) {
         removeCallbacks(frameRunnable)
     }
 
+    /** يحدّد منطقة الأمان للعداد عشان أنيميشن الفلو يعيش في منطقته المنفصلة من غير تداخل. */
+    fun setSafeZone(topPx: Float, leftPx: Float, bottomPx: Float) {
+        val t = if (topPx < 0f) 0f else topPx
+        val l = if (leftPx < 0f) 0f else leftPx
+        val b = if (bottomPx < 0f) 0f else bottomPx
+        if (t != topSafePx || l != leftSafePx || b != bottomInsetPx) {
+            topSafePx = t
+            leftSafePx = l
+            bottomInsetPx = b
+            invalidate()
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         startAnimating()
@@ -213,9 +229,14 @@ class FlowSceneView(context: Context) : View(context) {
     private fun drawRipples(canvas: Canvas, w: Float, h: Float, d: Float) {
         val isLand = w > h
         val s = min(w, h) / (if (isLand) 340f else 360f)
-        val cx = w * (if (isLand) 0.68f else 0.50f)
-        val cy = h * (if (isLand) 0.50f else 0.65f)
-        val maxR = (if (isLand) min(h * 0.62f, w * 0.30f) else min(w, h) * 0.48f) * (0.9f + d * 0.22f)
+        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
+        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.40f)
+        val artBottom = (h - bottomInsetPx).coerceAtLeast(artTop + 100f)
+        val artW = (w - artLeft).coerceAtLeast(100f)
+        val artH = (artBottom - artTop).coerceAtLeast(100f)
+        val cx = artLeft + artW * 0.50f
+        val cy = artTop + artH * 0.50f
+        val maxR = min(artW * 0.44f, artH * 0.44f) * (0.94f + d * 0.06f)
 
         bgPaint.color = if (darkMode) Color.parseColor("#0B0D0A") else Color.parseColor("#E9EEE2")
         canvas.drawRect(0f, 0f, w, h, bgPaint)
@@ -267,15 +288,20 @@ class FlowSceneView(context: Context) : View(context) {
     private fun drawEmber(canvas: Canvas, w: Float, h: Float, d: Float) {
         val isLand = w > h
         val s = min(w, h) / (if (isLand) 340f else 360f)
-        val cx = w * (if (isLand) 0.69f else 0.50f)
-        val cy = h * (if (isLand) 0.52f else 0.66f)
+        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
+        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.40f)
+        val artBottom = (h - bottomInsetPx).coerceAtLeast(artTop + 100f)
+        val artW = (w - artLeft).coerceAtLeast(100f)
+        val artH = (artBottom - artTop).coerceAtLeast(100f)
+        val cx = artLeft + artW * 0.50f
+        val cy = artTop + artH * 0.72f
 
         bgPaint.color = if (darkMode) Color.parseColor("#0B0D0A") else Color.parseColor("#EEEBE1")
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
         val br = 0.5f + 0.5f * (sin(simTime * 0.78f) * 0.72f + sin(simTime * 0.31f) * 0.28f)
         val spread = 1f + d * 0.55f
-        val wideR = (150f + br * 18f) * spread * s
+        val wideR = min((150f + br * 18f) * spread * s, min(artW * 0.44f, artH * 0.48f))
 
         fillPaint.shader = cachedRadial(
             "emb:${w.toInt()}:${h.toInt()}:$darkMode:${q(d)}:${q(br)}",
@@ -292,6 +318,7 @@ class FlowSceneView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
 
+        val ringSpan = min((88f + d * 42f) * s, min(artW * 0.40f, artH * 0.40f))
         for (k in 0 until 2) {
             val hp = (simTime * 0.15f + k * 0.5f) % 1f
             val env = sin(hp * PI.toFloat()).coerceIn(0f, 1f)
@@ -301,14 +328,16 @@ class FlowSceneView(context: Context) : View(context) {
                 Color.argb((env * 0.16f * 255).toInt(), 148, 102, 38)
             }
             strokePaint.strokeWidth = 0.9f * s
-            canvas.drawCircle(cx, cy - hp * 8f * s, (12f + hp * (88f + d * 42f)) * s, strokePaint)
+            canvas.drawCircle(cx, cy - hp * min(8f * s, artH * 0.04f), min(12f * s, ringSpan * 0.25f) + hp * ringSpan, strokePaint)
         }
 
+        val maxRise = artH * 0.62f
+        val emberSpanX = artW * (if (isLand) 0.42f else 0.52f)
         val count = (10 + d * 12f).roundToInt().coerceAtMost(emberX.size)
         for (i in 0 until count) {
             val p = (emberT[i] + simTime * emberSp[i]) % 1f
-            val mx = cx + emberX[i] * (if (isLand) w * 0.32f else w * 0.52f) + sin(simTime * 0.85f + i) * emberSway[i] * 0.65f * s
-            val my = cy - p * h * (if (isLand) 0.42f else 0.30f)
+            val mx = cx + emberX[i] * emberSpanX + sin(simTime * 0.85f + i) * emberSway[i] * 0.65f * s
+            val my = cy - p * maxRise
             val env = sin(p * PI.toFloat()).coerceIn(0f, 1f)
             fillPaint.color = if (darkMode) {
                 Color.argb((env * (0.48f + d * 0.22f) * 255).toInt(), 250, 238, 206)
@@ -318,7 +347,7 @@ class FlowSceneView(context: Context) : View(context) {
             canvas.drawCircle(mx, my, emberR[i] * 0.8f * s * (1f - p * 0.35f), fillPaint)
         }
 
-        val coreHaloR = ((38f + br * 9f) * s * (1f + d * 0.22f)).coerceAtLeast(1f)
+        val coreHaloR = min(((38f + br * 9f) * s * (1f + d * 0.22f)), artH * 0.34f).coerceAtLeast(1f)
         fillPaint.shader = if (darkMode) emberCoreDark else emberCoreLight
         canvas.save()
         canvas.translate(cx, cy)

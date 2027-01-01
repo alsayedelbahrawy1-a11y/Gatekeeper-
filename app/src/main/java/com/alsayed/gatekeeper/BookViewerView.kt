@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -197,7 +198,8 @@ class BookViewerView(
     init {
         orientation = VERTICAL
         layoutDirection = LAYOUT_DIRECTION_LTR
-        setPadding(Ui.dp(context, 16), Ui.dp(context, 2), Ui.dp(context, 16), Ui.dp(context, 14))
+        val padH = Ui.dimenPx(context, R.dimen.book_viewer_pad_h)
+        setPadding(padH, Ui.dp(context, 2), padH, Ui.dp(context, 14))
 
         // Top bar: Back to shelf + Cover / Front / W1–W4 quick-jump chips
         val topBar = LinearLayout(context).apply {
@@ -359,6 +361,11 @@ class BookViewerView(
     }
 
     private fun buildClothCover(): View {
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val coverScroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = true
+        }
         val coverFrame = FrameLayout(context).apply {
             background = ClothCoverDrawable(context, summary)
             isClickable = true
@@ -367,7 +374,12 @@ class BookViewerView(
         val col = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(Ui.dp(context, 38), Ui.dp(context, 28), Ui.dp(context, 24), Ui.dp(context, 26))
+            setPadding(
+                Ui.dp(context, 38),
+                Ui.dp(context, if (isLand) 14 else 28),
+                Ui.dp(context, 24),
+                Ui.dp(context, if (isLand) 14 else 26)
+            )
         }
         col.addView(Ui.noBreak(TextView(context).apply {
             text = "${summary.shortName} ${summary.year}"
@@ -382,14 +394,14 @@ class BookViewerView(
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = Ui.roundRect(Color.argb(56, 0, 0, 0), Ui.dpf(context, 8f), Color.argb(72, 226, 190, 120), hairline())
-            setPadding(Ui.dp(context, 16), Ui.dp(context, 28), Ui.dp(context, 16), Ui.dp(context, 28))
-            addView(CrestGlyphView(context, 0xFFE2BE78.toInt()), LayoutParams(Ui.dp(context, 42), Ui.dp(context, 42)).apply {
-                bottomMargin = Ui.dp(context, 12)
+            setPadding(Ui.dp(context, 16), Ui.dp(context, if (isLand) 14 else 28), Ui.dp(context, 16), Ui.dp(context, if (isLand) 14 else 28))
+            addView(CrestGlyphView(context, 0xFFE2BE78.toInt()), LayoutParams(Ui.dp(context, if (isLand) 30 else 42), Ui.dp(context, if (isLand) 30 else 42)).apply {
+                bottomMargin = Ui.dp(context, if (isLand) 6 else 12)
             })
             addView(Ui.noBreak(TextView(context).apply {
                 text = summary.fullName.substringBefore(" ")
                 typeface = Typeface.create(Ui.SERIF, Typeface.BOLD)
-                textSize = 29f
+                textSize = if (isLand) 22f else 29f
                 setTextColor(0xFFF4DE9A.toInt())
             }))
             addView(Ui.noBreak(TextView(context).apply {
@@ -426,7 +438,8 @@ class BookViewerView(
         }), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         coverFrame.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        return coverFrame
+        coverScroll.addView(coverFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        return coverScroll
     }
 
     private fun buildFrontispiece(): View {
@@ -515,7 +528,7 @@ class BookViewerView(
                 val keptSpec = keptId?.let { id -> keptSpecsAll.firstOrNull { it.sessionId == id } }
                 val cell = FrameLayout(context).apply {
                     background = if (keptSpec != null) {
-                        Ui.roundRect(0xFF1A1C18.toInt(), Ui.dpf(context, 8f), Ui.LINE, hairline())
+                        Ui.roundRect(Ui.SURFACE_2, Ui.dpf(context, 8f), Ui.LINE_STRONG, hairline())
                     } else {
                         GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
@@ -527,7 +540,7 @@ class BookViewerView(
                     setPadding(Ui.dp(context, 3), Ui.dp(context, 3), Ui.dp(context, 3), Ui.dp(context, 3))
                 }
                 if (keptSpec != null) {
-                    val cw = ((resources.displayMetrics.widthPixels - Ui.dp(context, 120)) / 4).coerceAtLeast(Ui.dp(context, 56))
+                    val cw = ((Ui.usableWidthPx(context) - Ui.dp(context, 120)) / 4).coerceAtLeast(Ui.dp(context, 56))
                     val ch = (cw * SessionStamp.aspect(keptSpec.format)).roundToInt().coerceAtLeast(1)
                     val bmp = try {
                         SessionStamp.bitmap(keptSpec, cw, ch)
@@ -708,8 +721,9 @@ class BookViewerView(
             }
         }
 
-        val innerW = (resources.displayMetrics.widthPixels - Ui.dp(context, 66)).coerceAtLeast(Ui.dp(context, 200))
-        val useTwoColPortrait = summary.format == BookFormat.PORTRAIT &&
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val innerW = (Ui.usableWidthPx(context) - Ui.dp(context, 66)).coerceAtLeast(Ui.dp(context, 200))
+        val useTwoColPortrait = (summary.format == BookFormat.PORTRAIT || isLand) &&
             entries.all { it.second == null } && entries.size > 1
 
         if (useTwoColPortrait) {
@@ -731,7 +745,7 @@ class BookViewerView(
                 if (b != null) {
                     val mount = LinearLayout(context).apply {
                         orientation = VERTICAL
-                        background = Ui.roundRect(0xFF1E201C.toInt(), Ui.dpf(context, 10f), Ui.GOLD_BORDER, hairline())
+                        background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(context, 10f), Ui.GOLD_BORDER, hairline())
                         setPadding(Ui.dp(context, 6), Ui.dp(context, 6), Ui.dp(context, 6), Ui.dp(context, 6))
                         addView(SeTenantPairView(context, a, b) { tapped -> showStampDialog(tapped) })
                         addView(LinearLayout(context).apply {
@@ -780,12 +794,13 @@ class BookViewerView(
         val isImperf = spec.minutes >= 150 && spec.passes.isEmpty()
         val darkStock = spec.grade >= 4 || isImperf
         val mountBg = when {
+            Ui.isLight -> Ui.SURFACE_2
             isImperf -> 0xFF18140E.toInt()
             spec.grade == 5 -> 0xFF242018.toInt() // Lifted warm dark backing so G5 perforations stay visible
             darkStock -> 0xFF1F211D.toInt()
-            else -> 0xFF0A0B09.toInt()
+            else -> Ui.SURFACE_2
         }
-        val borderCol = if (isImperf || spec.grade == 5) Ui.GOLD_BORDER else Ui.LINE
+        val borderCol = if (isImperf || spec.grade == 5) Ui.GOLD_BORDER else Ui.LINE_STRONG
         val w = targetWidthPx.coerceAtLeast(Ui.dp(context, 90))
         val h = (w * SessionStamp.aspect(spec.format)).roundToInt().coerceAtLeast(1)
         val bmp = try {
@@ -829,7 +844,7 @@ class BookViewerView(
         dlg.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
         val isImperf = spec.minutes >= 150 && spec.passes.isEmpty()
-        val mountBg = if (spec.grade == 5 || isImperf) 0xFF242018.toInt() else 0xFF1A1C18.toInt()
+        val mountBg = if (!Ui.isLight && (spec.grade == 5 || isImperf)) 0xFF242018.toInt() else Ui.SURFACE_2
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = LAYOUT_DIRECTION_LTR
@@ -849,15 +864,18 @@ class BookViewerView(
             addView(Ui.circleIconButton(context, IconKind.CLOSE, 34, 15) { dlg.dismiss() })
         })
 
-        val maxW = (resources.displayMetrics.widthPixels - Ui.dp(context, 72)).coerceAtLeast(180)
-        val bmpH = (maxW * SessionStamp.aspect(spec.format)).roundToInt().coerceAtLeast(1)
+        val aspect = SessionStamp.aspect(spec.format)
+        val maxWByWidth = (Ui.usableWidthPx(context) - Ui.dp(context, 72)).coerceAtLeast(Ui.dp(context, 180))
+        val maxHByHeight = (Ui.usableHeightPx(context) * 0.50f).roundToInt().coerceAtLeast(Ui.dp(context, 120))
+        val maxW = minOf(maxWByWidth, (maxHByHeight / aspect).roundToInt()).coerceAtLeast(Ui.dp(context, 120))
+        val bmpH = (maxW * aspect).roundToInt().coerceAtLeast(1)
         val bmp = try {
             SessionStamp.bitmap(spec, maxW, bmpH)
         } catch (_: Throwable) {
             null
         }
         val frame = FrameLayout(context).apply {
-            background = Ui.roundRect(mountBg, Ui.dpf(context, 12f), Ui.LINE, hairline())
+            background = Ui.roundRect(mountBg, Ui.dpf(context, 12f), Ui.LINE_STRONG, hairline())
             setPadding(Ui.dp(context, 8), Ui.dp(context, 8), Ui.dp(context, 8), Ui.dp(context, 8))
             addView(ImageView(context).apply {
                 setImageBitmap(bmp)
@@ -909,13 +927,22 @@ class BookViewerView(
             topMargin = Ui.dp(context, 8)
         })
 
+        val scroller = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
         val wrapper = FrameLayout(context).apply {
             setPadding(Ui.dp(context, 16), 0, Ui.dp(context, 16), 0)
-            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroller, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         dlg.setContentView(wrapper)
         dlg.show()
-        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val act = context as? android.app.Activity
+        if (act != null) {
+            Ui.applyDialogSafeArea(act, dlg, wrapper, scroller, 16, 12)
+        } else {
+            dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
     }
 
     /** Side-by-side Se-tenant Pair scaled to fit row width with one shared rouletted perforation seam. */
@@ -929,10 +956,10 @@ class BookViewerView(
 
         private val srcRect = Rect()
         private val dstRect = RectF()
-        private val seamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF141512.toInt() }
+        private val seamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(72, 226, 190, 120)
-            strokeWidth = 1f
+            strokeWidth = Ui.dpf(context, 0.85f).coerceAtLeast(1f)
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -967,6 +994,7 @@ class BookViewerView(
 
             // Shared rouletted perforation seam down x = halfW
             val seamX = halfW.toFloat()
+            seamPaint.color = Ui.SURFACE_2
             canvas.drawLine(seamX, 0f, seamX, h.toFloat(), rulePaint)
             val holeR = Ui.dpf(context, 1.9f)
             val step = Ui.dpf(context, 9f)
@@ -1152,7 +1180,7 @@ class BookViewerView(
             fill.color = 0xFFDDD5C2.toInt()
             canvas.drawRoundRect(stack, dp(3f), dp(3f), fill)
             stroke.color = 0xFF9C9380.toInt()
-            stroke.strokeWidth = 0.9f
+            stroke.strokeWidth = dp(0.9f)
             var sx = rightEdge + dp(1.5f)
             while (sx < W - 1f) {
                 canvas.drawLine(sx, stack.top, sx, stack.bottom, stroke)
@@ -1166,7 +1194,7 @@ class BookViewerView(
             canvas.drawRoundRect(cover, rad, rad, fill)
 
             // Subtle woven cloth texture
-            stroke.strokeWidth = 0.7f
+            stroke.strokeWidth = dp(0.7f)
             stroke.color = Color.argb(8, 255, 255, 255)
             var ly = dp(3f)
             while (ly < H - dp(2f)) {
@@ -1228,21 +1256,21 @@ class BookViewerView(
             val rightEdge = W - dp(6f)
 
             // Paper stack depth on right edge
-            fill.color = 0xFF1D201B.toInt()
+            fill.color = Ui.SURFACE_3
             canvas.drawRoundRect(RectF(dp(4f), dp(2f), W, H - dp(2f)), dp(10f), dp(10f), fill)
 
             // Main inner board
             val sheet = RectF(0f, 0f, rightEdge, H)
-            fill.color = 0xFF121410.toInt()
+            fill.color = Ui.SURFACE
             canvas.drawRoundRect(sheet, dp(10f), dp(10f), fill)
-            stroke.color = Color.argb(30, 242, 240, 230)
+            stroke.color = if (Ui.isLight) Ui.LINE_STRONG else Ui.LINE
             stroke.strokeWidth = dp(0.75f).coerceAtLeast(1f)
             canvas.drawRoundRect(sheet, dp(10f), dp(10f), stroke)
 
             // Subtle left gutter crease shadow
             fill.shader = LinearGradient(
                 0f, 0f, dp(16f), 0f,
-                intArrayOf(Color.argb(175, 0, 0, 0), Color.TRANSPARENT),
+                intArrayOf(Color.argb(if (Ui.isLight) 36 else 135, 0, 0, 0), Color.TRANSPARENT),
                 null, Shader.TileMode.CLAMP
             )
             canvas.drawRect(0f, 0f, dp(16f), H, fill)

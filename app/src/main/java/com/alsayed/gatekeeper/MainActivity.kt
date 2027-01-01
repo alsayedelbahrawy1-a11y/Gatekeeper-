@@ -226,6 +226,32 @@ class MainActivity : Activity() {
             appsFilter = savedInstanceState.getInt(STATE_APPS_FILTER, appsFilter).coerceIn(0, 2)
             selectedCountdownPresetId = savedInstanceState.getString(STATE_SEL_CD_PRESET)
             selectedFlowPresetId = savedInstanceState.getString(STATE_SEL_FLOW_PRESET)
+            accPermissionsOpen = savedInstanceState.getBoolean(STATE_ACC_PERMS, false)
+            accSeasonOpen = savedInstanceState.getBoolean(STATE_ACC_SEASON, false)
+            accGeminiOpen = savedInstanceState.getBoolean(STATE_ACC_GEMINI, false)
+            accBackupOpen = savedInstanceState.getBoolean(STATE_ACC_BACKUP, false)
+            editingApiKey = savedInstanceState.getBoolean(STATE_EDITING_API, false)
+            reliefOffsetWeeks = savedInstanceState.getInt(STATE_RELIEF_OFFSET, 0).coerceAtLeast(0)
+            allAppsWindow30d = savedInstanceState.getBoolean(STATE_ALL_APPS_30D, true)
+            savedInstanceState.getStringArrayList(STATE_STATS_STACK)?.let { saved ->
+                if (saved.isNotEmpty()) {
+                    statsStack.clear()
+                    for (raw in saved) {
+                        when {
+                            raw == "l" -> statsStack.add(StatsScreen.Lifetime)
+                            raw == "a" -> statsStack.add(StatsScreen.AllApps)
+                            raw.startsWith("d|") -> {
+                                val rest = raw.removePrefix("d|")
+                                val pkg = rest.substringBefore('|')
+                                val lbl = rest.substringAfter('|', pkg)
+                                if (pkg.isNotBlank()) statsStack.add(StatsScreen.AppDetail(pkg, lbl))
+                            }
+                            else -> statsStack.add(StatsScreen.Overview)
+                        }
+                    }
+                    if (statsStack.isEmpty()) statsStack.add(StatsScreen.Overview)
+                }
+            }
         } else {
             selectedCountdownPresetId = Prefs.lastPresetId(this, isFlow = false)
             selectedFlowPresetId = Prefs.lastPresetId(this, isFlow = true)
@@ -268,6 +294,21 @@ class MainActivity : Activity() {
         outState.putInt(STATE_APPS_FILTER, appsFilter)
         outState.putString(STATE_SEL_CD_PRESET, selectedCountdownPresetId)
         outState.putString(STATE_SEL_FLOW_PRESET, selectedFlowPresetId)
+        outState.putBoolean(STATE_ACC_PERMS, accPermissionsOpen)
+        outState.putBoolean(STATE_ACC_SEASON, accSeasonOpen)
+        outState.putBoolean(STATE_ACC_GEMINI, accGeminiOpen)
+        outState.putBoolean(STATE_ACC_BACKUP, accBackupOpen)
+        outState.putBoolean(STATE_EDITING_API, editingApiKey)
+        outState.putInt(STATE_RELIEF_OFFSET, reliefOffsetWeeks)
+        outState.putBoolean(STATE_ALL_APPS_30D, allAppsWindow30d)
+        outState.putStringArrayList(STATE_STATS_STACK, ArrayList(statsStack.map { s ->
+            when (s) {
+                is StatsScreen.Overview -> "o"
+                is StatsScreen.Lifetime -> "l"
+                is StatsScreen.AllApps -> "a"
+                is StatsScreen.AppDetail -> "d|${s.pkg}|${s.appLabel}"
+            }
+        }))
     }
 
     @Deprecated("Deprecated in Java")
@@ -1040,16 +1081,25 @@ class MainActivity : Activity() {
         }
         tabContainers = built.map { requireNotNull(it) }
         tabBarFrame.addView(tabBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        tabBarFrame.post {
+        fun syncTabIndicatorWidth() {
             val innerW = tabBarFrame.width - tabBarFrame.paddingLeft - tabBarFrame.paddingRight
             if (innerW > 0) {
-                tabCellWidthPx = innerW / TAB_ORDER.size
-                val lp = tabIndicator.layoutParams
-                lp.width = tabCellWidthPx
-                tabIndicator.layoutParams = lp
+                val cellW = innerW / TAB_ORDER.size
+                if (cellW != tabCellWidthPx) {
+                    tabCellWidthPx = cellW
+                    val lp = tabIndicator.layoutParams
+                    lp.width = tabCellWidthPx
+                    tabIndicator.layoutParams = lp
+                }
                 tabIndicator.translationX = (currentTab * tabCellWidthPx).toFloat()
             }
         }
+        tabBarFrame.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft || tabCellWidthPx == 0) {
+                tabBarFrame.post { syncTabIndicatorWidth() }
+            }
+        }
+        tabBarFrame.post { syncTabIndicatorWidth() }
         updateTabStyles(animateIndicator = false)
 
         tabBarWrap.addView(tabBarFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 64)))
@@ -1325,13 +1375,14 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
         }
+        val padH = Ui.dimenPx(this@MainActivity, R.dimen.screen_pad_h)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(
-                Ui.dp(this@MainActivity, 20),
+                padH,
                 Ui.dp(this@MainActivity, 14),
-                Ui.dp(this@MainActivity, 20),
+                padH,
                 Ui.dp(this@MainActivity, 108)
             )
         }
@@ -1371,10 +1422,11 @@ class MainActivity : Activity() {
         val cfg = resources.configuration
         val compactHeight = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
             cfg.screenHeightDp < 600
+        val padH = Ui.dimenPx(act, R.dimen.screen_pad_h)
 
         val pinnedTop = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            val hPad = if (compactHeight) 0 else Ui.dp(act, 20)
+            val hPad = if (compactHeight) 0 else padH
             setPadding(hPad, Ui.dp(act, if (compactHeight) 4 else 12), hPad, Ui.dp(act, if (compactHeight) 14 else 10))
         }
 
@@ -1560,7 +1612,7 @@ class MainActivity : Activity() {
         val body = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(act, 20), Ui.dp(act, 14), Ui.dp(act, 20), Ui.dp(act, 108))
+            setPadding(padH, Ui.dp(act, 14), padH, Ui.dp(act, 108))
         }
         if (compactHeight) {
             body.addView(pinnedTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1892,7 +1944,6 @@ class MainActivity : Activity() {
                 tabBarWrapRef?.visibility = vis
                 tabBarScrimRef?.visibility = vis
             }
-            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val curTomorrow = Prefs.tomorrowPriority(act)
             var lastTomorrowAr = Ui.containsArabic(curTomorrow)
             val eveningCard = LinearLayout(act).apply {
@@ -1903,9 +1954,6 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     addView(Ui.capsLabel(act, "Close the day", Ui.SAGE, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Ui.pillAction(act, "Receipt \u203A", Ui.SAGE_SOFT, Ui.SAGE, Ui.SAGE_BORDER) {
-                        openReceiptPreview(todayKey)
-                    })
                 })
                 addView(EditText(act).apply {
                     hint = "Tomorrow\u2019s first task (optional)..."
@@ -2038,7 +2086,7 @@ class MainActivity : Activity() {
                     val lifetime = HistoryStore.lifetimeStats(appCtx)
                     val gridDays = HistoryStore.recentDaysGrid(appCtx, 90)
                     val sessions = HistoryStore.allSessions(appCtx)
-                    val dates = sessions.map { it.date }.distinct().sortedDescending().take(60)
+                    val dates = sessions.map { it.date }.distinct().sortedDescending().take(90)
                     val tasksByDate = dates.map { it to HistoryStore.groupedTasksForDate(appCtx, it) }
                     runOnUiThread {
                         if (isFinishing || isDestroyed || token != statsLoadToken) return@runOnUiThread
@@ -2049,8 +2097,7 @@ class MainActivity : Activity() {
                             goalMin,
                             sessions,
                             tasksByDate,
-                            onBack = { popStatsScreen() },
-                            onOpenReceipt = { date -> openReceiptPreview(date) }
+                            onBack = { popStatsScreen() }
                         )
                         setPageView(STATS_TAB, view)
                     }
@@ -2251,23 +2298,7 @@ class MainActivity : Activity() {
                             setPadding(0, Ui.dp(act, 2), 0, 0)
                         }))
                     }
-                    addView(leftCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = Ui.dp(act, 8)
-                    })
-                    addView(Ui.noBreak(TextView(act).apply {
-                        text = "Receipt \u203A"
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 11f
-                        setTextColor(Ui.SAGE)
-                        background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(act, 99f), Ui.SAGE_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
-                        setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 10), Ui.dp(act, 4))
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            IconAnim.tapBounce(this)
-                            openReceiptPreview(selDay.date)
-                        }
-                    }))
+                    addView(leftCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = Ui.dp(act, 9)
                 })
@@ -2424,7 +2455,7 @@ class MainActivity : Activity() {
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.noBreak(TextView(act).apply {
-                    text = if (pendingDispatches > 0) "$pendingDispatches Sealed Dispatch${if (pendingDispatches == 1) "" else "es"}" else "Library"
+                    text = if (pendingDispatches > 0) "$pendingDispatches Sealed Dispatch${if (pendingDispatches == 1) "" else "es"}" else "Archive"
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13.5f
                     setTextColor(if (pendingDispatches > 0) Ui.GOLD else Ui.TEXT)
@@ -2815,10 +2846,11 @@ class MainActivity : Activity() {
 
     private fun renderAppsTab() {
         val act = this
+        val padH = Ui.dimenPx(act, R.dimen.screen_pad_h)
         val root = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(Ui.dp(act, 20), Ui.dp(act, 14), Ui.dp(act, 20), 0)
+            setPadding(padH, Ui.dp(act, 14), padH, 0)
         }
         Ui.applyImeBottomPadding(root) { imeVisible ->
             val vis = if (imeVisible) View.GONE else View.VISIBLE
@@ -4911,6 +4943,14 @@ class MainActivity : Activity() {
         private const val STATE_APPS_FILTER = "state_apps_filter"
         private const val STATE_SEL_CD_PRESET = "main_sel_cd_preset"
         private const val STATE_SEL_FLOW_PRESET = "main_sel_flow_preset"
+        private const val STATE_ACC_PERMS = "main_acc_perms"
+        private const val STATE_ACC_SEASON = "main_acc_season"
+        private const val STATE_ACC_GEMINI = "main_acc_gemini"
+        private const val STATE_ACC_BACKUP = "main_acc_backup"
+        private const val STATE_EDITING_API = "main_editing_api"
+        private const val STATE_RELIEF_OFFSET = "main_relief_offset"
+        private const val STATE_ALL_APPS_30D = "main_all_apps_30d"
+        private const val STATE_STATS_STACK = "main_stats_stack"
         private const val PAYLOAD_ICON = "payload_icon"
 
     }

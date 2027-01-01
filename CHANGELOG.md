@@ -2,6 +2,10 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.20 - 2027-01-01
+- Sealed Dispatch rotates now, so opening an envelope does not mean turning the phone back.
+- In landscape the dispatch screen uses tighter padding and a shorter envelope, so the copy, Mount now and the archive button all fit without hunting.
+- Onboarding and the block screen stay portrait on purpose.
 ## 7.6.19 - 2027-01-01
 - The app ticker keeps running during a Flow session, so a granted app's countdown does not freeze at zero.
 - When a session has finished and the break has not started, a blocked app now opens a lock screen that says Break waiting, with Open Session and Home, instead of letting the app through.

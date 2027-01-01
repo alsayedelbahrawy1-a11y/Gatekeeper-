@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='82' versionName='7.6.19'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='83' versionName='7.6.20'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,17 +157,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.19
-          name: Awareness 7.6.19 Session
+          tag_name: v7.6.20
+          name: Awareness 7.6.20 Session
           body: |
-            نسخة 7.6.19: الجولة التانية، ثغرات الحارس والعدّاد والورق.
-            - **جلسة الفلو:** عدّاد التطبيقات المفتوحة بقى شغال طول جلسة الفلو، فالتصريح مش بيقف على صفر وهو لسه شغال.
-            - **بريك مستني:** لو الجلسة خلصت والبريك لسه ما بدأش، التطبيق المحجوب بقى بيقفل بشاشة خاصة بتقول "Break waiting" وفيها Open Session و Home، مش بيفتح على طول.
-            - **بانر الطوابع:** شارة "طابع جديد" بقت بانر ثابت في شاشة إتمام الجلسة بدل ما تطفو فوق المحتوى.
-            - **الأرشيف:** رف الكتب بيفضل واقف مكانه بعد أي إعادة رسم أو دوران، ولينك العيّنات بقى "All Recent Specimens (last 12)".
-            - **الظرف:** شيلنا التركيب التلقائي بعد ٣ ثواني، وبقى فيه زرار Mount now واضح بيركّب الطابع وبيدق صوته، والطوابع الناقصة التخريم ليها شارة IMPERFORATE.
-            - **الملخص الأسبوعي:** بيفضل على المكتب الغامق مهما كان وضع الورقة، والإيصال في وضع الأسبوع بيسيب شريط التاريخ ظاهر ويخفي كارت الختم إلا في يوم النهاردة.
-            - **جلسات نص الليل:** الجلسة اللي بتعدّي من يوم ليوم بقت بتتحسب نضيفة صح، وشيت الشهر بيجمع التحققات على حدود الشهر.
-            - **Today:** التاب بيتحدّث لما الهدف أو الصوت أو عدد الحبسات والتصاريح يتغير.
-            - **تصليحات صغيرة:** الطوابع بتتحمّل مرة واحدة بدل كل مرة، ورد Gemini بيتشال منه زخرفة الماركداون، ومفتاح المفضلة اتشال منه الليسنر المكرر، وكل شهور السنة بقت بتظهر على الرف.
+            نسخة 7.6.20: شاشة الظرف بقت بيلف مع الموبايل.
+            - **الظرف في اللاندسكيب:** شاشة Sealed Dispatch بقت حرّة في الدوران، فمش هتحتاج تعدّل الموبايل تاني عشان تفتح ظرف.
+            - **مقاساتها:** في اللاندسكيب الحواف بقت أضيق وارتفاع الظرف نفسه اتقل، فالمحتوى كله بيبان من غير ما تحتاج تسكرول كتير، والكلام وزرار Mount now وزرار فتح الأرشيف كلهم في متناول الإيد.
+            - **باقي الشاشات زي ما هي:** الإعداد الأولي وشاشة الحجب لسه بورتريه عن قصد.
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -2,6 +2,7 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -65,11 +66,17 @@ class DispatchActivity : Activity() {
     }
 
     private fun renderEmptyState() {
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.3f)
-            setPadding(Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 22))
+            setPadding(
+                Ui.dp(this@DispatchActivity, 20),
+                Ui.dp(this@DispatchActivity, if (isLand) 8 else 14),
+                Ui.dp(this@DispatchActivity, 20),
+                Ui.dp(this@DispatchActivity, if (isLand) 12 else 22)
+            )
         }
         root.addView(buildHeader("Sealed Dispatch", "0 waiting"))
         val midScroll = ScrollView(this).apply {
@@ -85,7 +92,12 @@ class DispatchActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = Ui.cardBg(this@DispatchActivity, Ui.SURFACE, 22)
-            setPadding(Ui.dp(this@DispatchActivity, 22), Ui.dp(this@DispatchActivity, 26), Ui.dp(this@DispatchActivity, 22), Ui.dp(this@DispatchActivity, 26))
+            setPadding(
+                Ui.dp(this@DispatchActivity, 22),
+                Ui.dp(this@DispatchActivity, if (isLand) 16 else 26),
+                Ui.dp(this@DispatchActivity, 22),
+                Ui.dp(this@DispatchActivity, if (isLand) 16 else 26)
+            )
             addView(MeridianMarkView(this@DispatchActivity, MeridianState.IDLE, 0.6f), LinearLayout.LayoutParams(Ui.dp(this@DispatchActivity, 52), Ui.dp(this@DispatchActivity, 52)))
             addView(TextView(this@DispatchActivity).apply {
                 text = "No sealed dispatches waiting"
@@ -115,11 +127,17 @@ class DispatchActivity : Activity() {
     }
 
     private fun renderEnvelopeScreen(dispatch: PendingDispatch, queueCount: Int) {
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.3f)
-            setPadding(Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 24))
+            setPadding(
+                Ui.dp(this@DispatchActivity, 20),
+                Ui.dp(this@DispatchActivity, if (isLand) 8 else 14),
+                Ui.dp(this@DispatchActivity, 20),
+                Ui.dp(this@DispatchActivity, if (isLand) 12 else 24)
+            )
         }
         root.addView(buildHeader("Sealed Dispatch", "$queueCount waiting"))
         val midScroll = ScrollView(this).apply {
@@ -149,7 +167,7 @@ class DispatchActivity : Activity() {
             }
             result
         }
-        midBody.addView(tearView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 206)))
+        midBody.addView(tearView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, if (isLand) 152 else 206)))
 
         midBody.addView(TextView(this).apply {
             text = "Drag right past 72% to print and mount your stamp"

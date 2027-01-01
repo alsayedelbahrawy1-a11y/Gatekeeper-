@@ -663,13 +663,82 @@ object ArchiveStore {
             passDays = passDaysList,
             cleanGoalDaysCount = cleanGoalDays,
             passDaysCount = passDaysList.size,
-            streakPeak = Prefs.streakCount(context),
+            streakPeak = monthStreakPeak(context, monthKey, daysInMonth),
             dawnCount = dawnSessions,
             dawnTime = latestDawnTime,
             dawnDate = latestDawnDate,
             reboundCount = reboundRecoveries(context, monthKey, daysInMonth, dayStats, goalMin),
             reboundDate = reboundLastDate(context, monthKey, daysInMonth, dayStats, goalMin)
         )
+    }
+
+    /**
+     * أطول سلسلة كانت شغالة خلال الشهر ده.
+     * اليوم نشط لو تركيزه ٣٠ دقيقة أو أكتر، والسلسلة بتزيد يوم ورا يوم،
+     * ومسموح بيوم فايت واحد في الأسبوع زي Prefs.streakCount بالظبط،
+     * عشان الرقم اللي في الطابع ما يطلعش أقل من الرقم اللي على الشاشة.
+     * بنقرا ١٢٠ يوم قبله عشان السلسلة اللي بدأت قبل الشهر تتحسب بطولها الحقيقي،
+     * والقمة بتتاخد من الأيام اللي جوّه الشهر بس، فالطابع القديم ما بيتغيرش بعد كده.
+     */
+    private fun monthStreakPeak(context: Context, monthKey: String, daysInMonth: Int): Int {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val start = try { fmt.parse("$monthKey-01") } catch (_: Throwable) { null } ?: return 0
+        val window = LinkedHashSet<String>()
+        val cal = Calendar.getInstance().apply {
+            time = start
+            add(Calendar.DAY_OF_MONTH, -120)
+        }
+        val total = 120 + daysInMonth
+        for (i in 0 until total) {
+            window.add(fmt.format(cal.time))
+            cal.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        val stats = try { HistoryStore.dayStatsForDates(context, window) } catch (_: Throwable) { emptyMap() }
+        val active = stats.values
+            .filter { it.focusMinutes >= Prefs.STREAK_MIN_MINUTES }
+            .map { it.date }
+            .sorted()
+        if (active.isEmpty()) return 0
+        val prefix = "$monthKey-"
+        var best = 0
+        var run = 0
+        var prevMs: Long? = null
+        val graceWeeks = HashSet<String>()
+        for (dateStr in active) {
+            val parsed = try { fmt.parse(dateStr) } catch (_: Throwable) { null } ?: continue
+            val c = Calendar.getInstance().apply {
+                time = parsed
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val curMs = c.timeInMillis
+            val prev = prevMs
+            run = if (prev == null) {
+                1
+            } else {
+                val diffDays = Math.round((curMs - prev) / 86_400_000.0).toInt()
+                when {
+                    diffDays == 1 -> run + 1
+                    diffDays == 2 -> if (graceWeeks.add(weekKeyFor(curMs))) run + 1 else 1
+                    else -> 1
+                }
+            }
+            if (dateStr.startsWith(prefix) && run > best) best = run
+            prevMs = curMs
+        }
+        return best
+    }
+
+    /** نفس مفتاح الأسبوع اللي Prefs بيستخدمه في درع الراحة: يبدأ الاتنين، وأول أسبوع لازم ٤ أيام. */
+    private fun weekKeyFor(ms: Long): String {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = ms
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+        }
+        return "${cal.weekYear}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
     }
 
     /** الأيام اللي رجعت فيها للهدف بعد يوم فايت، أو اللي اتستهلك فيها درع الراحة. */

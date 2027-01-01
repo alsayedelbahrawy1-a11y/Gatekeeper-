@@ -38,18 +38,22 @@ class SessionActivity : Activity() {
     private var sessionLengthSubtitleRef: TextView? = null
     private var pauseIconRef: VectorIconView? = null
     private var sessionMarkRef: MeridianMarkView? = null
-    private var barFill: View? = null
+    private var heroBlockRef: LinearLayout? = null
+    private var headerBlockRef: View? = null
+    private var controlsBlockRef: View? = null
+    private var barFillRef: Ui.DrainBarView? = null
+    private var zenHairlineRef: Ui.DrainBarView? = null
     private var barTotalWidthPx = 0
+    private var lastClockTextSizePx = 0f
     private var breakOverlay: BreakView? = null
     private var breakFinishedUiShown = false
     private var sceneView: SessionSceneView? = null
     private var permissionsDialog: Dialog? = null
     private var pendingPermissionsRecap = false
 
-    // ضغطة مطوّلة 5 ثوانٍ على زر End early.
     private var holdEndActive = false
     private var holdEndStartElapsed = 0L
-    private var holdEndFillRef: View? = null
+    private var holdEndFillRef: Ui.DrainBarView? = null
     private var holdEndLabelRef: TextView? = null
     private var holdEndBtnRef: FrameLayout? = null
     private var holdEndDefaultLabel: String = "Hold to end"
@@ -64,6 +68,12 @@ class SessionActivity : Activity() {
     private var flowSceneRef: FlowSceneView? = null
     private var flowStyleChipRef: View? = null
     private var holdEndAction: (() -> Unit)? = null
+    private var safeZoneSyncRef: (() -> Unit)? = null
+
+    private var launchRitualRef: LaunchRitualView? = null
+    private var pendingRitualCommit: (() -> Unit)? = null
+    private var pendingRitualUi: (() -> Unit)? = null
+    private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
 
     private val autoHideRunnable = Runnable {
         if (!isFinishing && !isDestroyed && !holdTouchActive && !isSessionCurrentlyPaused()) {
@@ -80,34 +90,127 @@ class SessionActivity : Activity() {
         handler.postDelayed(autoHideRunnable, AUTO_HIDE_MS)
     }
 
+    private fun zenShiftYPx(): Float {
+        if (isLandscape()) return 0f
+        val hdrH = headerBlockRef?.height ?: 0
+        return if (hdrH > 0) {
+            minOf(hdrH * 0.34f, Ui.dpf(this, 30f))
+        } else {
+            Ui.dpf(this, 24f)
+        }
+    }
+
+    private fun applyClockShadow() {
+        val tv = countdownTv ?: return
+        val fullBleedMist = sceneView?.getStyle() == SessionSceneStyle.MIST
+        if (fullBleedMist) {
+            val shadowCol = if (sessionIsDark()) {
+                Color.argb(190, 8, 10, 8)
+            } else {
+                Color.argb(215, 233, 238, 226)
+            }
+            tv.setShadowLayer(Ui.dpf(this, 12f), 0f, Ui.dpf(this, 1.5f), shadowCol)
+        } else {
+            tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        }
+    }
+
+    private fun clockTextSizePx(clock: String): Float = if (clock.length > 5) {
+        resources.getDimension(R.dimen.session_clock_hour_sp)
+    } else {
+        resources.getDimension(R.dimen.session_clock_sp)
+    }
+
+    private fun updateClockText(clock: String) {
+        val tv = countdownTv ?: return
+        val targetSize = clockTextSizePx(clock)
+        if (targetSize != lastClockTextSizePx) {
+            lastClockTextSizePx = targetSize
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetSize)
+        }
+        tv.text = clock
+    }
+
+    /** حركة موحدة لمكان وحجم الساعة قبل وبعد إخفاء الأزرار في جميع الأوضاع. */
+    private fun applyHeroVisualState(animate: Boolean) {
+        val hero = heroBlockRef ?: return
+        val paused = isSessionCurrentlyPaused()
+        val targetScale = (if (controlsHidden) ZEN_CLOCK_SCALE else 1f) * (if (paused) PAUSE_CLOCK_SCALE else 1f)
+        val targetShiftY = if (controlsHidden && !isLandscape()) -zenShiftYPx() else 0f
+        val targetAlpha = if (paused) 0.72f else 1f
+        hero.animate().cancel()
+        if (!animate) {
+            hero.scaleX = targetScale
+            hero.scaleY = targetScale
+            hero.translationY = targetShiftY
+            hero.alpha = targetAlpha
+        } else {
+            hero.animate()
+                .scaleX(targetScale)
+                .scaleY(targetScale)
+                .translationY(targetShiftY)
+                .alpha(targetAlpha)
+                .setDuration(420L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+        }
+    }
+
     private fun setChromeVisible(visible: Boolean, animate: Boolean) {
         controlsHidden = !visible
         focusMode = !visible
-        val dyPx = Ui.dpf(this, 10f)
-        chromeViews.forEachIndexed { idx, view ->
+        val headerShift = -Ui.dpf(this, 14f)
+        val ctrlShift = Ui.dpf(this, 14f)
+        val subShift = Ui.dpf(this, 4f)
+        val headerView = headerBlockRef
+        val controlsView = controlsBlockRef
+
+        chromeViews.forEach { view ->
             view.animate().cancel()
-            val shiftY = if (idx == 0) -dyPx else dyPx
+            val shiftY = when {
+                view === headerView -> headerShift
+                view === controlsView -> ctrlShift
+                else -> subShift
+            }
+            val targetScale = if (view === headerView || view === controlsView) {
+                if (visible) 1f else 0.985f
+            } else {
+                1f
+            }
+            val dur = when {
+                view === headerView -> if (visible) 300L else 380L
+                view === controlsView -> if (visible) 320L else 420L
+                else -> if (visible) 260L else 320L
+            }
             if (!animate) {
                 view.alpha = if (visible) 1f else 0f
                 view.translationY = if (visible) 0f else shiftY
+                view.scaleX = targetScale
+                view.scaleY = targetScale
                 view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
             } else if (visible) {
                 if (view.visibility != View.VISIBLE) {
                     view.alpha = 0f
                     view.translationY = shiftY
+                    view.scaleX = 0.985f
+                    view.scaleY = 0.985f
                     view.visibility = View.VISIBLE
                 }
                 view.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setDuration(280L)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(dur)
                     .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
                     .start()
             } else {
                 view.animate()
                     .alpha(0f)
                     .translationY(shiftY)
-                    .setDuration(440L)
+                    .scaleX(targetScale)
+                    .scaleY(targetScale)
+                    .setDuration(dur)
                     .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
                     .withEndAction {
                         if (controlsHidden) view.visibility = View.INVISIBLE
@@ -115,6 +218,22 @@ class SessionActivity : Activity() {
                     .start()
             }
         }
+
+        applyHeroVisualState(animate)
+        zenHairlineRef?.let { hair ->
+            hair.animate().cancel()
+            val targetHairAlpha = if (controlsHidden) 0.55f else 0f
+            if (!animate) {
+                hair.alpha = targetHairAlpha
+            } else {
+                hair.animate()
+                    .alpha(targetHairAlpha)
+                    .setDuration(380L)
+                    .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                    .start()
+            }
+        }
+        safeZoneSyncRef?.invoke()
     }
 
     private fun toggleSessionChrome() {
@@ -126,13 +245,7 @@ class SessionActivity : Activity() {
             setChromeVisible(visible = false, animate = true)
         }
     }
-    /** نص الزرار الأصلي (Hold to end / Hold to finish) عشان الإلغاء يرجّعه زي ما كان. */
-    private var launchRitualRef: LaunchRitualView? = null
-    private var pendingRitualCommit: (() -> Unit)? = null
-    private var pendingRitualUi: (() -> Unit)? = null
-    private val recapRunnable = Runnable { maybeShowPermissionsRecap() }
 
-    /** جلسات Focus/Flow فاتحة افتراضياً في اللايت مود، إلا لو المستخدم ثبّتها غامقة. */
     private fun sessionIsDark(): Boolean = !Ui.isLight || Prefs.isKeepFocusDarkEnabled(this)
 
     private fun sessionFgText(): Int = if (sessionIsDark()) Color.parseColor("#F2F1E8") else Color.parseColor("#16180F")
@@ -165,12 +278,7 @@ class SessionActivity : Activity() {
             val btn = holdEndBtnRef ?: return
             val elapsed = SystemClock.elapsedRealtime() - holdEndStartElapsed
             val frac = (elapsed.toFloat() / holdEndDurationMs.toFloat()).coerceIn(0f, 1f)
-            val fill = holdEndFillRef
-            if (fill != null && btn.width > 0) {
-                val lp = fill.layoutParams
-                lp.width = (btn.width * frac).toInt()
-                fill.layoutParams = lp
-            }
+            holdEndFillRef?.fraction = frac
             if (elapsed >= holdEndDurationMs) {
                 holdEndActive = false
                 btn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -181,7 +289,7 @@ class SessionActivity : Activity() {
             }
             val secsLeft = (((holdEndDurationMs - elapsed) + 999L) / 1000L).toInt().coerceAtLeast(1)
             holdEndLabelRef?.text = "Hold \u00B7 ${secsLeft}s"
-            handler.postDelayed(this, 50L)
+            handler.postDelayed(this, 16L)
         }
     }
 
@@ -189,11 +297,7 @@ class SessionActivity : Activity() {
         holdEndActive = false
         holdTouchActive = false
         handler.removeCallbacks(holdEndTick)
-        holdEndFillRef?.let { fill ->
-            val lp = fill.layoutParams
-            lp.width = 0
-            fill.layoutParams = lp
-        }
+        holdEndFillRef?.fraction = 0f
         holdEndLabelRef?.text = holdEndDefaultLabel
         if (!isSessionCurrentlyPaused() && countdownTv != null) {
             scheduleAutoHide()
@@ -277,17 +381,14 @@ class SessionActivity : Activity() {
         refreshScreen()
     }
 
-    /**
-     * يفصل تثبيت حالة الجلسة (commit) عن بناء الواجهة/طلب الأذونات (showUi):
-     * لو المستخدم قفل الشاشة أو بدّل التطبيق قبل ما الطقس يخلّص، الجلسة بتبدأ
-     * في الخلفية فوراً من غير نداء setContentView أو requestPermissions داخل onPause.
-     */
     private fun showLaunchRitualAndStart(commit: () -> Unit, showUi: () -> Unit) {
         pendingRitualCommit = commit
         pendingRitualUi = showUi
         val ritual = LaunchRitualView(this, darkMode = sessionIsDark()) {
-            val c = pendingRitualCommit; val ui = pendingRitualUi
-            pendingRitualCommit = null; pendingRitualUi = null
+            val c = pendingRitualCommit
+            val ui = pendingRitualUi
+            pendingRitualCommit = null
+            pendingRitualUi = null
             launchRitualRef = null
             if (!isFinishing && !isDestroyed && c != null) {
                 c()
@@ -431,6 +532,7 @@ class SessionActivity : Activity() {
                     pauseIconRef?.setState(IconKind.PAUSE, sessionFgText(), true)
                     sessionMarkRef?.setState(MeridianState.ACTIVE)
                     updateSessionMetaText(totalMin)
+                    applyHeroVisualState(animate = true)
                     handler.post(tick)
                     if (!controlsHidden) scheduleAutoHide()
                 }
@@ -466,7 +568,6 @@ class SessionActivity : Activity() {
             val commit = pendingRitualCommit
             pendingRitualCommit = null
             pendingRitualUi = null
-            // Honor start intent unless the user explicitly closed the activity (e.g. Back).
             if (!isFinishing && !isDestroyed && commit != null) {
                 commit()
             }
@@ -495,7 +596,12 @@ class SessionActivity : Activity() {
         sessionLengthSubtitleRef = null
         pauseIconRef = null
         sessionMarkRef = null
-        barFill = null
+        heroBlockRef = null
+        headerBlockRef = null
+        controlsBlockRef = null
+        barFillRef = null
+        zenHairlineRef = null
+        safeZoneSyncRef = null
         exitFocusMode()
         returnToFocusTab()
     }
@@ -572,18 +678,25 @@ class SessionActivity : Activity() {
         applyZone: (topPx: Float, bottomPx: Float) -> Unit
     ) {
         val sceneLoc = IntArray(2)
-        val heroLoc = IntArray(2)
-        val ctrlLoc = IntArray(2)
-        val sync = Runnable {
-            if (isFinishing || isDestroyed) return@Runnable
-            if (scene.height <= 0 || heroBlock.height <= 0 || controls.height <= 0) return@Runnable
-            scene.getLocationInWindow(sceneLoc)
-            heroBlock.getLocationInWindow(heroLoc)
-            controls.getLocationInWindow(ctrlLoc)
-            val topPx = (heroLoc[1] + heroBlock.height - sceneLoc[1] + Ui.dp(this, 14)).toFloat().coerceAtLeast(0f)
-            val bottomPx = (sceneLoc[1] + scene.height - ctrlLoc[1] + Ui.dp(this, 10)).toFloat().coerceAtLeast(0f)
-            applyZone(topPx, bottomPx)
+        val sync = {
+            if (!isFinishing && !isDestroyed && scene.height > 0 && heroBlock.height > 0 && controls.height > 0) {
+                scene.getLocationInWindow(sceneLoc)
+                val rootLoc = IntArray(2)
+                root.getLocationInWindow(rootLoc)
+                val baseHeroBottomInScene = (rootLoc[1] + heroBlock.bottom - sceneLoc[1]).toFloat()
+                val zenShift = if (controlsHidden) -zenShiftYPx() else 0f
+                val extraScaleHalf = heroBlock.height * (if (controlsHidden) (ZEN_CLOCK_SCALE - 1f) * 0.5f else 0f)
+                val topPx = (baseHeroBottomInScene + zenShift + extraScaleHalf + Ui.dp(this, 14)).coerceAtLeast(0f)
+                val bottomPx = if (controlsHidden) {
+                    Ui.dp(this, 10).toFloat()
+                } else {
+                    val ctrlTopInScene = rootLoc[1] + controls.top - sceneLoc[1]
+                    (scene.height - ctrlTopInScene + Ui.dp(this, 10)).toFloat().coerceAtLeast(0f)
+                }
+                applyZone(topPx, bottomPx)
+            }
         }
+        safeZoneSyncRef = sync
         val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             root.post(sync)
         }
@@ -602,21 +715,28 @@ class SessionActivity : Activity() {
         applyZone: (topPx: Float, leftPx: Float, bottomPx: Float) -> Unit
     ) {
         val sceneLoc = IntArray(2)
-        val headLoc = IntArray(2)
-        val heroLoc = IntArray(2)
-        val botLoc = IntArray(2)
-        val sync = Runnable {
-            if (isFinishing || isDestroyed) return@Runnable
-            if (scene.width <= 0 || scene.height <= 0 || heroBlock.width <= 0) return@Runnable
-            scene.getLocationInWindow(sceneLoc)
-            header.getLocationInWindow(headLoc)
-            heroBlock.getLocationInWindow(heroLoc)
-            bottomRow.getLocationInWindow(botLoc)
-            val topPx = (headLoc[1] + header.height - sceneLoc[1] + Ui.dp(this, 6)).toFloat().coerceAtLeast(0f)
-            val leftPx = (heroLoc[0] + heroBlock.width - sceneLoc[0] + Ui.dp(this, 16)).toFloat().coerceAtLeast(0f)
-            val bottomPx = (sceneLoc[1] + scene.height - botLoc[1] + Ui.dp(this, 6)).toFloat().coerceAtLeast(0f)
-            applyZone(topPx, leftPx, bottomPx)
+        val rootLoc = IntArray(2)
+        val sync = {
+            if (!isFinishing && !isDestroyed && scene.width > 0 && scene.height > 0 && heroBlock.width > 0) {
+                scene.getLocationInWindow(sceneLoc)
+                root.getLocationInWindow(rootLoc)
+                val topPx = if (controlsHidden) {
+                    (rootLoc[1] + root.paddingTop - sceneLoc[1]).toFloat().coerceAtLeast(0f)
+                } else {
+                    (rootLoc[1] + header.bottom - sceneLoc[1] + Ui.dp(this, 6)).toFloat().coerceAtLeast(0f)
+                }
+                val extraRightScale = heroBlock.width * (if (controlsHidden) (ZEN_CLOCK_SCALE - 1f) * 0.5f else 0f)
+                val leftPx = (rootLoc[0] + heroBlock.right + extraRightScale + Ui.dp(this, 16) - sceneLoc[0]).coerceAtLeast(0f)
+                val bottomPx = if (controlsHidden) {
+                    Ui.dp(this, 6).toFloat()
+                } else {
+                    val botTopInScene = rootLoc[1] + bottomRow.top - sceneLoc[1]
+                    (scene.height - botTopInScene + Ui.dp(this, 6)).toFloat().coerceAtLeast(0f)
+                }
+                applyZone(topPx, leftPx, bottomPx)
+            }
         }
+        safeZoneSyncRef = sync
         val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             root.post(sync)
         }
@@ -629,6 +749,7 @@ class SessionActivity : Activity() {
 
     private fun renderActive() {
         barTotalWidthPx = Ui.dp(this, if (isLandscape()) 148 else 168)
+        lastClockTextSizePx = 0f
         keepScreenOn(true)
         breakOverlay = null
         breakFinishedUiShown = false
@@ -651,6 +772,7 @@ class SessionActivity : Activity() {
 
         val initialLeft = if (active) Prefs.sessionLeftMs(this) else Prefs.pausedLeftMs(this)
         updateActiveDisplay(initialLeft, active)
+        applyClockShadow()
         if (active) {
             handler.removeCallbacks(tick)
             handler.post(tick)
@@ -670,7 +792,6 @@ class SessionActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        // الصف الأول (الاختيار B): العنوان + سطر الميتاداتا على الشمال، والعين والإغلاق على اليمين.
         val row1 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -700,7 +821,6 @@ class SessionActivity : Activity() {
         }
         header.addView(row1)
 
-        // الصف الثاني: شريحتا الخلفية والصوت فقط بعرض الشاشة بدون أي زحمة.
         val row2 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -713,6 +833,7 @@ class SessionActivity : Activity() {
         header.addView(row2)
 
         root.addView(header)
+        headerBlockRef = header
         chromeViews.add(header)
 
         val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
@@ -726,9 +847,9 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
             includeFontPadding = false
             fontFeatureSettings = "tnum"
+            letterSpacing = -0.02f
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
             Ui.noBreak(this)
@@ -745,14 +866,14 @@ class SessionActivity : Activity() {
 
         val track = buildTrack()
         val controls = buildSessionControls()
+        controlsBlockRef = controls
 
-        // الساعة في النطاق العلوي فوق الأنيميشن عشان الاتنين ميغطوش على بعض خالص.
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
-            setPadding(0, Ui.dp(this@SessionActivity, 14), 0, Ui.dp(this@SessionActivity, 8))
+            setPadding(0, Ui.dp(this@SessionActivity, 16), 0, Ui.dp(this@SessionActivity, 8))
             addView(mark, LinearLayout.LayoutParams(markPx, markPx).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = Ui.dp(this@SessionActivity, 8)
@@ -763,6 +884,8 @@ class SessionActivity : Activity() {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
         }
+        heroBlockRef = heroBlock
+
         val artSpace = View(this).apply {
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
@@ -811,6 +934,7 @@ class SessionActivity : Activity() {
                             DndSync.sync(this@SessionActivity, shouldBeActive = true)
                             pauseIcon.setState(IconKind.PAUSE, sessionFgText(), true)
                             sessionMarkRef?.setState(MeridianState.ACTIVE)
+                            applyHeroVisualState(animate = true)
                             handler.removeCallbacks(tick)
                             handler.post(tick)
                             scheduleAutoHide()
@@ -904,11 +1028,9 @@ class SessionActivity : Activity() {
         holdEndAction = onConfirm
         holdEndDefaultLabel = labelText
         holdEndDurationMs = durationMs
-        val fill = View(this).apply {
-            background = Ui.roundRect(
-                fillColor,
-                Ui.dpf(this@SessionActivity, 26f)
-            )
+        val fill = Ui.DrainBarView(this).apply {
+            setColors(fillColor, fillColor, Ui.dpf(this@SessionActivity, 26f))
+            fraction = 0f
         }
         val label = Ui.noBreak(TextView(this).apply {
             text = labelText
@@ -927,7 +1049,7 @@ class SessionActivity : Activity() {
             clipToOutline = true
             isClickable = true
             isFocusable = true
-            addView(fill, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START))
+            addView(fill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(label, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
 
@@ -1047,6 +1169,7 @@ class SessionActivity : Activity() {
                     icon.setState(IconKind.PAUSE, sessionFgText(), true)
                     sessionMarkRef?.setState(MeridianState.FLOW)
                     flowSceneRef?.setPaused(false)
+                    applyHeroVisualState(animate = true)
                     handler.removeCallbacks(flowTick)
                     handler.post(flowTick)
                     scheduleAutoHide()
@@ -1169,6 +1292,7 @@ class SessionActivity : Activity() {
             addView(buildSoundChip())
         })
         root.addView(header)
+        headerBlockRef = header
         chromeViews.add(header)
 
         val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
@@ -1182,9 +1306,9 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
             includeFontPadding = false
             fontFeatureSettings = "tnum"
+            letterSpacing = -0.02f
             setTextColor(sessionFgText())
             gravity = Gravity.CENTER
             Ui.noBreak(this)
@@ -1194,17 +1318,20 @@ class SessionActivity : Activity() {
             textSize = 13f
             setTextColor(flowSubColor())
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@SessionActivity, 6), 0, Ui.dp(this@SessionActivity, 8))
+            setPadding(0, Ui.dp(this@SessionActivity, 6), 0, Ui.dp(this@SessionActivity, 10))
             Ui.noBreak(this)
         }
         subtitleTv = sub
-        // الساعة فوق والخلفية المتحركة للفلو تحتها في مساحتها الخاصة.
+
+        val controls = buildFlowControls()
+        controlsBlockRef = controls
+
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
-            setPadding(0, Ui.dp(this@SessionActivity, 14), 0, Ui.dp(this@SessionActivity, 8))
+            setPadding(0, Ui.dp(this@SessionActivity, 16), 0, Ui.dp(this@SessionActivity, 8))
             addView(mark, LinearLayout.LayoutParams(markPx, markPx).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = Ui.dp(this@SessionActivity, 8)
@@ -1212,15 +1339,16 @@ class SessionActivity : Activity() {
             addView(countdownTv)
             addView(sub)
         }
+        heroBlockRef = heroBlock
+
         val artSpace = View(this).apply {
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
         }
         root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(artSpace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        val controls = buildFlowControls()
         root.addView(controls)
+
         bindPortraitSafeZone(root, scene, heroBlock, controls) { t, b -> scene.setSafeZone(t, 0f, b) }
         chromeViews.add(sub)
         chromeViews.add(controls)
@@ -1269,6 +1397,7 @@ class SessionActivity : Activity() {
             }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        headerBlockRef = header
         chromeViews.add(header)
 
         val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
@@ -1282,9 +1411,9 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
             includeFontPadding = false
             fontFeatureSettings = "tnum"
+            letterSpacing = -0.02f
             setTextColor(sessionFgText())
             gravity = Gravity.START
             Ui.noBreak(this)
@@ -1294,10 +1423,11 @@ class SessionActivity : Activity() {
             textSize = 12f
             setTextColor(flowSubColor())
             gravity = Gravity.START
-            setPadding(0, Ui.dp(this@SessionActivity, 2), 0, Ui.dp(this@SessionActivity, 4))
+            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 6))
             Ui.noBreak(this)
         }
         subtitleTv = sub
+
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1310,6 +1440,8 @@ class SessionActivity : Activity() {
             addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
+        heroBlockRef = heroBlock
+
         val midRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1330,6 +1462,7 @@ class SessionActivity : Activity() {
                 marginStart = Ui.dp(this@SessionActivity, 10)
             })
         }
+        controlsBlockRef = bottomRow
         root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         bindLandscapeSafeZone(root, scene, header, heroBlock, bottomRow) { t, l, b -> scene.setSafeZone(t, l, b) }
         chromeViews.add(sub)
@@ -1340,6 +1473,7 @@ class SessionActivity : Activity() {
     private fun presentFlowScene(content: View, scene: FlowSceneView) {
         flowSceneRef = scene
         sceneView = null
+        zenHairlineRef = null
         contentRoot = content
         content.isClickable = true
         content.setOnClickListener { toggleSessionChrome() }
@@ -1358,7 +1492,7 @@ class SessionActivity : Activity() {
 
     private fun updateFlowDisplay() {
         val elapsedMs = Prefs.flowElapsedMs(this)
-        countdownTv?.text = Ui.formatClock(elapsedMs, countUp = true)
+        updateClockText(Ui.formatClock(elapsedMs, countUp = true))
         flowSceneRef?.setElapsedMs(elapsedMs)
         val paused = Prefs.isFlowPaused(this)
         subtitleTv?.text = if (paused) "Paused \u00B7 counting up" else "counting up \u00B7 apps locked"
@@ -1367,13 +1501,14 @@ class SessionActivity : Activity() {
 
     private fun renderFlowActive() {
         barTotalWidthPx = Ui.dp(this, 168)
+        lastClockTextSizePx = 0f
         keepScreenOn(true)
         breakOverlay = null
         breakFinishedUiShown = false
         donePromptVisible = false
         chromeViews.clear()
         cancelHoldToEnd()
-        barFill = null
+        barFillRef = null
         val scene = FlowSceneView(this)
         scene.setDarkMode(sessionIsDark())
         scene.setPaused(Prefs.isFlowPaused(this))
@@ -1387,13 +1522,13 @@ class SessionActivity : Activity() {
             if (flowLive) scheduleAutoHide()
         }
         updateFlowDisplay()
+        applyClockShadow()
         if (flowLive) {
             handler.removeCallbacks(flowTick)
             handler.post(flowTick)
         }
     }
 
-    /** إنهاء جلسة Flow: يسجّل الدقايق ويوري شاشة الإتمام (أو يرجع لتاب Focus لو أقل من دقيقة). */
     private fun finishFlowSession() {
         handler.removeCallbacks(flowTick)
         SessionAlarm.cancelPauseNudge(this)
@@ -1426,6 +1561,29 @@ class SessionActivity : Activity() {
         )
         host.addView(
             content,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        val padH = Ui.dimenPx(this, R.dimen.session_pad_h)
+        val hairline = Ui.DrainBarView(this).apply {
+            val col = sessionTrackFill()
+            setColors(col, col, Ui.dpf(this@SessionActivity, 1f))
+            alpha = 0f
+            fraction = 0f
+        }
+        val hairWrap = FrameLayout(this).apply {
+            Ui.applyStatusBarInset(this)
+            addView(
+                hairline,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SessionActivity, 2), Gravity.BOTTOM).apply {
+                    marginStart = padH
+                    marginEnd = padH
+                    bottomMargin = Ui.dp(this@SessionActivity, 8)
+                }
+            )
+        }
+        zenHairlineRef = hairline
+        host.addView(
+            hairWrap,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
         setContentView(host)
@@ -1475,6 +1633,7 @@ class SessionActivity : Activity() {
                 IconAnim.tapBounce(this)
                 scene.setStyle(scene.getStyle().next())
                 labelTv.text = scene.getStyle().label
+                applyClockShadow()
                 scheduleAutoHide()
             }
         }
@@ -1487,10 +1646,13 @@ class SessionActivity : Activity() {
         val track = FrameLayout(this).apply {
             background = Ui.roundRect(sessionTrackBg(), Ui.dpf(this@SessionActivity, 2f))
         }
-        barFill = View(this).apply {
-            background = Ui.roundRect(sessionTrackFill(), Ui.dpf(this@SessionActivity, 2f))
+        val fill = Ui.DrainBarView(this).apply {
+            val col = sessionTrackFill()
+            setColors(col, col, Ui.dpf(this@SessionActivity, 2f))
+            fraction = 0f
         }
-        track.addView(barFill, FrameLayout.LayoutParams(0, Ui.dp(this, 3)))
+        barFillRef = fill
+        track.addView(fill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 3)))
         return track
     }
 
@@ -1613,6 +1775,7 @@ class SessionActivity : Activity() {
         flowSceneRef?.stopAnimating()
         flowSceneRef = null
         sceneView = null
+        safeZoneSyncRef = null
         super.onDestroy()
     }
 
@@ -1625,8 +1788,6 @@ class SessionActivity : Activity() {
             setPadding(padH, Ui.dp(this@SessionActivity, 8), padH, Ui.dp(this@SessionActivity, 10))
         }
 
-        // في اللاندسكيب، TitleHeaderRow بيسيب الاتنين في صف واحد لو المكان كافي:
-        // العنوان والميتاداتا على الشمال، والشرائح والعين والإغلاق على اليمين.
         val header = TitleHeaderRow(this, Ui.dp(this, 10), Ui.dp(this, 8)).apply {
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1661,6 +1822,7 @@ class SessionActivity : Activity() {
             }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        headerBlockRef = header
         chromeViews.add(header)
 
         val markPx = Ui.dimenPx(this@SessionActivity, R.dimen.session_mark_size)
@@ -1674,9 +1836,9 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.session_clock_sp))
             includeFontPadding = false
             fontFeatureSettings = "tnum"
+            letterSpacing = -0.02f
             setTextColor(sessionFgText())
             gravity = Gravity.START
             Ui.noBreak(this)
@@ -1686,7 +1848,7 @@ class SessionActivity : Activity() {
             textSize = 12f
             setTextColor(sessionSubColor())
             gravity = Gravity.START
-            setPadding(0, Ui.dp(this@SessionActivity, 2), 0, Ui.dp(this@SessionActivity, 4))
+            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 6))
             Ui.noBreak(this)
         }
         subtitleTv = sub
@@ -1705,6 +1867,8 @@ class SessionActivity : Activity() {
             addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this@SessionActivity, 3)))
         }
+        heroBlockRef = heroBlock
+
         val midRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1730,11 +1894,11 @@ class SessionActivity : Activity() {
                 marginStart = Ui.dp(this@SessionActivity, 10)
             })
         }
+        controlsBlockRef = bottomRow
         root.addView(bottomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         chromeViews.add(bottomRow)
 
         bindLandscapeSafeZone(root, scene, header, heroBlock, bottomRow) { t, l, b -> scene.setSafeZone(t, l, b) }
-
         return root
     }
 
@@ -1842,7 +2006,12 @@ class SessionActivity : Activity() {
         subtitleTv = null
         sessionLengthSubtitleRef = null
         pauseIconRef = null
-        barFill = null
+        heroBlockRef = null
+        headerBlockRef = null
+        controlsBlockRef = null
+        barFillRef = null
+        zenHairlineRef = null
+        safeZoneSyncRef = null
         exitFocusMode()
         donePromptVisible = true
         var handled = false
@@ -1992,7 +2161,12 @@ class SessionActivity : Activity() {
         subtitleTv = null
         sessionLengthSubtitleRef = null
         pauseIconRef = null
-        barFill = null
+        heroBlockRef = null
+        headerBlockRef = null
+        controlsBlockRef = null
+        barFillRef = null
+        zenHairlineRef = null
+        safeZoneSyncRef = null
         exitFocusMode()
         sceneView?.stopAnimating()
         sceneView = null
@@ -2051,7 +2225,12 @@ class SessionActivity : Activity() {
         subtitleTv = null
         sessionLengthSubtitleRef = null
         pauseIconRef = null
-        barFill = null
+        heroBlockRef = null
+        headerBlockRef = null
+        controlsBlockRef = null
+        barFillRef = null
+        zenHairlineRef = null
+        safeZoneSyncRef = null
         exitFocusMode()
         sceneView?.stopAnimating()
         sceneView = null
@@ -2122,7 +2301,7 @@ class SessionActivity : Activity() {
     }
 
     private fun updateActiveDisplay(leftMs: Long, active: Boolean) {
-        countdownTv?.text = Ui.formatClock(leftMs)
+        updateClockText(Ui.formatClock(leftMs))
         subtitleTv?.text = if (active) "left \u00B7 ends ${Ui.formatEndTime(leftMs)}" else "Session paused"
 
         val totalMs = Prefs.getSessionMinutes(this).coerceAtLeast(1) * 60_000L
@@ -2132,11 +2311,8 @@ class SessionActivity : Activity() {
         sceneView?.setPaused(paused)
         sessionMarkRef?.setProgress(frac)
         sessionMarkRef?.setState(if (paused) MeridianState.PAUSED else MeridianState.ACTIVE)
-        barFill?.let { view ->
-            val lp = view.layoutParams
-            lp.width = (barTotalWidthPx * frac).toInt().coerceAtLeast(Ui.dp(this, 4))
-            view.layoutParams = lp
-        }
+        barFillRef?.fraction = frac
+        zenHairlineRef?.fraction = frac
     }
 
     private fun askNotificationPermissionIfNeeded(): Boolean {
@@ -2157,6 +2333,8 @@ class SessionActivity : Activity() {
         private const val HOLD_TO_END_MS = 5_000L
         private const val FLOW_HOLD_TO_FINISH_MS = 2_000L
         private const val AUTO_HIDE_MS = 5_000L
+        private const val ZEN_CLOCK_SCALE = 1.06f
+        private const val PAUSE_CLOCK_SCALE = 0.94f
         private const val REQ_NOTIFICATIONS = 4201
         private const val STATE_FOCUS = "session_focus_mode"
     }

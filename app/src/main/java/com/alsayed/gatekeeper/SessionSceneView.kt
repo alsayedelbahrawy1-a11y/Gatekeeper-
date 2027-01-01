@@ -16,6 +16,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class SessionSceneStyle(val key: String, val label: String) {
@@ -33,11 +34,6 @@ object SessionScenePrefs {
     private const val PREF_NAME = "gatekeeper_ui_prefs"
     private const val KEY_STYLE = "session_scene_style"
 
-    /**
-     * المفاتيح القديمة بتتحوّل للستايل الجديد اللي حلّ مكانها:
-     * botanical -> MIST و silk -> ORBITS. أي مفتاح قديم في الـprefs أو في قالب
-     * محفوظ بيتحلّ هنا بدل ما يرجع للافتراضي.
-     */
     fun fromKey(raw: String?): SessionSceneStyle = when (raw) {
         SessionSceneStyle.MIST.key, "botanical" -> SessionSceneStyle.MIST
         SessionSceneStyle.ORBITS.key, "silk" -> SessionSceneStyle.ORBITS
@@ -67,14 +63,24 @@ class SessionSceneView(context: Context) : View(context) {
     private val colCream = Color.parseColor("#F3EFE2")
 
     private var style: SessionSceneStyle = SessionScenePrefs.get(context)
+    private var prevStyle: SessionSceneStyle? = null
+    private var styleFade: Float = 1f
+
     private var targetProgress: Float = 0f
     private var displayProgress: Float = 0f
     private var hasInitialProgress: Boolean = false
     private var sessionDurationSec: Float = 25f * 60f
-    private var bottomInsetPx: Float = 0f
-    private var topSafePx: Float = 0f
-    private var leftSafePx: Float = 0f
+
+    private var targetTopSafePx: Float = 0f
+    private var targetLeftSafePx: Float = 0f
+    private var targetBottomInsetPx: Float = 0f
+    private var curTopSafePx: Float = 0f
+    private var curLeftSafePx: Float = 0f
+    private var curBottomInsetPx: Float = 0f
+    private var hasSafeZoneInit: Boolean = false
+
     private var isPaused: Boolean = false
+    private var speedFactor: Float = 1f
     private var isRunning: Boolean = false
     private var frameScheduled: Boolean = false
     private var simTime: Float = 0f
@@ -102,76 +108,11 @@ class SessionSceneView(context: Context) : View(context) {
         style = Paint.Style.STROKE
     }
 
-    private val orbGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(
-                Color.argb(242, 243, 239, 226),
-                Color.argb(97, 198, 213, 176),
-                Color.argb(0, 198, 213, 176)
-            ),
-            floatArrayOf(0f, 0.38f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
-
-    private val nucleusAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(
-                Color.argb(217, 243, 239, 226),
-                Color.argb(140, 198, 213, 176),
-                Color.argb(56, 143, 181, 106),
-                Color.argb(0, 11, 13, 10)
-            ),
-            floatArrayOf(0f, 0.35f, 0.70f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
-
-    private val nucleusCoronaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(
-                Color.argb(255, 255, 252, 242),
-                Color.argb(140, 243, 239, 226),
-                Color.argb(0, 198, 213, 176)
-            ),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
-
-    private val nibGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(
-                Color.argb(245, 243, 239, 226),
-                Color.argb(112, 198, 213, 176),
-                Color.argb(0, 198, 213, 176)
-            ),
-            floatArrayOf(0f, 0.38f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
-
-    private val peakAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(
-                Color.argb(220, 243, 239, 226),
-                Color.argb(85, 198, 213, 176),
-                Color.argb(0, 198, 213, 176)
-            ),
-            floatArrayOf(0f, 0.50f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
+    private val orbGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val nucleusAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val nucleusCoronaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val nibGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val peakAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     private val path = Path()
     private val fillPath = Path()
@@ -185,7 +126,7 @@ class SessionSceneView(context: Context) : View(context) {
     private var cachedMistW = 0f
     private var cachedMistH = 0f
     private var cachedMistDark = true
-    private var cachedAccentDark = true
+    private var cachedAccentDark = !darkMode
     private val mistShaders = arrayOfNulls<Shader>(12)
 
     private var ptX = 0f
@@ -193,16 +134,29 @@ class SessionSceneView(context: Context) : View(context) {
 
     private val orbitRatios = floatArrayOf(1.0f, 0.78f, 0.62f, 0.50f, 0.40f, 0.32f, 0.26f)
 
+    init {
+        ensureAccentShaders()
+    }
+
     companion object {
         private const val FLOOR_MIN = 0.35f
         private const val TWO_PI = (PI * 2.0).toFloat()
         private const val PI_F = PI.toFloat()
+        private const val CROSSFADE_SEC = 0.42f
+        private const val MIST_HERO_ALPHA = 0.23f
     }
 
-    private fun needsContinuousAnimation(): Boolean = isRunning && !isPaused
+    private fun needsAnimationFrame(): Boolean {
+        if (!isRunning) return false
+        val targetSpeed = if (isPaused) 0f else 1f
+        val zoneMoving = abs(curTopSafePx - targetTopSafePx) > 0.5f ||
+            abs(curLeftSafePx - targetLeftSafePx) > 0.5f ||
+            abs(curBottomInsetPx - targetBottomInsetPx) > 0.5f
+        return !isPaused || speedFactor > 0.01f || abs(speedFactor - targetSpeed) > 0.01f || styleFade < 1f || zoneMoving
+    }
 
     private fun ensureFrameLoop() {
-        if (!needsContinuousAnimation()) {
+        if (!needsAnimationFrame()) {
             removeCallbacks(frameRunnable)
             frameScheduled = false
             return
@@ -217,34 +171,50 @@ class SessionSceneView(context: Context) : View(context) {
     private val frameRunnable = object : Runnable {
         override fun run() {
             frameScheduled = false
-            if (!needsContinuousAnimation()) return
+            if (!isRunning) return
             val now = SystemClock.uptimeMillis()
-            if (lastFrameMs > 0L) {
-                val dt = ((now - lastFrameMs) / 1000f).coerceIn(0f, 0.05f)
-                simTime += dt
+            val dt = if (lastFrameMs > 0L) ((now - lastFrameMs) / 1000f).coerceIn(0f, 0.05f) else 0.016f
+            lastFrameMs = now
 
-                // حركة 60fps انسيابية للتقدّم (مخصوص عشان Contour والنواة تتحرك بنعومة من غير قفزات).
-                if (hasInitialProgress && sessionDurationSec > 0f) {
-                    val steadyStep = dt / sessionDurationSec
-                    val candidate = (displayProgress + steadyStep).coerceIn(0f, 1f)
-                    val diff = targetProgress - candidate
-                    displayProgress = if (abs(diff) > 0.004f) {
-                        (candidate + diff * (dt * 7f).coerceAtMost(1f)).coerceIn(0f, 1f)
-                    } else {
-                        candidate
-                    }
+            val targetSpeed = if (isPaused) 0f else 1f
+            speedFactor += (targetSpeed - speedFactor) * (dt * 6.5f).coerceAtMost(1f)
+            if (isPaused && speedFactor < 0.01f) speedFactor = 0f
+            if (!isPaused && speedFactor > 0.99f) speedFactor = 1f
+
+            simTime += dt * speedFactor
+
+            if (hasInitialProgress && sessionDurationSec > 0f && speedFactor > 0f) {
+                val steadyStep = (dt * speedFactor) / sessionDurationSec
+                val candidate = (displayProgress + steadyStep).coerceIn(0f, 1f)
+                val diff = targetProgress - candidate
+                displayProgress = if (abs(diff) > 0.004f) {
+                    (candidate + diff * (dt * 7f).coerceAtMost(1f)).coerceIn(0f, 1f)
+                } else {
+                    candidate
                 }
             }
-            lastFrameMs = now
+
+            if (styleFade < 1f) {
+                styleFade = (styleFade + dt / CROSSFADE_SEC).coerceIn(0f, 1f)
+                if (styleFade >= 1f) prevStyle = null
+            }
+
+            val zLerp = (dt * 6.8f).coerceAtMost(1f)
+            curTopSafePx += (targetTopSafePx - curTopSafePx) * zLerp
+            curLeftSafePx += (targetLeftSafePx - curLeftSafePx) * zLerp
+            curBottomInsetPx += (targetBottomInsetPx - curBottomInsetPx) * zLerp
+            if (abs(curTopSafePx - targetTopSafePx) <= 0.5f) curTopSafePx = targetTopSafePx
+            if (abs(curLeftSafePx - targetLeftSafePx) <= 0.5f) curLeftSafePx = targetLeftSafePx
+            if (abs(curBottomInsetPx - targetBottomInsetPx) <= 0.5f) curBottomInsetPx = targetBottomInsetPx
+
             invalidate()
-            if (needsContinuousAnimation()) {
+            if (needsAnimationFrame()) {
                 frameScheduled = true
                 postOnAnimation(this)
             }
         }
     }
 
-    /** Switches between obsidian dark mode and warm paper light mode. */
     fun setDarkMode(dark: Boolean) {
         if (darkMode == dark) return
         darkMode = dark
@@ -263,39 +233,38 @@ class SessionSceneView(context: Context) : View(context) {
             orbGlowPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(242, 243, 239, 226),
-                    Color.argb(97, 198, 213, 176),
+                    Color.argb(175, 243, 239, 226),
+                    Color.argb(56, 198, 213, 176),
                     Color.argb(0, 198, 213, 176)
                 ),
-                floatArrayOf(0f, 0.38f, 1f),
+                floatArrayOf(0f, 0.36f, 1f),
                 Shader.TileMode.CLAMP
             )
             nucleusAuraPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(217, 243, 239, 226),
-                    Color.argb(140, 198, 213, 176),
-                    Color.argb(56, 143, 181, 106),
+                    Color.argb(105, 243, 239, 226),
+                    Color.argb(52, 198, 213, 176),
                     Color.argb(0, 11, 13, 10)
                 ),
-                floatArrayOf(0f, 0.35f, 0.70f, 1f),
+                floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP
             )
             nucleusCoronaPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(255, 255, 252, 242),
-                    Color.argb(140, 243, 239, 226),
+                    Color.argb(165, 255, 252, 242),
+                    Color.argb(66, 243, 239, 226),
                     Color.argb(0, 198, 213, 176)
                 ),
-                floatArrayOf(0f, 0.45f, 1f),
+                floatArrayOf(0f, 0.42f, 1f),
                 Shader.TileMode.CLAMP
             )
             nibGlowPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(245, 243, 239, 226),
-                    Color.argb(112, 198, 213, 176),
+                    Color.argb(150, 243, 239, 226),
+                    Color.argb(54, 198, 213, 176),
                     Color.argb(0, 198, 213, 176)
                 ),
                 floatArrayOf(0f, 0.38f, 1f),
@@ -304,50 +273,49 @@ class SessionSceneView(context: Context) : View(context) {
             peakAuraPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(220, 243, 239, 226),
-                    Color.argb(85, 198, 213, 176),
+                    Color.argb(122, 243, 239, 226),
+                    Color.argb(38, 198, 213, 176),
                     Color.argb(0, 198, 213, 176)
                 ),
-                floatArrayOf(0f, 0.50f, 1f),
+                floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP
             )
         } else {
             orbGlowPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(210, 56, 86, 44),
-                    Color.argb(85, 100, 138, 78),
+                    Color.argb(110, 56, 86, 44),
+                    Color.argb(28, 100, 138, 78),
                     Color.argb(0, 100, 138, 78)
                 ),
-                floatArrayOf(0f, 0.40f, 1f),
+                floatArrayOf(0f, 0.38f, 1f),
                 Shader.TileMode.CLAMP
             )
             nucleusAuraPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(165, 68, 100, 55),
-                    Color.argb(95, 120, 154, 96),
-                    Color.argb(38, 158, 184, 136),
+                    Color.argb(46, 68, 100, 55),
+                    Color.argb(18, 120, 154, 96),
                     Color.argb(0, 233, 238, 226)
                 ),
-                floatArrayOf(0f, 0.35f, 0.70f, 1f),
+                floatArrayOf(0f, 0.50f, 1f),
                 Shader.TileMode.CLAMP
             )
             nucleusCoronaPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(215, 48, 76, 38),
-                    Color.argb(105, 86, 122, 68),
+                    Color.argb(78, 48, 76, 38),
+                    Color.argb(28, 86, 122, 68),
                     Color.argb(0, 132, 165, 106)
                 ),
-                floatArrayOf(0f, 0.45f, 1f),
+                floatArrayOf(0f, 0.42f, 1f),
                 Shader.TileMode.CLAMP
             )
             nibGlowPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(220, 48, 76, 38),
-                    Color.argb(95, 96, 132, 74),
+                    Color.argb(105, 48, 76, 38),
+                    Color.argb(28, 96, 132, 74),
                     Color.argb(0, 96, 132, 74)
                 ),
                 floatArrayOf(0f, 0.40f, 1f),
@@ -356,11 +324,11 @@ class SessionSceneView(context: Context) : View(context) {
             peakAuraPaint.shader = RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(185, 68, 100, 55),
-                    Color.argb(72, 120, 154, 96),
+                    Color.argb(64, 68, 100, 55),
+                    Color.argb(20, 120, 154, 96),
                     Color.argb(0, 233, 238, 226)
                 ),
-                floatArrayOf(0f, 0.50f, 1f),
+                floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
@@ -368,7 +336,9 @@ class SessionSceneView(context: Context) : View(context) {
 
     fun setStyle(newStyle: SessionSceneStyle) {
         if (style != newStyle) {
+            prevStyle = style
             style = newStyle
+            styleFade = 0f
             SessionScenePrefs.set(context, newStyle)
             cachedGlowY = -1f
             invalidate()
@@ -414,24 +384,29 @@ class SessionSceneView(context: Context) : View(context) {
 
     fun setBottomInset(px: Float) {
         val v = if (px < 0f) 0f else px
-        if (v != bottomInsetPx) {
-            bottomInsetPx = v
-            invalidate()
-        }
+        setSafeZone(targetTopSafePx, targetLeftSafePx, v)
     }
 
-    /** يحدّد منطقة الأمان للعداد عشان الأنيميشن يتحرك في منطقته المنفصلة من غير تداخل. */
     fun setSafeZone(topPx: Float, leftPx: Float, bottomPx: Float) {
         val t = if (topPx < 0f) 0f else topPx
         val l = if (leftPx < 0f) 0f else leftPx
         val b = if (bottomPx < 0f) 0f else bottomPx
-        if (t != topSafePx || l != leftSafePx || b != bottomInsetPx) {
-            topSafePx = t
-            leftSafePx = l
-            bottomInsetPx = b
-            cachedMistW = 0f
-            cachedGlowY = -1f
+        if (!hasSafeZoneInit) {
+            hasSafeZoneInit = true
+            targetTopSafePx = t
+            targetLeftSafePx = l
+            targetBottomInsetPx = b
+            curTopSafePx = t
+            curLeftSafePx = l
+            curBottomInsetPx = b
             invalidate()
+            return
+        }
+        if (t != targetTopSafePx || l != targetLeftSafePx || b != targetBottomInsetPx) {
+            targetTopSafePx = t
+            targetLeftSafePx = l
+            targetBottomInsetPx = b
+            ensureFrameLoop()
         }
     }
 
@@ -465,41 +440,44 @@ class SessionSceneView(context: Context) : View(context) {
         bgPaint.color = if (darkMode) colBg else colBgLight
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
+        val effectiveAlpha = if (darkMode) glowAlpha * 0.58f else glowAlpha * 0.24f
+        if (effectiveAlpha <= 0.004f) return
+
         if (w != cachedW || h != cachedH ||
             darkMode != cachedGlowDark ||
             abs(glowXFrac - cachedGlowX) > 0.005f ||
             abs(glowYFrac - cachedGlowY) > 0.005f ||
-            abs(glowAlpha - cachedGlowAlpha) > 0.006f
+            abs(effectiveAlpha - cachedGlowAlpha) > 0.006f
         ) {
             cachedW = w
             cachedH = h
             cachedGlowDark = darkMode
             cachedGlowX = glowXFrac
             cachedGlowY = glowYFrac
-            cachedGlowAlpha = glowAlpha
-            val a1 = (glowAlpha * 255f).toInt().coerceIn(0, 255)
-            val a2 = (glowAlpha * 0.9f * 255f).toInt().coerceIn(0, 255)
-            val r = max(w, h) * 0.65f
+            cachedGlowAlpha = effectiveAlpha
+            val a1 = (effectiveAlpha * 255f).toInt().coerceIn(0, if (darkMode) 72 else 28)
+            val a2 = (effectiveAlpha * 0.65f * 255f).toInt().coerceIn(0, if (darkMode) 44 else 14)
+            val r = max(w, h) * 0.62f
             glowPaint.shader = if (darkMode) {
                 RadialGradient(
                     w * glowXFrac, h * glowYFrac, r.coerceAtLeast(1f),
                     intArrayOf(
-                        Color.argb(a1, 198, 213, 176),
-                        Color.argb(a2, 38, 52, 39),
+                        Color.argb(a1, 168, 190, 146),
+                        Color.argb(a2, 34, 48, 35),
                         Color.argb(0, 11, 13, 10)
                     ),
-                    floatArrayOf(0f, 0.55f, 1f),
+                    floatArrayOf(0f, 0.52f, 1f),
                     Shader.TileMode.CLAMP
                 )
             } else {
                 RadialGradient(
                     w * glowXFrac, h * glowYFrac, r.coerceAtLeast(1f),
                     intArrayOf(
-                        Color.argb((a1 * 1.4f).toInt().coerceIn(0, 180), 178, 202, 160),
-                        Color.argb((a2 * 1.0f).toInt().coerceIn(0, 95), 210, 224, 198),
+                        Color.argb(a1, 186, 206, 170),
+                        Color.argb(a2, 214, 226, 204),
                         Color.argb(0, 233, 238, 226)
                     ),
-                    floatArrayOf(0f, 0.55f, 1f),
+                    floatArrayOf(0f, 0.52f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -514,24 +492,18 @@ class SessionSceneView(context: Context) : View(context) {
         cachedMistDark = darkMode
         val isLand = w > h
         val scale = sceneBase(w, h) / 386f
-        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.42f)
-        val artBottom = (h - bottomInsetPx).coerceAtLeast(artTop + 100f)
-        val artH = (artBottom - artTop).coerceAtLeast(100f)
         for (i in 0 until 12) {
             val f = i / 11f
-            val yStart = if (isLand) lerp(artTop + artH * 0.46f, h * 1.04f, f) else lerp(artTop + artH * 0.30f, h * 1.02f, f)
-            val yEnd = if (isLand) lerp(artTop + artH * 0.12f, h * 0.90f, f) else lerp(artTop + artH * 0.16f, h * 0.90f, f)
-            val amp = min(
-                lerp(14f, 30f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale,
-                artH * 0.10f
-            )
+            val yStart = lerp(h * (if (isLand) 0.56f else 0.62f), h * 1.05f, f)
+            val yEnd = lerp(h * (if (isLand) 0.17f else 0.30f), h * 0.89f, f)
+            val amp = lerp(18f, 42f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale
             val topY = min(yStart, yEnd) - amp
             mistShaders[i] = if (darkMode) {
                 LinearGradient(
                     0f, topY, 0f, h,
                     intArrayOf(
-                        Color.argb(14, 198, 213, 176),
-                        Color.argb(7, 143, 181, 106),
+                        Color.argb(9, 198, 213, 176),
+                        Color.argb(4, 143, 181, 106),
                         Color.argb(0, 11, 13, 10)
                     ),
                     floatArrayOf(0f, 0.55f, 1f),
@@ -541,14 +513,22 @@ class SessionSceneView(context: Context) : View(context) {
                 LinearGradient(
                     0f, topY, 0f, h,
                     intArrayOf(
-                        Color.argb(22, 68, 100, 55),
-                        Color.argb(10, 108, 142, 86),
+                        Color.argb(10, 68, 100, 55),
+                        Color.argb(4, 108, 142, 86),
                         Color.argb(0, 233, 238, 226)
                     ),
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
+        }
+    }
+
+    private fun renderStyle(target: SessionSceneStyle, canvas: Canvas, w: Float, h: Float, ps: Float) {
+        when (target) {
+            SessionSceneStyle.MIST -> renderMist(canvas, w, h, ps)
+            SessionSceneStyle.ORBITS -> renderOrbits(canvas, w, h, ps)
+            SessionSceneStyle.CONTOUR -> renderContour(canvas, w, h, ps)
         }
     }
 
@@ -559,46 +539,42 @@ class SessionSceneView(context: Context) : View(context) {
         if (w <= 0f || h <= 0f) return
 
         val pSmooth = smooth(displayProgress)
-        when (style) {
-            SessionSceneStyle.MIST -> renderMist(canvas, w, h, pSmooth)
-            SessionSceneStyle.ORBITS -> renderOrbits(canvas, w, h, pSmooth)
-            SessionSceneStyle.CONTOUR -> renderContour(canvas, w, h, pSmooth)
+        val old = prevStyle
+        if (old != null && styleFade < 1f) {
+            renderStyle(old, canvas, w, h, pSmooth)
+            val eased = Ui.SMOOTH_INTERPOLATOR.getInterpolation(styleFade)
+            val alphaInt = (eased * 255f).roundToInt().coerceIn(0, 255)
+            val layer = canvas.saveLayerAlpha(0f, 0f, w, h, alphaInt)
+            renderStyle(style, canvas, w, h, pSmooth)
+            canvas.restoreToCount(layer)
+        } else {
+            renderStyle(style, canvas, w, h, pSmooth)
         }
     }
 
-    /* ==================== 1. MIST ==================== */
+    /* ==================== 1. MIST (Restored original diagonal full-bleed sweep) ==================== */
 
     private fun renderMist(canvas: Canvas, w: Float, h: Float, ps: Float) {
         val isLand = w > h
-        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
-        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.42f)
-        val artBottom = (h - bottomInsetPx).coerceAtLeast(artTop + 100f)
-        val artW = (w - artLeft).coerceAtLeast(100f)
-        val artH = (artBottom - artTop).coerceAtLeast(100f)
-        drawBaseBg(canvas, w, h, (artLeft + artW * 0.5f) / w, (artTop + artH * 0.55f) / h, lerp(0.08f, 0.17f, ps))
+        drawBaseBg(canvas, w, h, if (isLand) 0.64f else 0.50f, 0.60f, lerp(0.06f, 0.14f, ps))
         ensureMistShaders(w, h)
 
         val scale = sceneBase(w, h) / 386f
         val bands = 12
         val steps = 64
 
-        canvas.save()
-        canvas.clipRect(artLeft, artTop, w, h)
         for (i in 0 until bands) {
             val f = i / (bands - 1f)
-            val yStart = if (isLand) lerp(artTop + artH * 0.46f, h * 1.04f, f) else lerp(artTop + artH * 0.30f, h * 1.02f, f)
-            val yEnd = if (isLand) lerp(artTop + artH * 0.12f, h * 0.90f, f) else lerp(artTop + artH * 0.16f, h * 0.90f, f)
-            val amp = min(
-                lerp(14f, 30f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale,
-                artH * 0.10f
-            )
+            val yStart = lerp(h * (if (isLand) 0.56f else 0.62f), h * 1.05f, f)
+            val yEnd = lerp(h * (if (isLand) 0.17f else 0.30f), h * 0.89f, f)
+            val amp = lerp(18f, 42f, sin(f * PI_F)) * (if (isLand) 0.72f else 1.0f) * scale
             val hero = i == 0 || i == 4 || i == 8
 
             path.reset()
             fillPath.reset()
             for (st in 0..steps) {
                 val u = st.toFloat() / steps
-                val x = artLeft + u * artW
+                val x = u * w
                 val y = lerp(yStart, yEnd, u) +
                     sin(u * PI_F * 1.8f - simTime * (0.28f + f * 0.16f) + i * 0.65f) * amp +
                     cos(u * PI_F * 0.9f + simTime * 0.18f + i) * (amp * 0.25f)
@@ -611,57 +587,38 @@ class SessionSceneView(context: Context) : View(context) {
                 }
             }
             fillPath.lineTo(w, h)
-            fillPath.lineTo(artLeft, h)
+            fillPath.lineTo(0f, h)
             fillPath.close()
 
             fillPaint.shader = mistShaders[i]
-            fillPaint.alpha = (lerp(115f, 255f, ps)).toInt().coerceIn(0, 255)
+            fillPaint.alpha = (lerp(130f, 255f, ps)).toInt().coerceIn(0, 255)
             canvas.drawPath(fillPath, fillPaint)
             fillPaint.shader = null
             fillPaint.alpha = 255
 
+            val heroAlpha = (lerp(MIST_HERO_ALPHA * 0.78f, MIST_HERO_ALPHA, ps) * 255f).toInt().coerceIn(0, 255)
+            val subAlpha = (lerp(MIST_HERO_ALPHA * 0.38f, MIST_HERO_ALPHA * 0.52f, ps) * 255f).toInt().coerceIn(0, 255)
             strokePaint.color = if (darkMode) {
-                if (hero) Color.argb((lerp(0.26f, 0.48f, ps) * 255f).toInt(), 243, 239, 226)
-                else Color.argb((lerp(0.12f, 0.28f, ps) * 255f).toInt(), 198, 213, 176)
+                if (hero) Color.argb(heroAlpha, 243, 239, 226)
+                else Color.argb(subAlpha, 198, 213, 176)
             } else {
-                if (hero) Color.argb((lerp(0.26f, 0.44f, ps) * 255f).toInt(), 56, 86, 44)
-                else Color.argb((lerp(0.14f, 0.26f, ps) * 255f).toInt(), 92, 126, 72)
+                if (hero) Color.argb(heroAlpha, 56, 86, 44)
+                else Color.argb(subAlpha, 92, 126, 72)
             }
-            strokePaint.strokeWidth = (if (hero) 1.35f else 0.9f) * scale
+            strokePaint.strokeWidth = (if (hero) 1.30f else 0.85f) * scale
             canvas.drawPath(path, strokePaint)
         }
-        val featherBg = if (darkMode) colBg else colBgLight
-        if (isLand && artLeft > 0f) {
-            val fadeW = min(44f * scale, artW * 0.18f).coerceAtLeast(1f)
-            fillPaint.shader = LinearGradient(
-                artLeft, 0f, artLeft + fadeW, 0f,
-                featherBg, Color.argb(0, Color.red(featherBg), Color.green(featherBg), Color.blue(featherBg)),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(artLeft, artTop, artLeft + fadeW, h, fillPaint)
-            fillPaint.shader = null
-        } else if (!isLand && artTop > 0f) {
-            val fadeH = min(32f * scale, artH * 0.18f).coerceAtLeast(1f)
-            fillPaint.shader = LinearGradient(
-                0f, artTop, 0f, artTop + fadeH,
-                featherBg, Color.argb(0, Color.red(featherBg), Color.green(featherBg), Color.blue(featherBg)),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, artTop, w, artTop + fadeH, fillPaint)
-            fillPaint.shader = null
-        }
-        canvas.restore()
     }
 
-    /* ==================== 2. ORBITS (Solid full rings + glowing nucleus) ==================== */
+    /* ==================== 2. ORBITS (Spatially separated, refined subtle halo) ==================== */
 
     private fun renderOrbits(canvas: Canvas, w: Float, h: Float, ps: Float) {
         val isLand = w > h
         val base = sceneBase(w, h)
         val s = base / 386f
-        val safeInset = if (bottomInsetPx > 0f) bottomInsetPx else h * (if (isLand) 0.23f else 0.13f)
-        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
-        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.40f)
+        val safeInset = if (curBottomInsetPx > 0f) curBottomInsetPx else h * (if (isLand) 0.16f else 0.11f)
+        val artLeft = if (isLand) (if (curLeftSafePx > 0f) curLeftSafePx else w * 0.44f) else 0f
+        val artTop = if (curTopSafePx > 0f) curTopSafePx else h * (if (isLand) 0.14f else 0.40f)
         val sceneBottom = (h - safeInset).coerceAtLeast(artTop + 100f)
         val artW = (w - artLeft).coerceAtLeast(100f)
         val artH = (sceneBottom - artTop).coerceAtLeast(100f)
@@ -671,10 +628,11 @@ class SessionSceneView(context: Context) : View(context) {
         val maxRx = if (isLand) min(min(166f * s, artW * 0.44f), artH * 0.56f)
         else min(min(w * 0.428f, 154f * s), artH * 0.56f)
 
-        drawBaseBg(canvas, w, h, cx / w, cy / h, lerp(0.08f, 0.24f, ps))
+        drawBaseBg(canvas, w, h, cx / w, cy / h, lerp(0.05f, 0.12f, ps))
 
         val rings = orbitRatios.size
         val maxBaseTilt = if (isLand) 0.38f else 0.68f
+        ensureAccentShaders()
 
         for (i in 0 until rings) {
             val f = i / (rings - 1f)
@@ -691,13 +649,12 @@ class SessionSceneView(context: Context) : View(context) {
             canvas.translate(cx, cy)
             canvas.rotate(tiltDeg)
 
-            ensureAccentShaders()
             strokePaint.color = if (darkMode) {
-                if (isHero) Color.argb((lerp(0.24f, 0.48f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
-                else Color.argb((lerp(0.14f, 0.30f, ps) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                if (isHero) Color.argb((lerp(0.24f, 0.46f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+                else Color.argb((lerp(0.14f, 0.28f, ps) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
             } else {
-                if (isHero) Color.argb((lerp(0.26f, 0.46f, ps) * 255f).toInt().coerceIn(0, 255), 52, 82, 42)
-                else Color.argb((lerp(0.15f, 0.28f, ps) * 255f).toInt().coerceIn(0, 255), 96, 130, 76)
+                if (isHero) Color.argb((lerp(0.26f, 0.44f, ps) * 255f).toInt().coerceIn(0, 255), 52, 82, 42)
+                else Color.argb((lerp(0.15f, 0.26f, ps) * 255f).toInt().coerceIn(0, 255), 96, 130, 76)
             }
             strokePaint.strokeWidth = (if (isHero) 1.25f else 0.9f) * s
             canvas.drawOval(-rx, -ry, rx, ry, strokePaint)
@@ -712,7 +669,7 @@ class SessionSceneView(context: Context) : View(context) {
                 val u1 = (seg + 1) / trailSegs.toFloat()
                 val a0 = headAng - dir * tailSpan * (1f - u0)
                 val a1 = headAng - dir * tailSpan * (1f - u1)
-                val tailAlpha = (u1 * u1 * (if (isHero) 0.76f else 0.50f) * 255f).toInt().coerceIn(0, 255)
+                val tailAlpha = (u1 * u1 * (if (isHero) 0.72f else 0.46f) * 255f).toInt().coerceIn(0, 255)
                 trailPaint.color = if (darkMode) {
                     if (isHero) Color.argb(tailAlpha, 243, 239, 226)
                     else Color.argb(tailAlpha, 198, 213, 176)
@@ -720,7 +677,7 @@ class SessionSceneView(context: Context) : View(context) {
                     if (isHero) Color.argb(tailAlpha, 48, 76, 38)
                     else Color.argb(tailAlpha, 92, 126, 72)
                 }
-                trailPaint.strokeWidth = lerp(0.7f, if (isHero) 2.1f else 1.6f, u1) * s
+                trailPaint.strokeWidth = lerp(0.7f, if (isHero) 2.0f else 1.5f, u1) * s
                 canvas.drawLine(
                     cos(a0) * rx, sin(a0) * ry,
                     cos(a1) * rx, sin(a1) * ry,
@@ -730,8 +687,8 @@ class SessionSceneView(context: Context) : View(context) {
 
             val bx = cos(headAng) * rx
             val by = sin(headAng) * ry
-            val glowR = (if (isHero) 12f else 9.5f) * s
-            orbGlowPaint.alpha = 240
+            val glowR = (if (isHero) 9.5f else 7.5f) * s
+            orbGlowPaint.alpha = if (darkMode) 200 else 150
             canvas.save()
             canvas.translate(bx, by)
             canvas.scale(glowR, glowR)
@@ -749,19 +706,19 @@ class SessionSceneView(context: Context) : View(context) {
         }
 
         val breath = 0.5f + 0.5f * sin(simTime * 1.35f)
-        val outerGlowR = min((lerp(30f, 96f, ps) + breath * lerp(2f, 6f, ps)) * s, artH * 0.44f)
-        val midGlowR = min((lerp(14f, 42f, ps) + breath * 2.5f) * s, artH * 0.30f)
-        val coreRadius = lerp(3.8f, 8.5f, ps) * s
-        val shellR = lerp(11f, 20f, ps) * s
+        val outerGlowR = min((lerp(22f, 56f, ps) + breath * 3f) * s, artH * 0.34f)
+        val midGlowR = min((lerp(12f, 28f, ps) + breath * 2f) * s, artH * 0.22f)
+        val coreRadius = lerp(3.8f, 8.2f, ps) * s
+        val shellR = lerp(11f, 19.5f, ps) * s
 
-        nucleusAuraPaint.alpha = (lerp(0.16f, 0.62f, ps) * 255f).toInt().coerceIn(0, 255)
+        nucleusAuraPaint.alpha = (lerp(0.14f, if (darkMode) 0.42f else 0.28f, ps) * 255f).toInt().coerceIn(0, 255)
         canvas.save()
         canvas.translate(cx, cy)
         canvas.scale(outerGlowR, outerGlowR)
         canvas.drawCircle(0f, 0f, 1f, nucleusAuraPaint)
         canvas.restore()
 
-        nucleusCoronaPaint.alpha = (lerp(0.28f, 0.92f, ps) * 255f).toInt().coerceIn(0, 255)
+        nucleusCoronaPaint.alpha = (lerp(0.24f, if (darkMode) 0.68f else 0.42f, ps) * 255f).toInt().coerceIn(0, 255)
         canvas.save()
         canvas.translate(cx, cy)
         canvas.scale(midGlowR, midGlowR)
@@ -769,22 +726,22 @@ class SessionSceneView(context: Context) : View(context) {
         canvas.restore()
 
         shellPaint.color = if (darkMode) {
-            Color.argb((lerp(0.18f, 0.62f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
+            Color.argb((lerp(0.20f, 0.58f, ps) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
         } else {
-            Color.argb((lerp(0.22f, 0.58f, ps) * 255f).toInt().coerceIn(0, 255), 56, 86, 44)
+            Color.argb((lerp(0.22f, 0.54f, ps) * 255f).toInt().coerceIn(0, 255), 56, 86, 44)
         }
         shellPaint.strokeWidth = lerp(0.8f, 1.35f, ps) * s
         canvas.drawCircle(cx, cy, shellR, shellPaint)
 
         corePaint.color = if (darkMode) {
-            Color.argb((lerp(0.68f, 1.0f, ps) * 255f).toInt().coerceIn(0, 255), 255, 252, 244)
+            Color.argb((lerp(0.72f, 1.0f, ps) * 255f).toInt().coerceIn(0, 255), 255, 252, 244)
         } else {
             Color.argb((lerp(0.75f, 1.0f, ps) * 255f).toInt().coerceIn(0, 255), 48, 76, 38)
         }
         canvas.drawCircle(cx, cy, coreRadius, corePaint)
     }
 
-    /* ==================== 3. CONTOUR (Asymmetric Ridge + Index Contours + 60fps smooth) ==================== */
+    /* ==================== 3. CONTOUR (Spatially separated, crisp linework, minimal halo) ==================== */
 
     private fun computeContourPoint(
         cx: Float, cy: Float, maxR: Float, rxFactor: Float, ryFactor: Float,
@@ -808,9 +765,9 @@ class SessionSceneView(context: Context) : View(context) {
         val isLand = w > h
         val base = sceneBase(w, h)
         val s = base / 386f
-        val safeInset = if (bottomInsetPx > 0f) bottomInsetPx else h * (if (isLand) 0.23f else 0.13f)
-        val artLeft = if (isLand) (if (leftSafePx > 0f) leftSafePx else w * 0.44f) else 0f
-        val artTop = if (topSafePx > 0f) topSafePx else h * (if (isLand) 0.14f else 0.40f)
+        val safeInset = if (curBottomInsetPx > 0f) curBottomInsetPx else h * (if (isLand) 0.16f else 0.11f)
+        val artLeft = if (isLand) (if (curLeftSafePx > 0f) curLeftSafePx else w * 0.44f) else 0f
+        val artTop = if (curTopSafePx > 0f) curTopSafePx else h * (if (isLand) 0.14f else 0.40f)
         val sceneBottom = (h - safeInset).coerceAtLeast(artTop + 100f)
         val artW = (w - artLeft).coerceAtLeast(100f)
         val artH = (sceneBottom - artTop).coerceAtLeast(100f)
@@ -822,12 +779,13 @@ class SessionSceneView(context: Context) : View(context) {
         val ryFactor = if (isLand) 0.61f else 0.68f
         val cy = artTop + artH * 0.55f
 
-        drawBaseBg(canvas, w, h, cx / w, cy / h, lerp(0.06f, 0.17f, ps))
+        drawBaseBg(canvas, w, h, cx / w, cy / h, lerp(0.04f, 0.10f, ps))
 
         val rings = 12
         val stepsPerRing = 128
         val tot = g * rings
         val breath = sin(simTime * 0.45f) * 1.6f * s
+        ensureAccentShaders()
 
         for (i in 0 until rings) {
             val f = i / (rings - 1f)
@@ -841,14 +799,13 @@ class SessionSceneView(context: Context) : View(context) {
                 computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, artH, breath, f, a)
                 if (k == 0) path.moveTo(ptX, ptY) else path.lineTo(ptX, ptY)
             }
-            ensureAccentShaders()
-            val guideAlpha = ((if (isIndex) 46f else 24f) * lerp(1.0f, 0.55f, ps)).toInt().coerceIn(0, 255)
+            val guideAlpha = ((if (isIndex) 44f else 22f) * lerp(1.0f, 0.55f, ps)).toInt().coerceIn(0, 255)
             strokePaint.color = if (darkMode) {
                 Color.argb(guideAlpha, 198, 213, 176)
             } else {
                 Color.argb((guideAlpha * 1.15f).toInt().coerceIn(0, 255), 88, 122, 68)
             }
-            strokePaint.strokeWidth = (if (isIndex) 1.02f else 0.70f) * s
+            strokePaint.strokeWidth = (if (isIndex) 1.00f else 0.68f) * s
             canvas.drawPath(path, strokePaint)
 
             if (rp > 0.004f) {
@@ -869,9 +826,9 @@ class SessionSceneView(context: Context) : View(context) {
                 if (!act) {
                     fillPaint.shader = null
                     fillPaint.color = if (darkMode) {
-                        Color.argb(((0.016f + f * 0.018f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
+                        Color.argb(((0.014f + f * 0.016f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
                     } else {
-                        Color.argb(((0.022f + f * 0.024f) * 255f).toInt().coerceIn(0, 255), 68, 100, 55)
+                        Color.argb(((0.018f + f * 0.018f) * 255f).toInt().coerceIn(0, 255), 68, 100, 55)
                     }
                     canvas.drawPath(path, fillPaint)
                 }
@@ -879,13 +836,13 @@ class SessionSceneView(context: Context) : View(context) {
                 when {
                     act -> {
                         strokePaint.color = if (darkMode) Color.argb(230, 243, 239, 226) else Color.argb(230, 48, 76, 38)
-                        strokePaint.strokeWidth = 1.65f * s
+                        strokePaint.strokeWidth = 1.60f * s
                     }
                     isIndex -> {
                         strokePaint.color = if (darkMode) {
                             Color.argb(((0.24f + f * 0.34f) * 255f).toInt().coerceIn(0, 255), 243, 239, 226)
                         } else {
-                            Color.argb(((0.28f + f * 0.34f) * 255f).toInt().coerceIn(0, 255), 48, 76, 38)
+                            Color.argb(((0.26f + f * 0.32f) * 255f).toInt().coerceIn(0, 255), 48, 76, 38)
                         }
                         strokePaint.strokeWidth = 1.25f * s
                     }
@@ -893,7 +850,7 @@ class SessionSceneView(context: Context) : View(context) {
                         strokePaint.color = if (darkMode) {
                             Color.argb(((0.20f + f * 0.28f) * 255f).toInt().coerceIn(0, 255), 198, 213, 176)
                         } else {
-                            Color.argb(((0.22f + f * 0.26f) * 255f).toInt().coerceIn(0, 255), 88, 122, 68)
+                            Color.argb(((0.22f + f * 0.24f) * 255f).toInt().coerceIn(0, 255), 88, 122, 68)
                         }
                         strokePaint.strokeWidth = 0.88f * s
                     }
@@ -901,8 +858,8 @@ class SessionSceneView(context: Context) : View(context) {
                 canvas.drawPath(path, strokePaint)
 
                 if (act) {
-                    val nr = 13f * s
-                    nibGlowPaint.alpha = 245
+                    val nr = 10f * s
+                    nibGlowPaint.alpha = if (darkMode) 190 else 140
                     canvas.save()
                     canvas.translate(nx, ny)
                     canvas.scale(nr, nr)
@@ -918,8 +875,8 @@ class SessionSceneView(context: Context) : View(context) {
         if (ps > 0.88f) {
             val peakG = clamp01((ps - 0.88f) / 0.12f)
             computeContourPoint(cx, cy, maxR, rxFactor, ryFactor, s, ps, isLand, artH, breath, 1.0f, 0f)
-            val pr = (22f * peakG * s).coerceAtLeast(1f)
-            peakAuraPaint.alpha = (225f * peakG).toInt().coerceIn(0, 255)
+            val pr = (16f * peakG * s).coerceAtLeast(1f)
+            peakAuraPaint.alpha = ((if (darkMode) 150f else 92f) * peakG).toInt().coerceIn(0, 255)
             canvas.save()
             canvas.translate(ptX, ptY)
             canvas.scale(pr, pr)

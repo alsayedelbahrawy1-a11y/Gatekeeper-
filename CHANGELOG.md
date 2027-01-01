@@ -2,6 +2,13 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.21 - 2027-01-01
+- The session clock is bigger: 85 in portrait and 63 for H:MM:SS, 68 and 52 in landscape, 96 and 72 on a tablet, all from one dimens file so no mode drifts on its own.
+- The break screen calmed down: the gradient mist is about half as strong, the waves settle to a thin line when the break finishes instead of staying spread out, and the time bar is drawn at 60fps instead of resizing a view.
+- Stop alarm can no longer end up under the content in landscape. The backdrop is measured from whichever anchor is actually on screen, with a 12dp gap, and the block above it scrolls instead of crowding.
+- Session Complete pulses once when it opens, then holds still.
+- Zen keeps a 2dp hairline, a 1.06 scale, 0.23 mist and a 420ms crossfade.
+- The break message reserves two lines, so it no longer gets cut.
 ## 7.6.20 - 2027-01-01
 - Sealed Dispatch rotates now, so opening an envelope does not mean turning the phone back.
 - In landscape the dispatch screen uses tighter padding and a shorter envelope, so the copy, Mount now and the archive button all fit without hunting.

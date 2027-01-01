@@ -137,6 +137,7 @@ class SessionDoneView(
 
         backdrop = BreakCalmCanvasView(activity, showBreathRings = false).apply {
             setDarkMode(darkMode)
+            post { triggerCompleteRipple() }
         }
         addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 

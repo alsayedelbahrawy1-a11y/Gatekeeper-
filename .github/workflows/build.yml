@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='83' versionName='7.6.20'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='84' versionName='7.6.21'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,11 +157,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.20
-          name: Awareness 7.6.20 Session
+          tag_name: v7.6.21
+          name: Awareness 7.6.21 Session
           body: |
-            نسخة 7.6.20: شاشة الظرف بقت بيلف مع الموبايل.
-            - **الظرف في اللاندسكيب:** شاشة Sealed Dispatch بقت حرّة في الدوران، فمش هتحتاج تعدّل الموبايل تاني عشان تفتح ظرف.
-            - **مقاساتها:** في اللاندسكيب الحواف بقت أضيق وارتفاع الظرف نفسه اتقل، فالمحتوى كله بيبان من غير ما تحتاج تسكرول كتير، والكلام وزرار Mount now وزرار فتح الأرشيف كلهم في متناول الإيد.
-            - **باقي الشاشات زي ما هي:** الإعداد الأولي وشاشة الحجب لسه بورتريه عن قصد.
+            نسخة 7.6.21: الساعة بقت أكبر، وشاشة الراحة بقت أهدى وأوضح.
+            - **حجم الساعة:** ساعة الجلسة في البورتريه بقت 85، ولما تبقى H:MM:SS بقت 63، وفي اللاندسكيب 68 و52، وعلى التابلت 96 و72. الأرقام دي بقت من ملف dimens واحد، فمش هتلاقي مقاس شاذ في وضع معيّن.
+            - **شاشة الراحة:** ألوان التدرّج خفّت للنص، والموجات بتنزل بهدوء لما الوقت يخلص بدل ما تفضل متمدّدة، وشريط الوقت بقى Canvas بستين إطار في الثانية بدل تغيير عرض في اللّيوت.
+            - **زرار Stop alarm:** كان ممكن يقع تحت المحتوى في اللاندسكيب. دلوقتي الخلفية بتتحسب من مكان الزرار الظاهر فعلاً، مع مسافة أمان 12dp، والمحتوى اللي فوق بيبقى قابل للسكرول بدل ما يزحم.
+            - **نبضة Sanctuary:** شاشة Session Complete بقت تنبض نبضة واحدة بس بدل ما تفضل تتحرك.
+            - **وضع Zen:** خط 2dp، والمقياس 1.06، والضباب 0.23، والتلاشي بين الحالات 420 مللي.
+            - **نصوص شاشة الراحة:** رسالة الراحة بقت سطرين على الأقل، فمش هتتقص.
           files: app/build/outputs/apk/debug/app-debug.apk

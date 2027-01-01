@@ -1,5 +1,6 @@
 package com.alsayed.gatekeeper
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
@@ -11,8 +12,10 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.View.OnLayoutChangeListener
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -33,6 +36,9 @@ internal class BreakCalmCanvasView(
     private var finished = false
     private var simTime = 0f
     private var lastFrameMs = 0L
+    private var finishWaveScale = 1f
+    private var finishTargetScale = 1f
+    private var completeRippleAt = -1f
     private var frameScheduled = false
     private var isWindowVisible = true
     private var bottomInsetPx = 0f
@@ -73,6 +79,10 @@ internal class BreakCalmCanvasView(
             if (lastFrameMs > 0L) {
                 val dt = ((now - lastFrameMs) / 1000f).coerceIn(0f, 0.05f)
                 simTime += dt
+                if (finishWaveScale != finishTargetScale) {
+                    finishWaveScale += (finishTargetScale - finishWaveScale) * (dt * 3.0f).coerceAtMost(1f)
+                    if (kotlin.math.abs(finishWaveScale - finishTargetScale) < 0.01f) finishWaveScale = finishTargetScale
+                }
             }
             lastFrameMs = now
             invalidate()
@@ -82,6 +92,8 @@ internal class BreakCalmCanvasView(
 
     private fun scheduleNextFrame() {
         if (frameScheduled || !isAttachedToWindow || !isWindowVisible) return
+        val rippleActive = completeRippleAt >= 0f && (simTime - completeRippleAt) < 1.55f
+        if (finished && finishWaveScale == finishTargetScale && !rippleActive) return
         frameScheduled = true
         if (lastFrameMs == 0L) lastFrameMs = SystemClock.uptimeMillis()
         postOnAnimation(frameRunnable)
@@ -135,15 +147,16 @@ internal class BreakCalmCanvasView(
     fun setFinished(done: Boolean) {
         if (finished != done) {
             finished = done
+            finishTargetScale = if (done) 0.16f else 1f
             cachedBgW = -1f
             invalidate()
-            if (done) {
-                stopFrameLoop()
-                lastFrameMs = 0L
-            } else {
-                scheduleNextFrame()
-            }
+            scheduleNextFrame()
         }
+    }
+
+    fun triggerCompleteRipple() {
+        completeRippleAt = simTime
+        scheduleNextFrame()
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
@@ -166,8 +179,8 @@ internal class BreakCalmCanvasView(
             RadialGradient(
                 0f, 0f, 1f,
                 intArrayOf(
-                    Color.argb(185, 105, 142, 82),
-                    Color.argb(72, 132, 165, 106),
+                    Color.argb(52, 105, 142, 82),
+                    Color.argb(18, 132, 165, 106),
                     Color.argb(0, 233, 238, 226)
                 ),
                 floatArrayOf(0f, 0.52f, 1f),
@@ -201,8 +214,8 @@ internal class BreakCalmCanvasView(
             RadialGradient(
                 gx, gy, gr.coerceAtLeast(1f),
                 intArrayOf(
-                    if (finished) Color.argb(155, 206, 221, 193) else Color.argb(165, 214, 227, 202),
-                    Color.argb(70, 224, 233, 215),
+                    if (finished) Color.argb(54, 206, 221, 193) else Color.argb(58, 214, 227, 202),
+                    Color.argb(22, 224, 233, 215),
                     Color.argb(0, 233, 238, 226)
                 ),
                 floatArrayOf(0f, 0.58f, 1f),
@@ -230,7 +243,7 @@ internal class BreakCalmCanvasView(
         val bgB = if (darkMode) 22 else 226
 
         if (isLand) {
-            val fadeBot = usableH * 0.75f
+            val fadeBot = usableH
             for (i in 0 until 6) {
                 val f = i / 5f
                 val yLeft = lerp(usableH * 0.61f, usableH * 0.69f, f)
@@ -326,7 +339,7 @@ internal class BreakCalmCanvasView(
                 val f = i / (bands - 1f)
                 // نفس الارتفاع الصافي المستخدم في تدرّج الموجات، مش الارتفاع الكلي.
                 val yc = usableH * lerp(0.69f, 0.82f, f)
-                val amp = lerp(16f, 24f, sin(f * piF)) * s
+                val amp = lerp(16f, 24f, sin(f * piF)) * s * finishWaveScale
                 val spd = (if (i % 2 == 0) 0.22f else -0.17f) + i * 0.02f
                 val isHero = i == 0 || i == 2
 
@@ -366,12 +379,12 @@ internal class BreakCalmCanvasView(
         } else {
             val bands = 6
             val steps = 80
-            val fadeBot = h * 0.75f
+            val fadeBot = usableH
             for (i in 0 until bands) {
                 val f = i / (bands - 1f)
-                val yLeft = lerp(h * 0.61f, h * 0.69f, f)
-                val yRight = lerp(h * 0.34f, h * 0.60f, f)
-                val amp = lerp(12f, 22f, sin(f * piF)) * s
+                val yLeft = lerp(usableH * 0.61f, usableH * 0.69f, f)
+                val yRight = lerp(usableH * 0.34f, usableH * 0.60f, f)
+                val amp = lerp(12f, 22f, sin(f * piF)) * s * finishWaveScale
                 val spd = (if (i % 2 == 0) 0.22f else -0.17f) + i * 0.02f
                 val isHero = i == 0 || i == 3
 
@@ -411,6 +424,24 @@ internal class BreakCalmCanvasView(
             }
         }
 
+        if (completeRippleAt >= 0f) {
+            val age = simTime - completeRippleAt
+            if (age in 0f..1.55f) {
+                val p = (age / 1.55f).coerceIn(0f, 1f)
+                val eased = Ui.SMOOTH_INTERPOLATOR.getInterpolation(p)
+                val r = (24f + eased * 138f) * s
+                ringPaint.strokeWidth = (1.6f * (1f - eased * 0.5f)) * s
+                ringPaint.color = if (darkMode) {
+                    Color.argb(((1f - eased) * 0.48f * 255f).toInt().coerceIn(0, 255), 226, 190, 120)
+                } else {
+                    Color.argb(((1f - eased) * 0.42f * 255f).toInt().coerceIn(0, 255), 76, 117, 52)
+                }
+                canvas.drawCircle(bx, by, r, ringPaint)
+            } else if (age > 1.55f) {
+                completeRippleAt = -1f
+            }
+        }
+
     }
 }
 
@@ -435,12 +466,15 @@ class BreakView(
     private val kindChip: TextView
     private val nextChip: TextView
     private val restMessage: TextView
-    private val trackFill: View
+    private val trackFill: Ui.DrainBarView
     private val trackTotalWidthPx: Int = Ui.dp(activity, 168)
     private val stopAlarmButton: LinearLayout
     private val actionButton: LinearLayout
     private val actionLabel: TextView
     private val secondaryButton: TextView
+    private var alarmPulseAnim: ValueAnimator? = null
+    private var insetRootRef: View? = null
+    private var insetBottomRef: View? = null
     private var lastFormatted: String = ""
     private var lastClockSize: Float = 0f
     private var finished: Boolean = false
@@ -457,10 +491,10 @@ class BreakView(
     private fun ctaBg(): Int = if (darkMode) Ui.CREAM else Ui.INK
     private fun ctaFg(): Int = if (darkMode) Ui.INK else Ui.CREAM
 
-    private fun clockTextSize(clock: String): Float = if (clock.length > 5) {
-        if (isLandscape) 42f else 50f
+    private fun clockTextSizePx(clock: String): Float = if (clock.length > 5) {
+        context.resources.getDimension(R.dimen.break_clock_hour_sp)
     } else {
-        if (isLandscape) 54f else 66f
+        context.resources.getDimension(R.dimen.break_clock_sp)
     }
 
     private fun chipBgColor(): Int =
@@ -578,12 +612,12 @@ class BreakView(
 
         val initialClock = Ui.formatClock(totalMs)
         lastFormatted = initialClock
-        lastClockSize = clockTextSize(initialClock)
+        lastClockSize = clockTextSizePx(initialClock)
 
         countdownView = Ui.noBreak(TextView(activity).apply {
             text = initialClock
             typeface = Ui.SERIF
-            textSize = lastClockSize
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, lastClockSize)
             setTextColor(fgText())
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             includeFontPadding = false
@@ -596,6 +630,7 @@ class BreakView(
             textSize = if (isLandscape) 12.5f else 13.5f
             setTextColor(fgBody())
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
+            minLines = 2
             setLineSpacing(Ui.dpf(activity, 2f), 1.18f)
             setPadding(
                 0,
@@ -609,10 +644,11 @@ class BreakView(
         val track = FrameLayout(activity).apply {
             background = Ui.roundRect(trackBgCol, Ui.dpf(activity, 2f))
         }
-        trackFill = View(activity).apply {
-            background = Ui.roundRect(fgSage(), Ui.dpf(activity, 2f))
+        trackFill = Ui.DrainBarView(activity).apply {
+            setColors(fgSage(), fgSage(), Ui.dpf(activity, 2f))
+            fraction = 1f
         }
-        track.addView(trackFill, FrameLayout.LayoutParams(trackTotalWidthPx, Ui.dp(activity, 3)))
+        track.addView(trackFill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 3)))
 
         val heroCluster = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -717,11 +753,12 @@ class BreakView(
             val midBody = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 8))
+                setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 14))
                 addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
             midScroll.addView(midBody)
             root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            insetBottomRef = null
 
             val bottomRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -736,6 +773,7 @@ class BreakView(
                 })
             }
             root.addView(bottomRow)
+            insetBottomRef = bottomRow
         } else {
             root.addView(titleView)
             root.addView(metadataView)
@@ -752,7 +790,7 @@ class BreakView(
             val midBody = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10))
+                setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 16))
                 addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
             midScroll.addView(midBody)
@@ -760,6 +798,7 @@ class BreakView(
             root.addView(
                 stopAlarmButton,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 52)).apply {
+                    topMargin = Ui.dp(activity, 14)
                     bottomMargin = Ui.dp(activity, 10)
                 }
             )
@@ -777,13 +816,47 @@ class BreakView(
 
         addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         Ui.applyStatusBarInset(root)
-        root.post {
-            val btn = IntArray(2)
-            val rootLoc = IntArray(2)
-            actionButton.getLocationInWindow(btn)
-            root.getLocationInWindow(rootLoc)
-            val topInRoot = btn[1] - rootLoc[1]
-            backdropView.setBottomInset((root.height - topInRoot).toFloat().coerceAtLeast(0f))
+        insetRootRef = root
+        val listener = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            root.post { updateBackdropInset() }
+        }
+        root.addOnLayoutChangeListener(listener)
+        stopAlarmButton.addOnLayoutChangeListener(listener)
+        actionButton.addOnLayoutChangeListener(listener)
+        insetBottomRef?.addOnLayoutChangeListener(listener)
+        root.post { updateBackdropInset() }
+    }
+
+    private fun updateBackdropInset() {
+        val root = insetRootRef ?: return
+        if (root.height <= 0) return
+        val topAnchor: View = when {
+            isLandscape && insetBottomRef != null -> insetBottomRef!!
+            stopAlarmButton.visibility == View.VISIBLE -> stopAlarmButton
+            else -> actionButton
+        }
+        val anchorLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        topAnchor.getLocationInWindow(anchorLoc)
+        root.getLocationInWindow(rootLoc)
+        val topInRoot = anchorLoc[1] - rootLoc[1]
+        val safetyGap = Ui.dp(context, 12)
+        backdropView.setBottomInset((root.height - topInRoot + safetyGap).toFloat().coerceAtLeast(0f))
+    }
+
+    private fun updateAlarmPulse(active: Boolean) {
+        if (!active || !ValueAnimator.areAnimatorsEnabled()) {
+            alarmPulseAnim?.cancel()
+            alarmPulseAnim = null
+            stopAlarmButton.alpha = 1f
+            return
+        }
+        if (alarmPulseAnim != null) return
+        alarmPulseAnim = ValueAnimator.ofFloat(1f, 0.78f, 1f).apply {
+            duration = 1600L
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { stopAlarmButton.alpha = it.animatedValue as Float }
+            start()
         }
     }
 
@@ -793,17 +866,15 @@ class BreakView(
         val formatted = Ui.formatClock(clamped)
         if (formatted != lastFormatted) {
             lastFormatted = formatted
-            val size = clockTextSize(formatted)
+            val size = clockTextSizePx(formatted)
             if (size != lastClockSize) {
                 lastClockSize = size
-                countdownView.textSize = size
+                countdownView.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
             }
             countdownView.text = formatted
         }
         val frac = (clamped.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-        val lp = trackFill.layoutParams
-        lp.width = (trackTotalWidthPx * frac).toInt().coerceAtLeast(if (frac > 0f) Ui.dp(context, 4) else 0)
-        trackFill.layoutParams = lp
+        trackFill.fraction = frac
         if (clamped == 0L) {
             finished = true
         }
@@ -826,11 +897,11 @@ class BreakView(
         )
         eyebrowView.text = "BREAK COMPLETE"
         countdownView.text = "00:00"
+        countdownView.setTextSize(TypedValue.COMPLEX_UNIT_PX, clockTextSizePx("00:00"))
         restMessage.text = "Nice rest. Jump back into focus whenever you\u2019re ready."
-        trackFill.background = Ui.roundRect(if (darkMode) Ui.CREAM else fgSage(), Ui.dpf(context, 2f))
-        val lp = trackFill.layoutParams
-        lp.width = trackTotalWidthPx
-        trackFill.layoutParams = lp
+        val doneCol = if (darkMode) Ui.CREAM else fgSage()
+        trackFill.setColors(doneCol, doneCol, Ui.dpf(context, 2f))
+        trackFill.fraction = 1f
 
         if (alarmRinging) {
             metadataView.text = "Alarm ringing \u2014 tap Stop when ready"
@@ -842,11 +913,15 @@ class BreakView(
         } else {
             actionLabel.text = "Back to setup"
         }
+        updateAlarmPulse(alarmRinging && onStopAlarm != null)
+        insetRootRef?.post { updateBackdropInset() }
     }
 
     fun setAlarmRinging(ringing: Boolean) {
         alarmRinging = ringing
         stopAlarmButton.visibility = if (ringing && onStopAlarm != null) View.VISIBLE else View.GONE
+        updateAlarmPulse(ringing && onStopAlarm != null)
+        insetRootRef?.post { updateBackdropInset() }
         if (finishedUiShown) {
             metadataView.text = if (ringing) {
                 "Alarm ringing \u2014 tap Stop when ready"
@@ -854,6 +929,12 @@ class BreakView(
                 "Ready for the next focus block"
             }
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        alarmPulseAnim?.cancel()
+        alarmPulseAnim = null
+        super.onDetachedFromWindow()
     }
 
     companion object {

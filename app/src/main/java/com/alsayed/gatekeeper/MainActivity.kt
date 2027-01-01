@@ -1676,7 +1676,11 @@ class MainActivity : Activity() {
             topMargin = Ui.dp(act, 10)
         })
         body.addView(archiveCard, cardLp(14))
-        MorningBriefing.card(act)?.let { body.addView(it, cardLp(14)) }
+        MorningBriefing.card(act) { e ->
+            startActivity(Intent(act, SessionActivity::class.java).apply {
+                putExtra(SessionActivity.EXTRA_START_TASK, e.task)
+            })
+        }?.let { body.addView(it, cardLp(14)) }
 
         val contract = ArchiveStore.morningContract(act)
         val contractCard = LinearLayout(act).apply {

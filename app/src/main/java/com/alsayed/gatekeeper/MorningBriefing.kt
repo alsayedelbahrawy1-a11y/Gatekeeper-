@@ -68,14 +68,14 @@ object MorningBriefing {
     }
 
     /** كارت الصبح: آخر جلسة حقيقية، وبعدها المهمة اللي سابها مفتوحة. */
-    fun card(context: Context, onOpen: () -> Unit): LinearLayout? {
+    fun card(context: Context, onOpen: (Echo) -> Unit): LinearLayout? {
         val e = echo(context) ?: return null
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(context, Ui.SURFACE, 22)
             setPadding(Ui.dp(context, 16), Ui.dp(context, 13), Ui.dp(context, 16), Ui.dp(context, 13))
             isClickable = true
-            setOnClickListener { onOpen() }
+            setOnClickListener { onOpen(e) }
         }
         card.addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

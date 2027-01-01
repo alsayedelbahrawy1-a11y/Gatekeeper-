@@ -2,6 +2,7 @@ package com.alsayed.gatekeeper
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -14,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
@@ -137,6 +139,7 @@ class LaunchRitualView(
         setBackgroundColor(bgColor)
         alpha = 0f
 
+        val isLand = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val centerStack = FrameLayout(context)
         ringView = BreathingRingView(context, sageColor).apply {
             scaleX = 0.72f
@@ -147,8 +150,10 @@ class LaunchRitualView(
             scaleX = 0.94f
             scaleY = 0.94f
         }
-        centerStack.addView(ringView, FrameLayout.LayoutParams(Ui.dp(context, 138), Ui.dp(context, 138), Gravity.CENTER))
-        centerStack.addView(shieldView, FrameLayout.LayoutParams(Ui.dp(context, 84), Ui.dp(context, 84), Gravity.CENTER))
+        val ringDp = if (isLand) 108 else 138
+        val shieldDp = if (isLand) 66 else 84
+        centerStack.addView(ringView, FrameLayout.LayoutParams(Ui.dp(context, ringDp), Ui.dp(context, ringDp), Gravity.CENTER))
+        centerStack.addView(shieldView, FrameLayout.LayoutParams(Ui.dp(context, shieldDp), Ui.dp(context, shieldDp), Gravity.CENTER))
 
         val caption = TextView(context).apply {
             text = "Breathe in\u2026"
@@ -174,7 +179,8 @@ class LaunchRitualView(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
         }
-        col.addView(centerStack, LinearLayout.LayoutParams(Ui.dp(context, 196), Ui.dp(context, 196)))
+        val stackDp = if (isLand) 148 else 196
+        col.addView(centerStack, LinearLayout.LayoutParams(Ui.dp(context, stackDp), Ui.dp(context, stackDp)))
         col.addView(captionTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(context, 8)
         })
@@ -182,7 +188,13 @@ class LaunchRitualView(
             topMargin = Ui.dp(context, 8)
         })
 
-        addView(col, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        val scroller = ScrollView(context).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            addView(col, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
+        addView(scroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        Ui.applyStatusBarInset(scroller)
         setOnClickListener { completeOnce() }
     }
 

@@ -72,8 +72,16 @@ class DispatchActivity : Activity() {
             setPadding(Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 22))
         }
         root.addView(buildHeader("Sealed Dispatch", "0 waiting"))
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(LinearLayout(this).apply {
+        val midScroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val midBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@DispatchActivity, 10), 0, Ui.dp(this@DispatchActivity, 14))
+        }
+        midBox.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = Ui.cardBg(this@DispatchActivity, Ui.SURFACE, 22)
@@ -96,7 +104,8 @@ class DispatchActivity : Activity() {
                 setPadding(0, Ui.dp(this@DispatchActivity, 6), 0, 0)
             })
         })
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        midScroll.addView(midBox)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(Ui.creamButton(this, "Open The Archive") {
             startActivity(Intent(this, ArchiveActivity::class.java))
             finish()
@@ -113,14 +122,21 @@ class DispatchActivity : Activity() {
             setPadding(Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 24))
         }
         root.addView(buildHeader("Sealed Dispatch", "$queueCount waiting"))
-        root.addView(TextView(this).apply {
+        val midScroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val midBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        midBody.addView(TextView(this).apply {
             text = "Earned through real focus — drag PULL right to break the wax seal."
             typeface = Ui.SANS
             textSize = 13f
             setTextColor(Ui.MUTED)
             setPadding(0, 0, 0, Ui.dp(this@DispatchActivity, 18))
         })
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.35f))
 
         var torn = false
         val tearView = DispatchTearView(this, dispatch) {
@@ -133,7 +149,7 @@ class DispatchActivity : Activity() {
             }
             result
         }
-        root.addView(tearView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 206)))
+        midBody.addView(tearView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 206)))
 
         // مش لازم يفتح الظرف بإيده: لو ما لمسهوش، الطابع بيتركّب لوحده بعد ٣ ثواني.
         root.postDelayed({
@@ -144,7 +160,7 @@ class DispatchActivity : Activity() {
             }
         }, 3000L)
 
-        root.addView(TextView(this).apply {
+        midBody.addView(TextView(this).apply {
             text = "Drag right past 72% to print and mount your stamp"
             typeface = Ui.SANS
             textSize = 11.5f
@@ -152,7 +168,8 @@ class DispatchActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@DispatchActivity, 14), 0, 0)
         })
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         Ui.applyStatusBarInset(root)
@@ -288,7 +305,7 @@ class DispatchActivity : Activity() {
 
         scroll.addView(root)
         setContentView(scroll)
-        Ui.applyStatusBarInset(root)
+        Ui.applyStatusBarInset(scroll)
     }
 
     companion object {

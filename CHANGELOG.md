@@ -2,6 +2,16 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.16 - 2027-01-01
+- One safe-area engine behind every screen: windows request the short-edge cutout mode, insets are applied when the view attaches rather than before it exists, and nothing sits under a camera hole.
+- Every dialog is capped to the usable width and height and scrolls inside itself, so no button clips off-screen in landscape.
+- Long labels on Done, Cutoff and Drifted, and the finish buttons, size themselves down instead of truncating.
+- Today in landscape is one scroll view with a smaller ring, so the start button is no longer hidden behind the tab bar.
+- Break, session done and the launch ritual scroll in the middle with their action buttons pinned at the bottom, and their marks and clocks shrink in landscape.
+- The session lock and break lock screens scroll with Home pinned, and the header is balanced so the close button and the app pill no longer overlap.
+- On a 320dp screen or at 1.3x font, the app filter row scrolls sideways, the base hold chips take their own line, and the Test key and Change buttons sit under the key text.
+- Onboarding keeps the field above the keyboard.
+- Sealed Dispatch, the archive inspect screens and the specimen sheet scroll and respect the status bar; the specimen sheet had no status bar inset at all.
 ## 7.6.15 - 2027-01-01
 - The gatekeeper now sees which other apps are open and what you have logged focus on today, and the whole review has a 16 second ceiling across every model. If it runs out, a Cancel button puts your words back in the field.
 - The daily receipt stops cutting Arabic task names, picks its paper shadow from the paper colour, and the Today tab picks up a changed tomorrow priority as soon as the receipt closes.

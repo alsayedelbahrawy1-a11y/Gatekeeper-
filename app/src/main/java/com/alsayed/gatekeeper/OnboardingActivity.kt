@@ -149,7 +149,7 @@ class OnboardingActivity : Activity() {
         outer.addView(bottomBar)
         setContentView(outer)
         Ui.applyStatusBarInset(outer)
-        Ui.applyImeBottomPadding(scroll)
+        Ui.applyImeBottomPadding(outer)
         val dir = if (step >= lastRenderedStep) 1 else -1
         lastRenderedStep = step
         if (hasRenderedOnce) {

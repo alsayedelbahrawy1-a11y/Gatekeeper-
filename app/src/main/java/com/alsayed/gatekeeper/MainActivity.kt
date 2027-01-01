@@ -1364,9 +1364,14 @@ class MainActivity : Activity() {
         val todayPassMinutes = todayStats?.passMinutes ?: 0
 
         // الجزء العلوي الثابت: الهيدر + الدائرة + سطر الإحصاء + زرار Start Focus Session.
+        val cfg = resources.configuration
+        val compactHeight = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+            cfg.screenHeightDp < 600
+
         val pinnedTop = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(act, 20), Ui.dp(act, 12), Ui.dp(act, 20), Ui.dp(act, 10))
+            val hPad = if (compactHeight) 0 else Ui.dp(act, 20)
+            setPadding(hPad, Ui.dp(act, if (compactHeight) 4 else 12), hPad, Ui.dp(act, if (compactHeight) 14 else 10))
         }
 
         val header = LinearLayout(act).apply {
@@ -1401,7 +1406,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(Ui.dp(act, 44), Ui.dp(act, 44)))
         pinnedTop.addView(header)
 
-        val ringSize = Ui.dp(act, 180)
+        val ringSize = Ui.dp(act, if (compactHeight) 136 else 180)
         val ringFrame = FrameLayout(act).apply {
             layoutParams = LinearLayout.LayoutParams(ringSize, ringSize).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -1420,7 +1425,7 @@ class MainActivity : Activity() {
             val pctNumberTv = Ui.noBreak(TextView(act).apply {
                 text = pct.toString()
                 typeface = Ui.SERIF
-                textSize = 44f
+                textSize = if (compactHeight) 34f else 44f
                 setTextColor(if (isZeroFocus) Ui.MUTED else Ui.TEXT)
                 alpha = if (isZeroFocus) 0.62f else 1f
                 includeFontPadding = false
@@ -1430,7 +1435,7 @@ class MainActivity : Activity() {
             addView(Ui.noBreak(TextView(act).apply {
                 text = "%"
                 typeface = Ui.SERIF
-                textSize = 20f
+                textSize = if (compactHeight) 16f else 20f
                 setTextColor(if (isZeroFocus) Ui.DIM else Ui.SAGE)
                 alpha = if (isZeroFocus) 0.62f else 1f
                 setPadding(Ui.dp(act, 2), Ui.dp(act, 5), 0, 0)
@@ -1539,7 +1544,9 @@ class MainActivity : Activity() {
         sessionCtaTextRef = sessionBtn.getChildAt(1) as? TextView
         pinnedTop.addView(sessionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 52)))
 
-        outer.addView(pinnedTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        if (!compactHeight) {
+            outer.addView(pinnedTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
 
         // المنطقة القابلة للسكرول تحت الجزء الثابت مع تدرج تلاشٍ ناعم عند الحافة العلوية.
         val scrollFrame = FrameLayout(act)
@@ -1550,6 +1557,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(Ui.dp(act, 20), Ui.dp(act, 14), Ui.dp(act, 20), Ui.dp(act, 108))
+        }
+        if (compactHeight) {
+            body.addView(pinnedTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
         if (pct >= 100) {
@@ -2875,7 +2885,11 @@ class MainActivity : Activity() {
         }
         refreshSeg()
         segViews.forEach { segWrap.addView(it) }
-        root.addView(LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; addView(segWrap) }, cardLp(12))
+        val segScroll = android.widget.HorizontalScrollView(act).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(segWrap)
+        }
+        root.addView(segScroll, cardLp(12))
 
         val emptyTv = TextView(act).apply {
             text = "No apps match."
@@ -3381,7 +3395,7 @@ class MainActivity : Activity() {
         dialog.setContentView(frame)
         dialog.show()
         trackDialog(dialog)
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        Ui.applyDialogSafeArea(act, dialog, frame, scroller, 14, 12)
     }
 
     private fun renderFocusTab() {
@@ -4152,11 +4166,9 @@ class MainActivity : Activity() {
             }
         }
         guardCard.addView(LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, Ui.dp(act, 8), 0)
                 addView(Ui.noBreak(TextView(act).apply {
                     text = "Base hold duration"
                     typeface = Ui.SANS_MEDIUM
@@ -4169,7 +4181,7 @@ class MainActivity : Activity() {
                     textSize = 11f
                     setTextColor(Ui.MUTED)
                 })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            })
             val chipHolder = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             listOf(3, 5, 10).forEach { m ->
                 val tv = Ui.noBreak(TextView(act).apply {
@@ -4204,11 +4216,13 @@ class MainActivity : Activity() {
                 })
                 holdChips.add(m to tv)
                 chipHolder.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = Ui.dp(act, 6)
+                    marginEnd = Ui.dp(act, 8)
                 })
             }
             refreshHoldChips()
-            addView(chipHolder)
+            addView(chipHolder, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(act, 10)
+            })
         })
         body.addView(guardCard, cardLp(14))
 
@@ -4644,8 +4658,13 @@ class MainActivity : Activity() {
                             letterSpacing = 0.08f
                             setTextColor(Ui.TEXT)
                         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    })
+                    apiBody.addView(LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END
+                        setPadding(0, Ui.dp(act, 10), 0, 0)
                         addView(testBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                            marginEnd = Ui.dp(act, 6)
+                            marginEnd = Ui.dp(act, 8)
                         })
                         addView(Ui.pillAction(act, "Change") {
                             editingApiKey = true

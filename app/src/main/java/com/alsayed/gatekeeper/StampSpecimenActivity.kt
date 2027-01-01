@@ -52,9 +52,11 @@ class StampSpecimenActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.32f)
             addView(root)
         }
         setContentView(scroll)
+        Ui.applyStatusBarInset(scroll)
     }
 
     private fun buildTopRow(count: Int): LinearLayout {

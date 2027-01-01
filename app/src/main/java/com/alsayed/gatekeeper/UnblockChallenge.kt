@@ -250,10 +250,7 @@ object UnblockChallenge {
             activeDialog = WeakReference(dialog)
             activeOwner = WeakReference(activity)
             dialog.show()
-            dialog.window?.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
+            Ui.applyDialogSafeArea(activity, dialog, scroller, scroller, 18, 18)
         } catch (_: Throwable) {
             if (activeDialog?.get() === dialog) {
                 activeDialog = null

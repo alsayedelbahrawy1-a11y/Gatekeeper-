@@ -676,12 +676,15 @@ object HadithTicket {
         card.addView(actionRow)
         refreshBookmarkTabs()
 
+        val outerScroll = ScrollView(activity).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
         val frame = FrameLayout(activity).apply {
             setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 14), 0)
+            addView(outerScroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
-        frame.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         dialog.setContentView(frame)
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.setOnDismissListener {
             renderToken++
             previewImg.setImageDrawable(null)
@@ -690,6 +693,7 @@ object HadithTicket {
             if (old != null && !old.isRecycled) old.recycle()
         }
         dialog.show()
+        Ui.applyDialogSafeArea(activity, dialog, frame, outerScroll, 14, 12)
         rerender()
         return dialog
     }

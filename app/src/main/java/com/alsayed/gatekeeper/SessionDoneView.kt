@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -114,12 +115,12 @@ class SessionDoneView(
             isClickable = true
             isFocusable = true
             setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12))
-            addView(Ui.singleLineEllipsize(TextView(activity).apply {
+            addView(Ui.fitSingleLine(TextView(activity).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 13.5f
                 setTextColor(textColor)
-            }))
+            }, 10, 14))
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 onClick()
@@ -177,7 +178,7 @@ class SessionDoneView(
         val heroTitle = TextView(activity).apply {
             text = "Time for a break"
             typeface = Ui.SERIF
-            textSize = if (isLandscape) 32f else 36f
+            textSize = if (isLandscape) 26f else 36f
             setTextColor(fgText())
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER
             Ui.noBreak(this)
@@ -196,9 +197,10 @@ class SessionDoneView(
         val heroBlock = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+            val markSizeDp = if (isLandscape) 54 else 88
             addView(
                 markView,
-                LinearLayout.LayoutParams(Ui.dp(activity, 88), Ui.dp(activity, 88)).apply {
+                LinearLayout.LayoutParams(Ui.dp(activity, markSizeDp), Ui.dp(activity, markSizeDp)).apply {
                     gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
                     bottomMargin = Ui.dp(activity, if (isLandscape) 8 else 14)
                 }
@@ -405,13 +407,23 @@ class SessionDoneView(
                 addView(chipsRow)
             }
             root.addView(header)
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.45f))
-            root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
+            val midScroll = ScrollView(activity).apply {
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+            }
+            val midBody = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 10))
+                addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            midScroll.addView(midBody)
+            root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
             val bottomRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(activity, 8), 0, 0)
                 addView(startBtn, LinearLayout.LayoutParams(0, Ui.dp(activity, 50), 1f))
                 if (extendBtn != null) {
                     addView(extendBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 50)).apply {
@@ -432,12 +444,23 @@ class SessionDoneView(
                     topMargin = Ui.dp(activity, 10)
                 }
             )
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.30f))
-            root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
+            val midScroll = ScrollView(activity).apply {
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+            }
+            val midBody = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 12))
+                addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            midScroll.addView(midBody)
+            root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             root.addView(
                 startBtn,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 54))
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 54)).apply {
+                    topMargin = Ui.dp(activity, 8)
+                }
             )
             val secondaryRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL

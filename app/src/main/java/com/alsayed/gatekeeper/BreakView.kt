@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.PI
 import kotlin.math.cos
@@ -457,9 +458,9 @@ class BreakView(
     private fun ctaFg(): Int = if (darkMode) Ui.INK else Ui.CREAM
 
     private fun clockTextSize(clock: String): Float = if (clock.length > 5) {
-        if (isLandscape) 60f else 50f
+        if (isLandscape) 42f else 50f
     } else {
-        if (isLandscape) 78f else 66f
+        if (isLandscape) 54f else 66f
     }
 
     private fun chipBgColor(): Int =
@@ -493,12 +494,12 @@ class BreakView(
             background = Ui.roundRect(ctaBg(), Ui.dpf(activity, 28f))
             isClickable = true
             isFocusable = true
-            addView(Ui.singleLineEllipsize(TextView(activity).apply {
+            addView(Ui.fitSingleLine(TextView(activity).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 15f
                 setTextColor(ctaFg())
-            }))
+            }, 10, 15))
             setOnClickListener {
                 IconAnim.tapBounce(this)
                 onClick()
@@ -616,9 +617,10 @@ class BreakView(
         val heroCluster = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+            val markSizeDp = if (isLandscape) 52 else 88
             addView(
                 markView,
-                LinearLayout.LayoutParams(Ui.dp(activity, 88), Ui.dp(activity, 88)).apply {
+                LinearLayout.LayoutParams(Ui.dp(activity, markSizeDp), Ui.dp(activity, markSizeDp)).apply {
                     gravity = if (isLandscape) Gravity.START else Gravity.CENTER_HORIZONTAL
                     bottomMargin = Ui.dp(activity, if (isLandscape) 6 else 10)
                 }
@@ -708,13 +710,23 @@ class BreakView(
                 addView(chipsRow)
             }
             root.addView(header)
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.45f))
-            root.addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
+            val midScroll = ScrollView(activity).apply {
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+            }
+            val midBody = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 8))
+                addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            midScroll.addView(midBody)
+            root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
             val bottomRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(activity, 8), 0, 0)
                 addView(stopAlarmButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 50)).apply {
                     marginEnd = Ui.dp(activity, 10)
                 })
@@ -733,9 +745,18 @@ class BreakView(
                     topMargin = Ui.dp(activity, 10)
                 }
             )
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 0.30f))
-            root.addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            root.addView(View(activity), LinearLayout.LayoutParams(1, 0, 1f))
+            val midScroll = ScrollView(activity).apply {
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+            }
+            val midBody = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10))
+                addView(heroCluster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            midScroll.addView(midBody)
+            root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             root.addView(
                 stopAlarmButton,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 52)).apply {

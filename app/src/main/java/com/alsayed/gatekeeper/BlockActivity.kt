@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -671,14 +672,16 @@ class BlockActivity : Activity() {
         }
     }
 
-    private fun buildTopBar(): FrameLayout {
-        val topBar = FrameLayout(this).apply {
+    private fun buildTopBar(): LinearLayout {
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 16), Ui.dp(this@BlockActivity, 10))
         }
 
         topBar.addView(
             Ui.circleIconButton(this, IconKind.CLOSE, sizeDp = 40, iconDp = 17) { goHomeAndFinish() },
-            FrameLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40), Gravity.START or Gravity.CENTER_VERTICAL)
+            LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40))
         )
 
         val appPill = LinearLayout(this).apply {
@@ -699,7 +702,14 @@ class BlockActivity : Activity() {
                 setTextColor(Ui.TEXT)
             }))
         }
-        topBar.addView(appPill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        val pillHost = FrameLayout(this).apply {
+            addView(appPill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
+        topBar.addView(pillHost, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = Ui.dp(this@BlockActivity, 8)
+            marginEnd = Ui.dp(this@BlockActivity, 8)
+        })
+        topBar.addView(View(this), LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)))
         return topBar
     }
 
@@ -860,7 +870,7 @@ class BlockActivity : Activity() {
         }
 
         fun makeStampBtn(label: String, outcome: String, fg: Int, border: Int, bg: Int): TextView {
-            return Ui.noBreak(TextView(this).apply {
+            return Ui.fitSingleLine(TextView(this).apply {
                 text = label
                 typeface = Ui.SANS_MEDIUM
                 textSize = 13f
@@ -908,7 +918,7 @@ class BlockActivity : Activity() {
                         buildScreen()
                     }, 560L)
                 }
-            })
+            }, 10, 13)
         }
 
         val doneFg = Ui.TICKET_GREEN
@@ -1022,16 +1032,21 @@ class BlockActivity : Activity() {
 
     private fun buildSessionLockScreen() {
         val dark = lockScreenIsDark()
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = if (dark) {
                 SessionBackdropDrawable()
             } else {
                 AmbientBackgroundDrawable(Color.parseColor("#DBE5D0"), Color.parseColor("#E9EEE2"), 0.36f)
             }
-            setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28))
+            setPadding(
+                Ui.dp(this@BlockActivity, 24),
+                Ui.dp(this@BlockActivity, if (isLand) 14 else 24),
+                Ui.dp(this@BlockActivity, 24),
+                Ui.dp(this@BlockActivity, if (isLand) 16 else 26)
+            )
         }
 
         val titleCol = if (dark) Ui.CREAM else Color.parseColor("#16180F")
@@ -1045,21 +1060,29 @@ class BlockActivity : Activity() {
             else -> MeridianState.PAUSED
         }
 
-        root.addView(
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val centerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val markSizeDp = if (isLand) 48 else 64
+        val icoSizeDp = if (isLand) 36 else 44
+        centerCol.addView(
             MeridianMarkView(this, markState, 0.72f, colorMode = markMode),
-            LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 64)).apply {
-                bottomMargin = Ui.dp(this@BlockActivity, 14)
+            LinearLayout.LayoutParams(Ui.dp(this, markSizeDp), Ui.dp(this, markSizeDp)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, if (isLand) 8 else 14)
             }
         )
-
-        root.addView(ImageView(this).apply {
+        centerCol.addView(ImageView(this).apply {
             setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)).apply {
-            bottomMargin = Ui.dp(this@BlockActivity, 14)
+        }, LinearLayout.LayoutParams(Ui.dp(this, icoSizeDp), Ui.dp(this, icoSizeDp)).apply {
+            bottomMargin = Ui.dp(this@BlockActivity, if (isLand) 8 else 14)
         })
-
-        root.addView(Ui.capsLabel(this, "Session Lock", sageCol))
+        centerCol.addView(Ui.capsLabel(this, "Session Lock", sageCol))
 
         sessionSubtitleTv = Ui.noBreak(TextView(this).apply {
             text = when {
@@ -1072,22 +1095,22 @@ class BlockActivity : Activity() {
             textSize = 15f
             setTextColor(titleCol)
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 14))
+            setPadding(0, Ui.dp(this@BlockActivity, if (isLand) 6 else 10), 0, Ui.dp(this@BlockActivity, if (isLand) 6 else 14))
         })
-        root.addView(sessionSubtitleTv)
+        centerCol.addView(sessionSubtitleTv)
 
         sessionTimerTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 60f
+            textSize = if (isLand) 46f else 60f
             fontFeatureSettings = "tnum"
             setTextColor(titleCol)
             gravity = Gravity.CENTER
             val left = if (Prefs.isSessionActive(this@BlockActivity)) Prefs.sessionLeftMs(this@BlockActivity) else Prefs.pausedLeftMs(this@BlockActivity)
             text = if (flowLive) Ui.formatClock(Prefs.flowElapsedMs(this@BlockActivity)) else Ui.formatClock(left)
         }
-        root.addView(sessionTimerTv)
+        centerCol.addView(sessionTimerTv)
 
-        root.addView(TextView(this).apply {
+        centerCol.addView(TextView(this).apply {
             text = if (flowLive) {
                 "$appLabel cannot be opened during a Flow session."
             } else {
@@ -1097,10 +1120,13 @@ class BlockActivity : Activity() {
             textSize = 13.5f
             setTextColor(subCol)
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
+            setPadding(0, Ui.dp(this@BlockActivity, 8), 0, Ui.dp(this@BlockActivity, 16))
         })
-
-        root.addView(buildLockHomeButton(dark))
+        scroll.addView(centerCol)
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(buildLockHomeButton(dark), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)).apply {
+            topMargin = Ui.dp(this@BlockActivity, 8)
+        })
 
         setContentView(root)
         applyBarsForContent(dark)
@@ -1108,18 +1134,24 @@ class BlockActivity : Activity() {
         handler.post(sessionTick)
     }
 
+
     private fun buildBreakLockScreen() {
         val dark = lockScreenIsDark()
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = if (dark) {
                 SessionBackdropDrawable()
             } else {
                 AmbientBackgroundDrawable(Color.parseColor("#DBE5D0"), Color.parseColor("#E9EEE2"), 0.36f)
             }
-            setPadding(Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28), Ui.dp(this@BlockActivity, 26), Ui.dp(this@BlockActivity, 28))
+            setPadding(
+                Ui.dp(this@BlockActivity, 24),
+                Ui.dp(this@BlockActivity, if (isLand) 14 else 24),
+                Ui.dp(this@BlockActivity, 24),
+                Ui.dp(this@BlockActivity, if (isLand) 14 else 26)
+            )
         }
 
         val titleCol = if (dark) Ui.CREAM else Color.parseColor("#16180F")
@@ -1127,52 +1159,65 @@ class BlockActivity : Activity() {
         val sageCol = if (dark) Color.parseColor("#C6D5B0") else Color.parseColor("#446437")
         val markMode = if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT
 
-        root.addView(
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val centerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val markSizeDp = if (isLand) 48 else 64
+        val icoSizeDp = if (isLand) 36 else 44
+        centerCol.addView(
             MeridianMarkView(this, MeridianState.BREAK, 0.72f, colorMode = markMode),
-            LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 64)).apply {
-                bottomMargin = Ui.dp(this@BlockActivity, 14)
+            LinearLayout.LayoutParams(Ui.dp(this, markSizeDp), Ui.dp(this, markSizeDp)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, if (isLand) 8 else 14)
             }
         )
-
-        root.addView(ImageView(this).apply {
+        centerCol.addView(ImageView(this).apply {
             setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)).apply {
-            bottomMargin = Ui.dp(this@BlockActivity, 14)
+        }, LinearLayout.LayoutParams(Ui.dp(this, icoSizeDp), Ui.dp(this, icoSizeDp)).apply {
+            bottomMargin = Ui.dp(this@BlockActivity, if (isLand) 8 else 14)
         })
 
         val minutes = Prefs.breakMinutes(this).coerceAtLeast(1)
-        root.addView(Ui.capsLabel(this, if (Prefs.isLongBreak(this)) "Long break" else "Break", sageCol))
+        centerCol.addView(Ui.capsLabel(this, if (Prefs.isLongBreak(this)) "Long break" else "Break", sageCol))
 
-        root.addView(TextView(this).apply {
+        centerCol.addView(TextView(this).apply {
             text = "$minutes minute break"
             typeface = Ui.SANS_MEDIUM
             textSize = 15f
             setTextColor(titleCol)
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 14))
+            setPadding(0, Ui.dp(this@BlockActivity, if (isLand) 6 else 10), 0, Ui.dp(this@BlockActivity, if (isLand) 6 else 14))
         })
 
         breakTimerTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 60f
+            textSize = if (isLand) 46f else 60f
             fontFeatureSettings = "tnum"
             setTextColor(titleCol)
             gravity = Gravity.CENTER
             text = Ui.formatClock(Prefs.breakLeftMs(this@BlockActivity))
         }
-        root.addView(breakTimerTv)
+        centerCol.addView(breakTimerTv)
 
-        root.addView(TextView(this).apply {
+        centerCol.addView(TextView(this).apply {
             text = "$appLabel stays locked during the break."
             typeface = Ui.SANS
             textSize = 13.5f
             setTextColor(subCol)
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@BlockActivity, 10), 0, Ui.dp(this@BlockActivity, 32))
+            setPadding(0, Ui.dp(this@BlockActivity, 8), 0, Ui.dp(this@BlockActivity, 14))
         })
 
-        root.addView(buildLockHomeButton(dark))
+        scroll.addView(centerCol)
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(buildLockHomeButton(dark), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)).apply {
+            topMargin = Ui.dp(this@BlockActivity, 8)
+        })
         root.addView(Ui.ghostButton(this, "Skip break", subCol) {
             BreakAlarmService.stop(this@BlockActivity, repostQuietNotification = false)
             SessionAlarm.cancelBreak(this@BlockActivity)
@@ -2041,7 +2086,7 @@ class BlockActivity : Activity() {
         })
 
         val defsToday = ArchiveStore.deflectionsToday(this)
-        ticket.addView(Ui.noBreak(TextView(this).apply {
+        ticket.addView(Ui.singleLineEllipsize(TextView(this).apply {
             text = if (defsToday >= ArchiveStore.DEFLECTIONS_FOR_SEAL) {
                 "Iron Wall earned today ($defsToday/${ArchiveStore.DEFLECTIONS_FOR_SEAL})"
             } else {

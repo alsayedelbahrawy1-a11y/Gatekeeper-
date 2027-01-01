@@ -308,6 +308,12 @@ object Ui {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             w.isNavigationBarContrastEnforced = false
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            w.attributes = w.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
     }
 
     fun applyDarkWindow(activity: Activity, navColor: Int = BG) {
@@ -388,7 +394,17 @@ object Ui {
             }
             insets
         }
-        view.requestApplyInsets()
+        if (view.isAttachedToWindow) {
+            view.requestApplyInsets()
+        } else {
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    v.requestApplyInsets()
+                }
+                override fun onViewDetachedFromWindow(v: View) {}
+            })
+        }
     }
 
     /** [top, left, right, navigationBarBottom, imeBottom] */
@@ -421,6 +437,52 @@ object Ui {
             cutout?.safeInsetBottom ?: 0
         )
         return intArrayOf(top, left, right, navBottom, 0)
+    }
+
+    /**
+     * Applies Activity cutout + systemBar insets and caps dialog width/height so
+     * no button inside a Dialog clips off-screen in landscape or behind a camera cutout.
+     * Call right after dialog.show().
+     */
+    fun applyDialogSafeArea(
+        activity: Activity,
+        dialog: Dialog,
+        frame: View,
+        scrollContainer: View? = null,
+        horizontalPadDp: Int = 14,
+        verticalPadDp: Int = 12
+    ) {
+        val dm = activity.resources.displayMetrics
+        val rootInsets = activity.window?.decorView?.rootWindowInsets
+        val px = if (rootInsets != null) insetPx(rootInsets) else intArrayOf(0, 0, 0, 0, 0)
+        val baseH = dp(activity, horizontalPadDp)
+        val baseV = dp(activity, verticalPadDp)
+        frame.setPadding(baseH + px[1], baseV + px[0], baseH + px[2], baseV + px[3])
+        val safeW = (dm.widthPixels - px[1] - px[2] - dp(activity, 8)).coerceAtLeast(dp(activity, 240))
+        val safeH = (dm.heightPixels - px[0] - px[3] - dp(activity, 16)).coerceAtLeast(dp(activity, 200))
+        dialog.window?.apply {
+            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            setLayout(minOf(safeW, dp(activity, 560)), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        if (scrollContainer != null) {
+            scrollContainer.post {
+                val maxInner = (safeH - baseV * 2).coerceAtLeast(dp(activity, 160))
+                if (scrollContainer.height > maxInner) {
+                    val lp = scrollContainer.layoutParams
+                    lp.height = maxInner
+                    scrollContainer.layoutParams = lp
+                }
+            }
+        }
+    }
+
+    /** Single-line auto-sizing label for constrained-width buttons (API 26+). */
+    fun fitSingleLine(tv: TextView, minSp: Int = 9, maxSp: Int = 13): TextView {
+        noBreak(tv)
+        val sMin = minSp.coerceAtLeast(7)
+        val sMax = maxSp.coerceAtLeast(sMin)
+        tv.setAutoSizeTextTypeUniformWithConfiguration(sMin, sMax, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        return tv
     }
 
     fun roundRect(
@@ -1127,13 +1189,17 @@ class DrainBarView(ctx: Context) : View(ctx) {
             )
         }
 
+        val scroller = android.widget.ScrollView(activity).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
         val frame = FrameLayout(activity).apply {
             setPadding(dp(activity, 18), 0, dp(activity, 18), 0)
-            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroller, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         dialog.setContentView(frame)
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.show()
+        applyDialogSafeArea(activity, dialog, frame, scroller, 18, 12)
         return dialog
     }
 

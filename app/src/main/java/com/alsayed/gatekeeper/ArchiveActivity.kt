@@ -679,7 +679,7 @@ class ArchiveActivity : Activity() {
         }
         dlg.setContentView(wrap)
         dlg.show()
-        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        Ui.applyDialogSafeArea(this, dlg, wrap, scroller, 16, 12)
     }
 
     companion object {

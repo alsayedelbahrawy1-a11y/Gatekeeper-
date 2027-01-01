@@ -24,6 +24,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -112,6 +113,16 @@ class SessionActivity : Activity() {
                     }
                     .start()
             }
+        }
+    }
+
+    private fun toggleSessionChrome() {
+        if (isSessionCurrentlyPaused() || controlsHidden) {
+            setChromeVisible(visible = true, animate = true)
+            scheduleAutoHide()
+        } else {
+            handler.removeCallbacks(autoHideRunnable)
+            setChromeVisible(visible = false, animate = true)
         }
     }
     /** نص الزرار الأصلي (Hold to end / Hold to finish) عشان الإلغاء يرجّعه زي ما كان. */
@@ -670,16 +681,28 @@ class SessionActivity : Activity() {
         val track = buildTrack()
         val controls = buildSessionControls()
 
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = Ui.dp(this@SessionActivity, 12)
-        })
-        root.addView(countdownTv)
-        root.addView(sub)
-        root.addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-        })
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val midScroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val midBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { toggleSessionChrome() }
+            setPadding(0, Ui.dp(this@SessionActivity, 10), 0, Ui.dp(this@SessionActivity, 10))
+            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 88), Ui.dp(this@SessionActivity, 88)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = Ui.dp(this@SessionActivity, 12)
+            })
+            addView(countdownTv)
+            addView(sub)
+            addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this@SessionActivity, 3)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+        }
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(controls)
 
         root.post {
@@ -1110,13 +1133,25 @@ class SessionActivity : Activity() {
             Ui.noBreak(this)
         }
         subtitleTv = sub
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = Ui.dp(this@SessionActivity, 12)
-        })
-        root.addView(countdownTv)
-        root.addView(sub)
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val midScroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val midBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { toggleSessionChrome() }
+            setPadding(0, Ui.dp(this@SessionActivity, 10), 0, Ui.dp(this@SessionActivity, 10))
+            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 88), Ui.dp(this@SessionActivity, 88)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = Ui.dp(this@SessionActivity, 12)
+            })
+            addView(countdownTv)
+            addView(sub)
+        }
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val controls = buildFlowControls()
         root.addView(controls)
@@ -1178,7 +1213,7 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 60f
+            textSize = 48f
             includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
@@ -1194,13 +1229,24 @@ class SessionActivity : Activity() {
             Ui.noBreak(this)
         }
         subtitleTv = sub
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
-            bottomMargin = Ui.dp(this@SessionActivity, 4)
-        })
-        root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val midScroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val midBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            setOnClickListener { toggleSessionChrome() }
+            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 4))
+            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 56), Ui.dp(this@SessionActivity, 56)).apply {
+                bottomMargin = Ui.dp(this@SessionActivity, 4)
+            })
+            addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1222,15 +1268,7 @@ class SessionActivity : Activity() {
         sceneView = null
         contentRoot = content
         content.isClickable = true
-        content.setOnClickListener {
-            if (isSessionCurrentlyPaused() || controlsHidden) {
-                setChromeVisible(visible = true, animate = true)
-                scheduleAutoHide()
-            } else {
-                handler.removeCallbacks(autoHideRunnable)
-                setChromeVisible(visible = false, animate = true)
-            }
-        }
+        content.setOnClickListener { toggleSessionChrome() }
         val host = FrameLayout(this)
         host.addView(
             scene,
@@ -1304,15 +1342,7 @@ class SessionActivity : Activity() {
         sceneView = scene
         contentRoot = content
         content.isClickable = true
-        content.setOnClickListener {
-            if (isSessionCurrentlyPaused() || controlsHidden) {
-                setChromeVisible(visible = true, animate = true)
-                scheduleAutoHide()
-            } else {
-                handler.removeCallbacks(autoHideRunnable)
-                setChromeVisible(visible = false, animate = true)
-            }
-        }
+        content.setOnClickListener { toggleSessionChrome() }
         val host = FrameLayout(this)
         host.addView(
             scene,
@@ -1477,13 +1507,17 @@ class SessionActivity : Activity() {
             )
         }
 
+        val scroller = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
         val frame = FrameLayout(this).apply {
             setPadding(Ui.dp(this@SessionActivity, 18), 0, Ui.dp(this@SessionActivity, 18), 0)
-            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroller, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         dialog.setContentView(frame)
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.show()
+        Ui.applyDialogSafeArea(this, dialog, frame, scroller, 18, 12)
         permissionsDialog = dialog
     }
 
@@ -1562,7 +1596,7 @@ class SessionActivity : Activity() {
 
         countdownTv = TextView(this).apply {
             typeface = Ui.SERIF
-            textSize = 60f
+            textSize = 48f
             includeFontPadding = false
             fontFeatureSettings = "tnum"
             setTextColor(sessionFgText())
@@ -1579,17 +1613,28 @@ class SessionActivity : Activity() {
         }
         subtitleTv = sub
 
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(mark, LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)).apply {
-            bottomMargin = Ui.dp(this@SessionActivity, 4)
-        })
-        root.addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val track = buildTrack()
-        root.addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this, 3)))
+        val midScroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val midBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            setOnClickListener { toggleSessionChrome() }
+            setPadding(0, Ui.dp(this@SessionActivity, 4), 0, Ui.dp(this@SessionActivity, 4))
+            addView(mark, LinearLayout.LayoutParams(Ui.dp(this@SessionActivity, 56), Ui.dp(this@SessionActivity, 56)).apply {
+                bottomMargin = Ui.dp(this@SessionActivity, 4)
+            })
+            addView(countdownTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(track, LinearLayout.LayoutParams(barTotalWidthPx, Ui.dp(this@SessionActivity, 3)))
+        }
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         chromeViews.add(sub)
         chromeViews.add(track)
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

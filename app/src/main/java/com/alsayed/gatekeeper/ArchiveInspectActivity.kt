@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
@@ -122,11 +123,16 @@ class ArchiveInspectActivity : Activity() {
         }
         val unlocked = ArchiveStore.isTrophyUnlocked(this, trophy.milestone)
         root.addView(buildTopRow(trophy.title, if (unlocked) "EARNED \u00B7 3D" else "MILESTONE LOCKED", if (unlocked) Ui.GOLD else Ui.MUTED))
+        val midScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
+        val midBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val cardHost = FrameLayout(this).apply {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), if (unlocked) Ui.GOLD_BORDER else Ui.LINE, Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
             clipToOutline = true
         }
+
+        val isLand = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val view3dH = if (isLand) (resources.displayMetrics.heightPixels * 0.44f).roundToInt().coerceAtLeast(Ui.dp(this, 180)) else Ui.dp(this, 380)
 
         var loaded3d = false
         if (ArchiveCatalog.hasModelAsset(this, trophy.model)) {
@@ -134,7 +140,7 @@ class ArchiveInspectActivity : Activity() {
             loaded3d = view3d.loadGlbAsset(trophy.model, darkBg = !Ui.isLight)
             if (loaded3d) {
                 artifact3dRef = view3d
-                cardHost.addView(view3d, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 380)))
+                cardHost.addView(view3d, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, view3dH))
             }
         }
         if (!loaded3d) {
@@ -143,11 +149,11 @@ class ArchiveInspectActivity : Activity() {
                 gravity = Gravity.CENTER
                 addView(MeridianMarkView(this@ArchiveInspectActivity, MeridianState.IDLE, 1f), LinearLayout.LayoutParams(Ui.dp(this@ArchiveInspectActivity, 64), Ui.dp(this@ArchiveInspectActivity, 64)))
             }
-            cardHost.addView(fallback, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 380)))
+            cardHost.addView(fallback, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, view3dH))
         }
 
-        root.addView(cardHost)
-        root.addView(TextView(this).apply {
+        midBody.addView(cardHost)
+        midBody.addView(TextView(this).apply {
             text = "Drag to orbit 360\u00B7 pinch to zoom"
             typeface = Ui.SANS
             textSize = 11f
@@ -155,8 +161,8 @@ class ArchiveInspectActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@ArchiveInspectActivity, 10), 0, 0)
         })
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(LinearLayout(this).apply {
+        midBody.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        midBody.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
             setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14))
@@ -174,6 +180,8 @@ class ArchiveInspectActivity : Activity() {
                 setPadding(0, Ui.dp(this@ArchiveInspectActivity, 3), 0, 0)
             })
         })
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(Ui.creamButton(this, "Close") { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
             topMargin = Ui.dp(this@ArchiveInspectActivity, 12)
         })
@@ -195,6 +203,8 @@ class ArchiveInspectActivity : Activity() {
             setPadding(Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 24))
         }
         root.addView(buildTopRow("${stamp.name.uppercase(Locale.US)} STAMP", stamp.tier?.key ?: "LOCKED", rarity.accentColor()))
+        val midScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
+        val midBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val cardHost = FrameLayout(this).apply {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), rarity.accentColor(), Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
@@ -215,13 +225,13 @@ class ArchiveInspectActivity : Activity() {
         val contentW = dm.widthPixels - Ui.dp(this, 40)
         val targetH = dm.heightPixels * 0.56f
         val cardW = minOf(contentW, (targetH / MonthlyStampView.BOX_ASPECT).toInt()).coerceAtLeast(Ui.dp(this, 200))
-        root.addView(FrameLayout(this).apply {
+        midBody.addView(FrameLayout(this).apply {
             addView(cardHost, FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        midBody.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
-        root.addView(LinearLayout(this).apply {
+        midBody.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
             setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12))
@@ -246,6 +256,8 @@ class ArchiveInspectActivity : Activity() {
                 setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
             })
         })
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(Ui.creamButton(this, "Close") { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
             topMargin = Ui.dp(this@ArchiveInspectActivity, 12)
         })
@@ -264,6 +276,8 @@ class ArchiveInspectActivity : Activity() {
             setPadding(Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 24))
         }
         root.addView(buildTopRow("RELIEF ATLAS \u00B7 $weekId", relief.focusTotalDuration, Ui.GOLD))
+        val midScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
+        val midBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val cardHost = FrameLayout(this).apply {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), Ui.GOLD_BORDER, Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
@@ -273,11 +287,13 @@ class ArchiveInspectActivity : Activity() {
         val atlas = ReliefAtlasView(this).apply {
             setRelief(relief)
         }
-        cardHost.addView(atlas, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 300)))
-        root.addView(cardHost)
+        val isLandW = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val atlasH = if (isLandW) minOf(Ui.dp(this, 220), (resources.displayMetrics.heightPixels * 0.44f).toInt()) else Ui.dp(this, 300)
+        cardHost.addView(atlas, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, atlasH))
+        midBody.addView(cardHost)
 
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(LinearLayout(this).apply {
+        midBody.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        midBody.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
             setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14))
@@ -295,6 +311,8 @@ class ArchiveInspectActivity : Activity() {
                 setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
             })
         })
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(Ui.creamButton(this, "Close") { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
             topMargin = Ui.dp(this@ArchiveInspectActivity, 12)
         })
@@ -313,6 +331,8 @@ class ArchiveInspectActivity : Activity() {
             setPadding(Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 24))
         }
         root.addView(buildTopRow("HADITH #${entry.id.toString().padStart(3, '0')}", rarity.key, accent))
+        val midScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
+        val midBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val cardHost = FrameLayout(this).apply {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), accent, Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
@@ -354,14 +374,16 @@ class ArchiveInspectActivity : Activity() {
         val sheen = FoilSheenView(this, rarity)
         cardHost.addView(sheen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         attachFoilTilt(cardHost, sheen)
-        root.addView(cardHost)
+        midBody.addView(cardHost)
 
-        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        midBody.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         val favBtn = Ui.pillAction(this, if (Prefs.isFavoriteHadith(this, entry.id)) "\u2605 Saved" else "\u2606 Save", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
             val saved = Prefs.toggleFavoriteHadith(this, entry.id)
             Toast.makeText(this, if (saved) "Saved to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
             recreate()
         }
+        midScroll.addView(midBody)
+        root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(favBtn, LinearLayout.LayoutParams(0, Ui.dp(this@ArchiveInspectActivity, 50), 1f).apply { marginEnd = Ui.dp(this@ArchiveInspectActivity, 8) })

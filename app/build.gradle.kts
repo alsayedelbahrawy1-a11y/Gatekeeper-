@@ -15,8 +15,8 @@ android {
         applicationId = "com.alsayed.gatekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 78
-        versionName = "7.6.15"
+        versionCode = 79
+        versionName = "7.6.16"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

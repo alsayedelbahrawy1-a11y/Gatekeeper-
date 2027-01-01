@@ -1407,7 +1407,6 @@ object DailyReceipt {
         frame.addView(dialogScroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         dialog.setContentView(frame)
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.setOnDismissListener {
             renderToken++
             previewImg.animate().cancel()
@@ -1418,6 +1417,7 @@ object DailyReceipt {
             onDismissed?.invoke()
         }
         dialog.show()
+        Ui.applyDialogSafeArea(activity, dialog, frame, dialogScroll, 14, 12)
 
         loadDate(currentDate, slideDir = 0)
         return dialog

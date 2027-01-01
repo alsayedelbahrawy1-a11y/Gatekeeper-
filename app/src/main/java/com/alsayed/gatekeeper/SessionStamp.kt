@@ -149,13 +149,18 @@ object SessionStamp {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun bitmap(spec: StampSpec, widthPx: Int, heightPx: Int): Bitmap? {
+    fun bitmap(
+        spec: StampSpec,
+        widthPx: Int,
+        heightPx: Int,
+        hideTask: Boolean = false
+    ): Bitmap? {
         if (widthPx <= 0 || heightPx <= 0) return null
-        val key = spec.signature() + "@" + widthPx + "x" + heightPx
+        val key = spec.signature() + "|priv:" + hideTask + "@" + widthPx + "x" + heightPx
         cache.get(key)?.let { return it }
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        draw(canvas, spec, widthPx.toFloat(), heightPx.toFloat())
+        draw(canvas, spec, widthPx.toFloat(), heightPx.toFloat(), hideTask)
         cache.put(key, bmp)
         return bmp
     }
@@ -178,7 +183,13 @@ object SessionStamp {
     /** نسبة الطابع نفسه، عشان الصندوق اللي حواليه يبقى على نفس المقاس. */
     fun aspect(format: StampFormat): Float = designH(format) / designW(format)
 
-    fun draw(canvas: Canvas, spec: StampSpec, w: Float, h: Float) {
+    fun draw(
+        canvas: Canvas,
+        spec: StampSpec,
+        w: Float,
+        h: Float,
+        hideTask: Boolean = false
+    ) {
         val W = designW(spec.format)
         val H = designH(spec.format)
         if (W <= 0f || H <= 0f) return
@@ -189,7 +200,7 @@ object SessionStamp {
         val imperf = spec.isImperforate
         val dark = imperf || grade >= 4
         val gold = imperf || grade == 5
-        val paper = if (imperf) 0xFF0E0D0B.toInt() else spec.issue.paper(grade)
+        val paper = if (imperf) 0xFF14110B.toInt() else spec.issue.paper(grade)
         val ink = spec.issue.ink(grade)
         val mainInk = if (gold) 0xFFEBD08A.toInt() else ink
         val sealInk = when {
@@ -226,7 +237,7 @@ object SessionStamp {
         drawCrest(canvas, geo.crestX, geo.crestY, geo.crestScale, if (gold) 0xFFE2BE78.toInt() else mainInk)
         drawBrand(canvas, geo, mainInk, ruleCol)
         drawNumeral(canvas, geo, spec.issue, spec.minutes, mainInk, ruleCol)
-        drawTask(canvas, geo, spec.task, mainInk)
+        drawTask(canvas, geo, spec.task, mainInk, hideTask, grade, imperf)
 
         val bridgeText = spec.dayMonthLabel.ifBlank { spec.dateLabel }
         val yearText = spec.yearLabel
@@ -239,15 +250,23 @@ object SessionStamp {
 
         canvas.restore()
 
-        // Hairline perforation outline for dark and gilt paper so teeth remain crisp on obsidian backgrounds.
+        // إطار واضح لسنون التخريم على الورق الغامق والذهبي، وإطار قطع مستقيم مميّز للـ Imperforate.
         if (!imperf && grade >= 4) {
             val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = if (grade == 5) 0xFFE2BE78.toInt() else Color.WHITE
-                alpha = if (grade == 5) 86 else 48
-                strokeWidth = if (grade == 5) 0.85f else 0.75f
+                color = if (grade == 5) 0xFFE8CA7E.toInt() else 0xFFE4DFD4.toInt()
+                alpha = if (grade == 5) 210 else 142
+                strokeWidth = if (grade == 5) 1.6f else 1.25f
             }
             canvas.drawPath(paperPath, rimPaint)
+        } else if (imperf) {
+            val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = 0xFFE8CA7E.toInt()
+                alpha = 225
+                strokeWidth = 1.4f
+            }
+            canvas.drawRect(0.7f, 0.7f, W - 0.7f, H - 0.7f, cutPaint)
         }
 
         canvas.restore()
@@ -383,14 +402,22 @@ object SessionStamp {
             color = col
         }
         if (imperf) {
-            p.strokeWidth = 1.25f
-            p.alpha = 217
-            val o = geo.outer - 2f
+            p.strokeWidth = 1.35f
+            p.alpha = 230
+            val o = geo.outer - 4f
             canvas.drawRect(o, o, W - o, H - o, p)
             p.strokeWidth = 0.65f
-            p.alpha = 115
-            val i = geo.outer + 3f
+            p.alpha = 135
+            val i = geo.outer + 1.5f
             canvas.drawRect(i, i, W - i, H - i, p)
+            // علامات قص أركان مستقيمة (Crop Ticks) لتمييز Imperforate عن G5 المخرّم.
+            p.strokeWidth = 1.0f
+            p.alpha = 190
+            val tk = 6f
+            canvas.drawLine(0f, o, tk, o, p); canvas.drawLine(o, 0f, o, tk, p)
+            canvas.drawLine(W - tk, o, W, o, p); canvas.drawLine(W - o, 0f, W - o, tk, p)
+            canvas.drawLine(0f, H - o, tk, H - o, p); canvas.drawLine(o, H - tk, o, H, p)
+            canvas.drawLine(W - tk, H - o, W, H - o, p); canvas.drawLine(W - o, H - tk, W - o, H, p)
             return
         }
         if (motif == StampMotif.ASTRO) return
@@ -919,13 +946,26 @@ object SessionStamp {
         canvas.drawLine(cx - half, geo.rule2Y, cx + half, geo.rule2Y, rule)
     }
 
-    private fun drawTask(canvas: Canvas, geo: Geo, task: String, ink: Int) {
-        val text = task.trim().ifBlank { " " }
+    private fun drawTask(
+        canvas: Canvas,
+        geo: Geo,
+        task: String,
+        ink: Int,
+        hideTask: Boolean,
+        grade: Int,
+        isImperforate: Boolean
+    ) {
+        val text = if (hideTask) {
+            if (isImperforate) "IMPERFORATE \u00B7 PROOF" else StampSpecs.gradeLabel(grade)
+        } else {
+            task.trim().ifBlank { " " }
+        }
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink
             alpha = 235
-            textSize = 12.8f
-            typeface = if (containsArabic(text)) Ui.ARABIC_SERIF else Ui.SERIF
+            textSize = if (hideTask) 8.4f else 12.8f
+            letterSpacing = if (hideTask) 0.08f else 0f
+            typeface = if (hideTask) Ui.MONO else if (containsArabic(text)) Ui.ARABIC_SERIF else Ui.SERIF
         }
         val layout = StaticLayout.Builder
             .obtain(text, 0, text.length, tp, geo.taskWidth.toInt().coerceAtLeast(40))

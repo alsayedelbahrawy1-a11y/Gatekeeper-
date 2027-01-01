@@ -225,7 +225,9 @@ class DispatchActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@DispatchActivity, 22f), accent, Ui.dp(this@DispatchActivity, 2).coerceAtLeast(2))
+            val specGrade = result.spec?.grade ?: 0
+            val revealBg = if (!Ui.isLight && specGrade >= 4) 0xFF302920.toInt() else Ui.SURFACE
+            background = Ui.roundRect(revealBg, Ui.dpf(this@DispatchActivity, 22f), accent, Ui.dp(this@DispatchActivity, 2).coerceAtLeast(2))
             setPadding(Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 16))
             isClickable = true
             setOnClickListener {

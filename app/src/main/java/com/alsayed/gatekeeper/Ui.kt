@@ -69,10 +69,16 @@ object Ui {
         return cleaned.ifBlank { fallback }
     }
 
-    fun appVersionName(ctx: Context): String = try {
-        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
-    } catch (_: Exception) {
-        ""
+    /**
+     * رقم النسخة اللي التطبيق بيعرضه. بيتقرا من الـbuild نفسه ([BuildConfig.VERSION_NAME])،
+     * فمستحيل يطلع رقم قديم محفور في الكود؛ والـpackageManager احتياطي بس.
+     */
+    fun appVersionName(ctx: Context): String = BuildConfig.VERSION_NAME.ifBlank {
+        try {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     /** الوضع الحالي بعد [applyTheme]: true لما الثيم فاتح. */

@@ -800,9 +800,9 @@ class BookViewerView(
         val darkStock = spec.grade >= 4 || isImperf
         val mountBg = when {
             Ui.isLight -> Ui.SURFACE_2
-            isImperf -> 0xFF18140E.toInt()
-            spec.grade == 5 -> 0xFF242018.toInt() // Lifted warm dark backing so G5 perforations stay visible
-            darkStock -> 0xFF1F211D.toInt()
+            isImperf -> 0xFF28221A.toInt()
+            spec.grade == 5 -> 0xFF332C22.toInt() // Lifted warm dark backing so G5 perforations stay visible
+            darkStock -> 0xFF2A2E2A.toInt()
             else -> Ui.SURFACE_2
         }
         val borderCol = if (isImperf || spec.grade == 5) Ui.GOLD_BORDER else Ui.LINE_STRONG

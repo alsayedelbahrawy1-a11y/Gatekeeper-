@@ -15,8 +15,8 @@ android {
         applicationId = "com.alsayed.gatekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 84
-        versionName = "7.6.21"
+        versionCode = 85
+        versionName = "7.6.22"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -42,6 +42,11 @@ android {
             isMinifyEnabled = false
             if (stableKeystore.exists()) signingConfig = signingConfigs.getByName("stable")
         }
+    }
+
+    buildFeatures {
+        // عشان أي حاجة في التطبيق تعرض رقم النسخة تقراه من الـbuild نفسه، مش من نص مكتوب بإيدنا.
+        buildConfig = true
     }
 
     compileOptions {

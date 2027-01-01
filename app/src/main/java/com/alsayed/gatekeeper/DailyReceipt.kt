@@ -20,7 +20,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.EditText
@@ -35,9 +34,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 data class TimelineEvent(
     val kind: String,
@@ -74,7 +71,10 @@ data class ReceiptModel(
     val paperKey: String = "cream",
     val paperName: String = "Ledger Cream",
     val goalPct: Int = 0,
-    val dayStamp: StampSpec? = null
+    val dayStamp: StampSpec? = null,
+    val dayStampCount: Int = 0,
+    val serialLabel: String = "",
+    val streakDays: Int = 0
 )
 
 object DailyReceipt {
@@ -82,18 +82,17 @@ object DailyReceipt {
     private data class ReceiptPalette(
         val desk: Int,
         val paper: Int,
+        val mat: Int,
         val border: Int,
         val ink: Int,
         val muted: Int,
         val dash: Int,
         val div: Int,
         val foot: Int,
-        val excuseBg: Int,
-        val excuseTxt: Int,
+        val barEmpty: Int,
         val green: Int,
         val steady: Int,
         val quiet: Int,
-        val cutoff: Int,
         val terra: Int
     )
 
@@ -105,93 +104,96 @@ object DailyReceipt {
         else -> "gilt" to "Obsidian Gilt"
     }
 
-    /** Automatic paper palette strictly determined by percentage of dailyGoalMinutes (never manual). */
     private fun paletteForKey(paperKey: String): ReceiptPalette = when (paperKey) {
         "ash" -> ReceiptPalette(
             desk = Color.parseColor("#0B0D0A"),
             paper = Color.parseColor("#E2E0D8"),
+            mat = Color.parseColor("#D3D0C6"),
             border = Color.parseColor("#C5C2B8"),
             ink = Color.parseColor("#343730"),
             muted = Color.parseColor("#6A6C64"),
             dash = Color.parseColor("#B5B2A8"),
             div = Color.parseColor("#C9C6BC"),
             foot = Color.parseColor("#6A6C64"),
-            excuseBg = Color.argb(14, 52, 55, 48),
-            excuseTxt = Color.parseColor("#4B5046"),
+            barEmpty = Color.parseColor("#CBC8BE"),
             green = Color.parseColor("#5B6656"),
             steady = Color.parseColor("#6E6856"),
             quiet = Color.parseColor("#4B5046"),
-            cutoff = Color.parseColor("#6E624E"),
             terra = Color.parseColor("#8A544E")
         )
         "parchment" -> ReceiptPalette(
             desk = Color.parseColor("#0B0D0A"),
             paper = Color.parseColor("#EBDDC0"),
+            mat = Color.parseColor("#DECDA9"),
             border = Color.parseColor("#BFA97A"),
             ink = Color.parseColor("#2A2114"),
             muted = Color.parseColor("#6E5C42"),
             dash = Color.parseColor("#B6A276"),
             div = Color.parseColor("#CDB990"),
             foot = Color.parseColor("#7D6B4F"),
-            excuseBg = Color.argb(16, 42, 33, 20),
-            excuseTxt = Color.parseColor("#4D3E2B"),
+            barEmpty = Color.parseColor("#DFCFA8"),
             green = Color.parseColor("#2F6B28"),
             steady = Color.parseColor("#8F6424"),
             quiet = Color.parseColor("#4A677D"),
-            cutoff = Color.parseColor("#8F6424"),
             terra = Color.parseColor("#9C4C42")
         )
         "indigo" -> ReceiptPalette(
             desk = Color.parseColor("#0B0D0A"),
             paper = Color.parseColor("#101829"),
+            mat = Color.parseColor("#243044"),
             border = Color.argb(107, 148, 180, 204),
             ink = Color.parseColor("#EEF1F7"),
             muted = Color.parseColor("#9CB2C9"),
             dash = Color.parseColor("#3B4E68"),
             div = Color.parseColor("#26354B"),
             foot = Color.parseColor("#7E95B0"),
-            excuseBg = Color.argb(24, 238, 241, 247),
-            excuseTxt = Color.parseColor("#C8D4E3"),
+            barEmpty = Color.parseColor("#1D2A3D"),
             green = Color.parseColor("#9AD47E"),
             steady = Color.parseColor("#E8BF6E"),
             quiet = Color.parseColor("#94B4CC"),
-            cutoff = Color.parseColor("#E2BE78"),
             terra = Color.parseColor("#D4887F")
         )
         "gilt" -> ReceiptPalette(
             desk = Color.parseColor("#0B0D0A"),
             paper = Color.parseColor("#14120D"),
+            mat = Color.parseColor("#30291F"),
             border = Color.argb(140, 226, 190, 120),
             ink = Color.parseColor("#F5E2B2"),
             muted = Color.parseColor("#BFA876"),
             dash = Color.parseColor("#574A2D"),
             div = Color.parseColor("#3B321E"),
             foot = Color.parseColor("#998456"),
-            excuseBg = Color.argb(24, 245, 226, 178),
-            excuseTxt = Color.parseColor("#DFCA95"),
+            barEmpty = Color.parseColor("#2A2416"),
             green = Color.parseColor("#E2BE78"),
             steady = Color.parseColor("#E2BE78"),
             quiet = Color.parseColor("#BFA876"),
-            cutoff = Color.parseColor("#E2BE78"),
             terra = Color.parseColor("#D49E7A")
         )
-        else -> ReceiptPalette( // "cream"
+        else -> ReceiptPalette(
             desk = Color.parseColor("#0B0D0A"),
             paper = Color.parseColor("#F3EFE2"),
+            mat = Color.parseColor("#E6E0CE"),
             border = Color.parseColor("#D9D2BE"),
             ink = Color.parseColor("#16180F"),
             muted = Color.parseColor("#6E6856"),
             dash = Color.parseColor("#C2BAA4"),
             div = Color.parseColor("#D9D2BE"),
             foot = Color.parseColor("#847D6A"),
-            excuseBg = Color.argb(15, 22, 24, 15),
-            excuseTxt = Color.parseColor("#544F42"),
+            barEmpty = Color.parseColor("#DDD6C2"),
             green = Color.parseColor("#2F6B28"),
             steady = Color.parseColor("#8F6424"),
             quiet = Color.parseColor("#4A677D"),
-            cutoff = Color.parseColor("#8F6424"),
             terra = Color.parseColor("#9C4C42")
         )
+    }
+
+    private fun matColorForStamp(pal: ReceiptPalette, spec: StampSpec): Int {
+        val isDarkReceipt = pal.paper == Color.parseColor("#101829") || pal.paper == Color.parseColor("#14120D")
+        return when {
+            spec.isImperforate || spec.grade >= 5 -> if (isDarkReceipt) 0xFF342C21.toInt() else pal.mat
+            spec.grade == 4 -> if (isDarkReceipt) 0xFF2B3440.toInt() else pal.mat
+            else -> pal.mat
+        }
     }
 
     private fun shiftDateKey(dateStr: String, deltaDays: Int): String {
@@ -218,32 +220,13 @@ object DailyReceipt {
         val sessions = HistoryStore.sessionsForDate(context, date).sortedBy { it.timestamp }
         val checkIns = HistoryStore.checkInsForDate(context, date)
         val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
-        val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-        val lines = ArrayList<ReceiptLine>(sessions.size + checkIns.size)
         val timeline = ArrayList<TimelineEvent>(sessions.size + checkIns.size)
-
         for (s in sessions) {
             val endMin = minuteOfDay(s.timestamp)
             val startMin = (endMin - s.minutes.coerceAtLeast(1)).coerceIn(0, endMin)
             timeline.add(TimelineEvent("FOCUS", startMin, endMin.coerceAtLeast(startMin + 1)))
-
-            val task = s.task.trim()
-            val label = if (task.isNotEmpty()) "FOCUS \u00B7 $task" else "FOCUS SESSION"
-            val sub = buildString {
-                append(if (s.partial) "PARTIAL" else "UNBROKEN")
-                if (s.taskDone) append(" \u00B7 DONE")
-            }
-            lines.add(
-                ReceiptLine(
-                    timestamp = s.timestamp,
-                    timeText = timeFmt.format(Date(s.timestamp)),
-                    kind = "FOCUS",
-                    label = label,
-                    valueText = Ui.formatDuration(s.minutes),
-                    subText = sub
-                )
-            )
         }
 
         val decisionEvents = checkIns.filter { it.decision != "BLOCK" }
@@ -262,16 +245,6 @@ object DailyReceipt {
                 }
                 if (matchedSoon) continue
                 timeline.add(TimelineEvent("HELD", m, (m + 1).coerceAtMost(1440)))
-                lines.add(
-                    ReceiptLine(
-                        timestamp = c.timestamp,
-                        timeText = timeFmt.format(Date(c.timestamp)),
-                        kind = "HELD",
-                        label = c.appLabel.uppercase(Locale.US).take(18),
-                        valueText = "HELD",
-                        subText = "BLOCKED OPEN"
-                    )
-                )
             } else if (c.decision == "YES") {
                 timeline.add(TimelineEvent("PASS", m, (m + c.minutes.coerceAtLeast(1)).coerceAtMost(1440)))
                 passesCount++
@@ -283,40 +256,11 @@ object DailyReceipt {
                         HistoryStore.OUTCOME_DRIFTED -> driftedCount++
                     }
                 }
-                val subTxt = when {
-                    c.emergency -> "MANUAL CODE"
-                    c.minutes in 1..3 -> "QUICK PASS"
-                    else -> ""
-                }
-                lines.add(
-                    ReceiptLine(
-                        timestamp = c.timestamp,
-                        timeText = timeFmt.format(Date(c.timestamp)),
-                        kind = if (c.emergency) "EMERGENCY" else "PASS",
-                        label = (if (c.emergency) "EMERG \u00B7 " else "") + c.appLabel.uppercase(Locale.US).take(15),
-                        valueText = "${c.minutes}m",
-                        subText = subTxt,
-                        outcome = if (c.emergency) "" else c.outcome,
-                        excuse = ""
-                    )
-                )
             } else {
                 timeline.add(TimelineEvent("HELD", m, (m + 1).coerceAtMost(1440)))
                 deniedCount++
-                lines.add(
-                    ReceiptLine(
-                        timestamp = c.timestamp,
-                        timeText = timeFmt.format(Date(c.timestamp)),
-                        kind = "DENIED",
-                        label = c.appLabel.uppercase(Locale.US).take(18),
-                        valueText = "DENIED",
-                        excuse = ""
-                    )
-                )
             }
         }
-
-        lines.sortBy { it.timestamp }
 
         val focusMin = maxOf(dayStats.focusMinutes, sessions.sumOf { it.minutes })
         val passMin = maxOf(dayStats.passMinutes, passMinSum)
@@ -325,15 +269,21 @@ object DailyReceipt {
 
         val (stampLabel, stampTone) = when {
             focusMin == 0 && heldCount == 0 && passesCount == 0 -> "QUIET DAY" to "QUIET"
-            (focusMin >= goalMin || (focusMin >= 60 && passMin <= 15)) && driftedCount == 0 -> "CLEAN DAY" to "CLEAN"
+            focusMin >= goalMin && driftedCount == 0 -> "CLEAN DAY" to "CLEAN"
             focusMin >= 25 && netMin >= 0 -> "STEADY DAY" to "STEADY"
             else -> "HEAVY DAY" to "HEAVY"
         }
 
+        var serialLabel = ""
         val displayDate = try {
             val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)
-            if (d != null) SimpleDateFormat("EEE \u00B7 MMM d, yyyy", Locale.US).format(d).uppercase(Locale.US)
-            else date
+            if (d != null) {
+                val cal = Calendar.getInstance().apply { time = d }
+                val doy = cal.get(Calendar.DAY_OF_YEAR).toString().padStart(3, '0')
+                val maxDoy = cal.getActualMaximum(Calendar.DAY_OF_YEAR)
+                serialLabel = "DAY $doy/$maxDoy"
+                SimpleDateFormat("EEE \u00B7 MMM d, yyyy", Locale.US).format(d).uppercase(Locale.US)
+            } else date
         } catch (_: Throwable) {
             date
         }
@@ -341,11 +291,10 @@ object DailyReceipt {
         val goalPct = if (goalMin > 0) ((focusMin * 100f) / goalMin.toFloat()).roundToInt() else 0
         val (paperKey, paperName) = paperTierForPct(goalPct)
 
-        // Reuse Batch 4's StampSpecs.monthSpecs() verbatim so grades, check-ins, and motifs never diverge.
         val monthKey = date.take(7)
         val targetDm = StampSpecs.dayMonthLabel(date)
         val targetYr = StampSpecs.yearLabel(date)
-        val bestStamp = if (focusMin > 0 && monthKey.length == 7) {
+        val daySpecs = if (focusMin > 0 && monthKey.length == 7) {
             try {
                 StampSpecs.monthSpecs(context, monthKey)
                     .filter { it.dayMonthLabel == targetDm && it.yearLabel == targetYr }
@@ -354,11 +303,14 @@ object DailyReceipt {
                             .thenByDescending { it.minutes }
                             .thenByDescending { it.endMinuteOfDay }
                     )
-                    .firstOrNull()
             } catch (_: Throwable) {
-                null
+                emptyList()
             }
-        } else null
+        } else {
+            emptyList()
+        }
+
+        val streakToday = if (date == todayKey) Prefs.streakCount(context) else 0
 
         return ReceiptModel(
             date = date,
@@ -373,12 +325,15 @@ object DailyReceipt {
             netMinutes = netMin,
             stampLabel = stampLabel,
             stampTone = stampTone,
-            lines = lines,
+            lines = emptyList(),
             timeline = timeline,
             paperKey = paperKey,
             paperName = paperName,
             goalPct = goalPct,
-            dayStamp = bestStamp
+            dayStamp = daySpecs.firstOrNull(),
+            dayStampCount = daySpecs.size,
+            serialLabel = serialLabel,
+            streakDays = streakToday
         )
     }
 
@@ -411,19 +366,15 @@ object DailyReceipt {
         pal: ReceiptPalette,
         events: List<TimelineEvent>
     ): Float {
-        val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = pal.div
-            strokeWidth = 1.0f * scale
-        }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             typeface = Ui.MONO
-            textSize = 8.4f * scale
+            textSize = 8.0f * scale
             color = pal.muted
             letterSpacing = 0.08f
         }
         val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.div
-            strokeWidth = 0.85f * scale
+            strokeWidth = 0.8f * scale
         }
         val eventPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val passStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -434,21 +385,22 @@ object DailyReceipt {
 
         val w = right - left
         var y = topY
-        canvas.drawLine(left, y, right, y, rulePaint)
-        y += 12f * scale
-
         labelPaint.textAlign = Paint.Align.LEFT
         canvas.drawText("DAY TIMELINE", left, y, labelPaint)
         labelPaint.textAlign = Paint.Align.RIGHT
         canvas.drawText("00:00 \u2014 24:00", right, y, labelPaint)
         labelPaint.letterSpacing = 0f
 
-        y += 6f * scale
+        y += 7f * scale
         val trackTop = y
-        val trackH = 10f * scale
+        val trackH = 16f * scale
         val trackBot = trackTop + trackH
 
-        for (h in 0..24) {
+        eventPaint.style = Paint.Style.FILL
+        eventPaint.color = pal.barEmpty
+        canvas.drawRoundRect(RectF(left, trackTop, right, trackBot), 3f * scale, 3f * scale, eventPaint)
+
+        for (h in 1..23) {
             val x = left + (h.toFloat() / 24f) * w
             canvas.drawLine(x, trackTop, x, trackBot, tickPaint)
         }
@@ -458,11 +410,14 @@ object DailyReceipt {
             val x1 = left + (ev.endMin.coerceIn(0, 1440) / 1440f) * w
             when (ev.kind) {
                 "FOCUS" -> {
-                    val endX = maxOf(x1, x0 + 2.5f * scale)
+                    val endX = maxOf(x1, x0 + 3.0f * scale)
                     eventPaint.style = Paint.Style.FILL
                     eventPaint.color = pal.green
-                    eventPaint.alpha = 216
-                    canvas.drawRect(x0, trackTop + 1f * scale, endX, trackBot - 1f * scale, eventPaint)
+                    eventPaint.alpha = 230
+                    canvas.drawRoundRect(
+                        RectF(x0, trackTop + 2f * scale, endX, trackBot - 2f * scale),
+                        2f * scale, 2f * scale, eventPaint
+                    )
                 }
                 "HELD" -> {
                     eventPaint.style = Paint.Style.FILL
@@ -472,19 +427,19 @@ object DailyReceipt {
                     canvas.drawRect(x0 - hw, trackTop, x0 + hw, trackBot, eventPaint)
                 }
                 "PASS" -> {
-                    val endX = maxOf(x1, x0 + 2.6f * scale)
+                    val endX = maxOf(x1, x0 + 3.0f * scale)
                     eventPaint.style = Paint.Style.FILL
                     eventPaint.color = pal.paper
                     eventPaint.alpha = 255
-                    canvas.drawRect(x0, trackTop + 2f * scale, endX, trackBot - 2f * scale, eventPaint)
-                    canvas.drawRect(x0, trackTop + 2f * scale, endX, trackBot - 2f * scale, passStrokePaint)
+                    canvas.drawRect(x0, trackTop + 3f * scale, endX, trackBot - 3f * scale, eventPaint)
+                    canvas.drawRect(x0, trackTop + 3f * scale, endX, trackBot - 3f * scale, passStrokePaint)
                 }
             }
         }
 
         y = trackBot + 10.5f * scale
         labelPaint.color = pal.foot
-        labelPaint.textSize = 7.6f * scale
+        labelPaint.textSize = 7.4f * scale
         val axisLabels = listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18", 24 to "24")
         for ((h, lbl) in axisLabels) {
             val x = left + (h.toFloat() / 24f) * w
@@ -495,16 +450,11 @@ object DailyReceipt {
             }
             canvas.drawText(lbl, x, y, labelPaint)
         }
-
-        y += 6f * scale
-        canvas.drawLine(left, y, right, y, rulePaint)
         return y
     }
 
     private const val PREVIEW_SCALE = 3.5f
     private const val EXPORT_SCALE = 5.0f
-    private const val MAX_PREVIEW_HEIGHT_PX = 4096
-    private const val MAX_EXPORT_HEIGHT_PX = 10000
 
     fun renderBitmap(
         context: Context,
@@ -515,68 +465,38 @@ object DailyReceipt {
     ): Bitmap {
         Ui.initFonts(context)
         val pal = paletteForKey(model.paperKey)
+        val scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
         val logW = 360f
-        val maxH = if (forExport) MAX_EXPORT_HEIGHT_PX else MAX_PREVIEW_HEIGHT_PX
-        val hasStampTotals = showStamps && (model.doneCount + model.cutoffCount + model.driftedCount > 0)
+        val px = 14f * scale
+        val py = 12f * scale
+        val pw = (logW - 28f) * scale
+        val innerPad = 18f * scale
+        val contentLeft = px + innerPad
+        val contentRight = px + pw - innerPad
+        val contentW = contentRight - contentLeft
+
         val daySpec = model.dayStamp
         val stampLogW = when (daySpec?.format) {
-            StampFormat.LANDSCAPE -> 86f
-            StampFormat.WIDE -> 92f
-            else -> 62f
+            StampFormat.LANDSCAPE -> 196f
+            StampFormat.WIDE -> 224f
+            else -> 114f
         }
         val stampLogH = if (daySpec != null) stampLogW * SessionStamp.aspect(daySpec.format) else 0f
-        val stampZoneLogH = if (daySpec != null) maxOf(98f, stampLogH + 30f) else 62f
-
-        var scale = if (forExport) EXPORT_SCALE else PREVIEW_SCALE
-        var px = 0f
-        var py = 0f
-        var pw = 0f
-        var contentLeft = 0f
-        var contentRight = 0f
-        var labelLeft = 0f
-        var timelineBlockHeight = 0f
-        var notchY = 0f
-        var paperBottom = 0f
-        var totalW = 1
-        var totalH = 1
-
-        for (attempt in 0 until 4) {
-            px = 14f * scale
-            py = 14f * scale
-            pw = (logW - 28f) * scale
-            val innerPad = 18f * scale
-            contentLeft = px + innerPad
-            contentRight = px + pw - innerPad
-            val timeColW = 42f * scale
-            labelLeft = contentLeft + timeColW
-
-            var linesHeight = 0f
-            if (model.lines.isEmpty()) {
-                linesHeight = 46f * scale
-            } else {
-                for (item in model.lines) {
-                    var rowH = 22f * scale
-                    val hasSub = item.subText.isNotBlank() || (showStamps && item.outcome.isNotBlank())
-                    if (hasSub) rowH += 14f * scale
-                    rowH += 7f * scale
-                    linesHeight += rowH
-                }
-            }
-
-            val headerHeight = 98f * scale
-            timelineBlockHeight = 58f * scale
-            notchY = py + headerHeight + linesHeight + timelineBlockHeight + 12f * scale
-            val stubHeight = ((if (hasStampTotals) 128f else 110f) + stampZoneLogH) * scale
-            paperBottom = notchY + stubHeight
-            val bottomMargin = 16f * scale
-            totalW = (logW * scale).roundToInt().coerceAtLeast(1)
-            totalH = (paperBottom + bottomMargin).roundToInt().coerceAtLeast(1)
-
-            if (totalH <= maxH || scale <= 0.6f) break
-            val shrink = (maxH * 0.96f) / totalH.toFloat()
-            scale = (scale * shrink).coerceAtLeast(0.6f)
+        val extraCountLine = model.dayStampCount > 1
+        val stampSectionLogH = if (daySpec != null) {
+            stampLogH + 22f + (if (extraCountLine) 18f else 4f)
+        } else {
+            54f
         }
-        totalH = totalH.coerceAtMost(maxH)
+
+        val headerLogH = 74f
+        val heroLogH = 62f
+        val timelineLogH = 54f
+        val notchY = py + (headerLogH + heroLogH + timelineLogH + stampSectionLogH + 18f) * scale
+        val stubLogH = 82f
+        val paperBottom = notchY + stubLogH * scale
+        val totalW = (logW * scale).roundToInt().coerceAtLeast(1)
+        val totalH = (paperBottom + 12f * scale).roundToInt().coerceAtLeast(1)
 
         val bmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -617,225 +537,179 @@ object DailyReceipt {
         canvas.drawPath(paperPath, paperPaint)
         canvas.drawPath(paperPath, borderPaint)
 
-        drawReceiptMark(canvas, totalW * 0.5f, py + 24f * scale, 1.0f * scale, pal.ink)
+        drawReceiptMark(canvas, totalW * 0.5f, py + 23f * scale, 0.96f * scale, pal.ink)
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.div
-            strokeWidth = 1f * scale
+            strokeWidth = 0.9f * scale
         }
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.dash
-            strokeWidth = 1.35f * scale
+            strokeWidth = 1.25f * scale
             pathEffect = DashPathEffect(floatArrayOf(4.5f * scale, 4f * scale), 0f)
         }
 
-        var y = py + 56f * scale
+        var y = py + 52f * scale
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = pal.ink
         textPaint.typeface = Ui.SERIF
-        textPaint.textSize = 19f * scale
+        textPaint.textSize = 18f * scale
         textPaint.letterSpacing = 0.14f
         canvas.drawText("AWARENESS", totalW * 0.5f, y, textPaint)
 
-        y += 16f * scale
+        y += 14f * scale
         textPaint.typeface = Ui.MONO
-        textPaint.textSize = 9.6f * scale
+        textPaint.textSize = 8.4f * scale
         textPaint.color = pal.muted
         textPaint.letterSpacing = 0.08f
-        canvas.drawText("DAILY RECEIPT \u00B7 ${model.displayDate}", totalW * 0.5f, y, textPaint)
+        val dateLine = if (model.serialLabel.isNotBlank()) "${model.displayDate} \u00B7 ${model.serialLabel}" else model.displayDate
+        canvas.drawText(dateLine, totalW * 0.5f, y, textPaint)
         textPaint.letterSpacing = 0f
 
-        y += 12f * scale
+        y += 10f * scale
         canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
-        y += 22f * scale
 
-        if (model.lines.isEmpty()) {
-            textPaint.textAlign = Paint.Align.CENTER
-            textPaint.typeface = Ui.MONO
-            textPaint.textSize = 10.8f * scale
-            textPaint.color = pal.muted
-            canvas.drawText("No activity recorded on this day.", totalW * 0.5f, y + 8f * scale, textPaint)
-        } else {
-            for (item in model.lines) {
-                textPaint.textAlign = Paint.Align.LEFT
-                textPaint.typeface = Ui.MONO
-                textPaint.textSize = 10f * scale
-                textPaint.color = pal.muted
-                canvas.drawText(item.timeText, contentLeft, y, textPaint)
+        // Hero focus numeral + goal % (+ streak when viewing today)
+        y += 38f * scale
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = Typeface.create(Ui.SERIF, Typeface.BOLD)
+        textPaint.textSize = 36f * scale
+        textPaint.color = pal.ink
+        canvas.drawText(Ui.formatDuration(model.focusMinutes), totalW * 0.5f, y, textPaint)
 
-                val hasArabicLabel = Ui.containsArabic(item.label)
-                textPaint.textSize = (if (hasArabicLabel) 11.5f else 11f) * scale
-                textPaint.typeface = if (hasArabicLabel) Ui.ARABIC_SERIF else Typeface.create(Ui.MONO, Typeface.BOLD)
-                textPaint.color = pal.ink
-                val maxLabelW = (contentRight - labelLeft - 62f * scale).coerceAtLeast(40f)
-                val drawLabel = if (hasArabicLabel && item.label.startsWith("FOCUS \u00B7 ")) {
-                    item.label.removePrefix("FOCUS \u00B7 ")
-                } else {
-                    item.label
-                }
-                canvas.drawText(ellipsize(drawLabel, textPaint, maxLabelW), labelLeft, y, textPaint)
-
-                textPaint.textAlign = Paint.Align.RIGHT
-                textPaint.color = when (item.kind) {
-                    "DENIED" -> pal.terra
-                    "EMERGENCY" -> pal.cutoff
-                    "HELD" -> pal.muted
-                    else -> pal.ink
-                }
-                canvas.drawText(item.valueText, contentRight, y, textPaint)
-
-                val hasSub = item.subText.isNotBlank() || (showStamps && item.outcome.isNotBlank())
-                if (hasSub) {
-                    y += 14f * scale
-                    if (item.subText.isNotBlank()) {
-                        textPaint.textAlign = Paint.Align.LEFT
-                        textPaint.typeface = Ui.MONO
-                        textPaint.textSize = 9.4f * scale
-                        textPaint.color = pal.muted
-                        canvas.drawText(item.subText, labelLeft, y, textPaint)
-                    }
-                    if (showStamps && item.outcome.isNotBlank()) {
-                        textPaint.textAlign = Paint.Align.RIGHT
-                        textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
-                        textPaint.textSize = 9.4f * scale
-                        textPaint.color = when (item.outcome) {
-                            HistoryStore.OUTCOME_DONE -> pal.green
-                            HistoryStore.OUTCOME_CUTOFF -> pal.cutoff
-                            else -> pal.terra
-                        }
-                        canvas.drawText("[${item.outcome}]", contentRight, y, textPaint)
-                    }
-                }
-
-                y += 22f * scale
-            }
-        }
-
-        val timelineTop = notchY - timelineBlockHeight - 2f * scale
-        drawDayTimelineLedger(canvas, contentLeft, contentRight, timelineTop, scale, pal, model.timeline)
-
-        canvas.drawLine(px + notchR + 6f * scale, notchY, px + pw - notchR - 6f * scale, notchY, dashPaint)
-
-        y = notchY + 26f * scale
-
-        fun totalRow(k: String, v: String, bold: Boolean = false) {
-            textPaint.typeface = if (bold) Typeface.create(Ui.MONO, Typeface.BOLD) else Ui.MONO
-            textPaint.textSize = (if (bold) 12.2f else 10.6f) * scale
-            textPaint.color = if (bold) pal.ink else pal.muted
-            textPaint.textAlign = Paint.Align.LEFT
-            canvas.drawText(k, contentLeft, y, textPaint)
-            textPaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(v, contentRight, y, textPaint)
-            y += 17f * scale
-        }
-
-        totalRow("FOCUS PROTECTED", Ui.formatDuration(model.focusMinutes))
-        totalRow("PASSES ALLOWED", Ui.formatDuration(model.passMinutes))
-        totalRow("HELD / PASSES", "${model.heldCount} / ${model.passesCount}")
-        if (hasStampTotals) {
-            totalRow("OUTCOMES (D / C / X)", "${model.doneCount} / ${model.cutoffCount} / ${model.driftedCount}")
-        }
-
-        canvas.drawLine(contentLeft, y - 9f * scale, contentRight, y - 9f * scale, divPaint)
-        y += 6f * scale
-        val netPrefix = if (model.netMinutes >= 0) "+" else "-"
-        totalRow("NET TIME SAVED", "$netPrefix${Ui.formatDuration(abs(model.netMinutes))}", bold = true)
-
-        val footerBaseY = paperBottom - 16f * scale
-        textPaint.textAlign = Paint.Align.LEFT
-        textPaint.typeface = Ui.MONO
-        textPaint.textSize = 7.6f * scale
-        textPaint.color = pal.foot
-        canvas.drawText("PAPER \u00B7 ${model.paperName.uppercase(Locale.US)}", contentLeft, footerBaseY - 22f * scale, textPaint)
-        canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, footerBaseY - 11f * scale, textPaint)
-        canvas.drawText("AWARENESS " + Ui.appVersionName(context), contentLeft, footerBaseY, textPaint)
-
-        val stampColor = when (model.stampTone) {
-            "CLEAN" -> pal.green
-            "STEADY" -> pal.steady
-            "QUIET" -> pal.quiet
-            else -> pal.terra
-        }
+        y += 14f * scale
         textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
-        textPaint.textSize = 8.4f * scale
-        textPaint.letterSpacing = 0.12f
-        val measuredCancelW = textPaint.measureText(model.stampLabel)
-        val boxW = maxOf(76f * scale, measuredCancelW + 18f * scale)
-        val boxH = 22f * scale
-        val cancelRotDeg = -10f
-        val cRad = Math.toRadians(abs(cancelRotDeg).toDouble())
-        val cRotHalfW = (boxW * 0.5f * cos(cRad) + boxH * 0.5f * sin(cRad)).toFloat()
-        val cRotHalfH = (boxW * 0.5f * sin(cRad) + boxH * 0.5f * cos(cRad)).toFloat()
+        textPaint.textSize = 8.5f * scale
+        textPaint.color = if (model.focusMinutes > 0) pal.green else pal.muted
+        textPaint.letterSpacing = 0.08f
+        val heroMeta = if (model.streakDays > 0) {
+            "${model.goalPct}% OF GOAL \u00B7 ${model.streakDays}D STREAK"
+        } else {
+            "${model.goalPct}% OF GOAL"
+        }
+        canvas.drawText(heroMeta, totalW * 0.5f, y, textPaint)
+        textPaint.letterSpacing = 0f
 
-        val cancelCx: Float
-        val cancelCy: Float
+        y += 10f * scale
+        canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
+
+        // 24h Day Timeline ribbon (no legend per owner choice)
+        y += 15f * scale
+        y = drawDayTimelineLedger(canvas, contentLeft, contentRight, y, scale, pal, model.timeline)
+        y += 10f * scale
+        canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
+
+        // Compact Hero Postage Stamp showcase (privacy-safe: task title hidden!)
+        y += 12f * scale
         if (daySpec != null) {
             val sw = stampLogW * scale
             val sh = stampLogH * scale
-            val hHash = abs(model.date.hashCode())
-            val stampTiltDeg = (if (hHash % 2 == 0) 1f else -1f) * (3.2f + ((hHash / 2) % 3) * 0.7f)
-            val sRad = Math.toRadians(abs(stampTiltDeg).toDouble())
-            val sRotHalfW = (sw * 0.5f * cos(sRad) + sh * 0.5f * sin(sRad)).toFloat()
-            val sRotHalfH = (sw * 0.5f * sin(sRad) + sh * 0.5f * cos(sRad)).toFloat()
-            val stampCx = contentRight - sRotHalfW - 4f * scale
-            val stampCy = paperBottom - 16f * scale - sRotHalfH
+            val matPad = 10f * scale
+            val matW = sw + matPad * 2f
+            val matH = sh + matPad * 2f
+            val matX = (totalW - matW) * 0.5f
+            val matRect = RectF(matX, y, matX + matW, y + matH)
+            val matPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = matColorForStamp(pal, daySpec)
+            }
+            val matBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 0.85f * scale
+                color = if (daySpec.grade >= 5 || daySpec.isImperforate) {
+                    Color.argb(110, 226, 190, 120)
+                } else {
+                    pal.border
+                }
+            }
+            canvas.drawRoundRect(matRect, 10f * scale, 10f * scale, matPaint)
+            canvas.drawRoundRect(matRect, 10f * scale, 10f * scale, matBorder)
 
-            // Glued small postage stamp with minimal paper contact shadow; Batch 4 clips perforations & strokes dark/gilt rims.
-            canvas.save()
-            canvas.translate(stampCx, stampCy)
-            canvas.rotate(stampTiltDeg)
             val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(if (model.paperKey == "gilt" || model.paperKey == "indigo") 115 else 66, 0, 0, 0)
+                color = Color.argb(if (isDarkPaper) 96 else 56, 0, 0, 0)
             }
             canvas.drawRect(
-                -sw * 0.5f + 1.3f * scale, -sh * 0.5f + 1.7f * scale,
-                sw * 0.5f + 1.3f * scale, sh * 0.5f + 1.7f * scale,
+                matX + matPad + 1.5f * scale, y + matPad + 2f * scale,
+                matX + matPad + sw + 1.5f * scale, y + matPad + sh + 2f * scale,
                 shadowPaint
             )
-            canvas.translate(-sw * 0.5f, -sh * 0.5f)
-            SessionStamp.draw(canvas, daySpec, sw, sh)
+            canvas.save()
+            canvas.translate(matX + matPad, y + matPad)
+            SessionStamp.draw(canvas, daySpec, sw, sh, hideTask = true)
             canvas.restore()
 
-            // Clerk cancel overlaps ~22% of the stamp's left margin while staying strictly INSIDE the receipt paper bounds.
-            val overlap = sw * 0.22f
-            val desiredCx = (stampCx - sRotHalfW + overlap) - cRotHalfW
-            cancelCx = desiredCx.coerceIn(contentLeft + cRotHalfW + 1f * scale, contentRight - cRotHalfW - 1f * scale)
-            val desiredCy = stampCy + sRotHalfH * 0.28f
-            cancelCy = desiredCy.coerceIn(notchY + cRotHalfH + 8f * scale, paperBottom - cRotHalfH - 12f * scale)
+            y += matH + 14f * scale
+            if (extraCountLine) {
+                val extra = model.dayStampCount - 1
+                textPaint.textAlign = Paint.Align.CENTER
+                textPaint.typeface = Ui.MONO
+                textPaint.textSize = 7.9f * scale
+                textPaint.color = pal.muted
+                textPaint.letterSpacing = 0.08f
+                val plural = if (extra == 1) "STAMP" else "STAMPS"
+                canvas.drawText("+$extra MORE $plural TODAY \u00B7 ${model.dayStampCount} BLOCKS", totalW * 0.5f, y, textPaint)
+                textPaint.letterSpacing = 0f
+            }
         } else {
-            cancelCx = contentRight - cRotHalfW - 2f * scale
-            cancelCy = (footerBaseY - 12f * scale).coerceIn(notchY + cRotHalfH + 8f * scale, paperBottom - cRotHalfH - 12f * scale)
+            val quietRect = RectF(contentLeft, y, contentRight, y + 40f * scale)
+            val quietPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.mat }
+            canvas.drawRoundRect(quietRect, 10f * scale, 10f * scale, quietPaint)
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.typeface = Ui.MONO
+            textPaint.textSize = 8.4f * scale
+            textPaint.color = pal.muted
+            textPaint.letterSpacing = 0.08f
+            canvas.drawText("QUIET DAY \u00B7 NO STAMP ISSUED", totalW * 0.5f, quietRect.centerY() + 3f * scale, textPaint)
+            textPaint.letterSpacing = 0f
         }
 
-        val fm = textPaint.fontMetrics
-        val textBaselineY = -(fm.descent + fm.ascent) * 0.5f
-        canvas.save()
-        canvas.translate(cancelCx, cancelCy)
-        canvas.rotate(cancelRotDeg)
-        val stampStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = stampColor
-            style = Paint.Style.STROKE
-            strokeWidth = 1.9f * scale
-            alpha = 228
+        // Perforated tear line
+        canvas.drawLine(px + notchR + 6f * scale, notchY, px + pw - notchR - 6f * scale, notchY, dashPaint)
+
+        // Clean 3-column summary totals (zero outcomes, zero private names, zero negative "SAVED")
+        val colW = contentW / 3f
+        val netPrefix = if (model.netMinutes >= 0) "+" else "-"
+        val stats = listOf(
+            Triple("HELD BACK", "${model.heldCount}", pal.ink),
+            Triple("PASSES", "${model.passesCount} \u00B7 ${Ui.formatDuration(model.passMinutes)}", pal.ink),
+            Triple("NET FOCUS", "$netPrefix${Ui.formatDuration(abs(model.netMinutes))}", if (model.netMinutes >= 0) pal.green else pal.terra)
+        )
+        val statTopY = notchY + 23f * scale
+        stats.forEachIndexed { i, (k, v, vc) ->
+            val cxCol = contentLeft + colW * i + colW * 0.5f
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.typeface = Ui.MONO
+            textPaint.textSize = 7.4f * scale
+            textPaint.color = pal.muted
+            textPaint.letterSpacing = 0.08f
+            canvas.drawText(k, cxCol, statTopY, textPaint)
+            textPaint.letterSpacing = 0f
+            textPaint.typeface = Typeface.create(Ui.SERIF, Typeface.BOLD)
+            textPaint.textSize = 14.5f * scale
+            textPaint.color = vc
+            canvas.drawText(v, cxCol, statTopY + 18f * scale, textPaint)
+            if (i < 2) {
+                val dx = contentLeft + colW * (i + 1)
+                canvas.drawLine(dx, statTopY - 6f * scale, dx, statTopY + 20f * scale, divPaint)
+            }
         }
-        val stampRect = RectF(-boxW * 0.5f, -boxH * 0.5f, boxW * 0.5f, boxH * 0.5f)
-        canvas.drawRoundRect(stampRect, 3f * scale, 3f * scale, stampStroke)
-        textPaint.textAlign = Paint.Align.CENTER
-        textPaint.color = stampColor
-        textPaint.alpha = 228
-        canvas.drawText(model.stampLabel, 0f, textBaselineY, textPaint)
+
+        val ruleY = notchY + 54f * scale
+        canvas.drawLine(contentLeft, ruleY, contentRight, ruleY, divPaint)
+
+        // Minimal single-line footer (no duplicate app name, no redundant cancel stamp)
+        val footY = paperBottom - 11f * scale
+        textPaint.typeface = Ui.MONO
+        textPaint.textSize = 7.4f * scale
+        textPaint.color = pal.foot
+        textPaint.letterSpacing = 0.08f
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("PAPER \u00B7 ${model.paperName.uppercase(Locale.US)}", contentLeft, footY, textPaint)
+        textPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("LOCAL ONLY", contentRight, footY, textPaint)
         textPaint.letterSpacing = 0f
-        canvas.restore()
 
         return bmp
-    }
-
-    private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
-        if (paint.measureText(text) <= maxWidth) return text
-        var end = text.length
-        while (end > 1 && paint.measureText(text.substring(0, end) + "\u2026") > maxWidth) end--
-        return text.substring(0, end).trimEnd() + "\u2026"
     }
 
     fun savePngToUri(
@@ -875,10 +749,10 @@ object DailyReceipt {
     ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
-        var darkTicket = Ui.isLight
+        val darkTicket = Ui.isLight
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         var currentDate = if (Ui.isValidDateKey(date) && date <= todayKey) date else todayKey
-        var showStamps = true
+        val showStamps = false
         var loadedModel: ReceiptModel? = null
         var dailyLoading = false
         var shownBitmap: Bitmap? = null
@@ -888,13 +762,13 @@ object DailyReceipt {
         var loadedWeeklyAnchor: String? = null
         var weeklyLoading = false
         var weeklyToken = 0
+        var exportBtnRef: View? = null
+        var exportDialog: Dialog? = null
         var sealCardRef: View? = null
 
         fun refreshSealVisibility() {
             sealCardRef?.visibility = if (!showingWeekly && currentDate == todayKey) View.VISIBLE else View.GONE
         }
-        var exportBtnRef: View? = null
-        var exportDialog: Dialog? = null
 
         fun refreshActionAvailability() {
             val ready = if (showingWeekly) {
@@ -922,13 +796,12 @@ object DailyReceipt {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val titleTv = TextView(activity).apply {
+        val titleTv = Ui.singleLineEllipsize(TextView(activity).apply {
             text = "Daily Receipt"
             typeface = Ui.SERIF
             textSize = 22f
             setTextColor(Ui.TEXT)
-        }
-        Ui.singleLineEllipsize(titleTv)
+        })
         headerRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         headerRow.addView(Ui.circleIconButton(activity, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
         card.addView(headerRow)
@@ -937,7 +810,7 @@ object DailyReceipt {
         val dateNavRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 4))
+            setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 6))
         }
         val prevDayBtn = TextView(activity).apply {
             text = "\u2039"
@@ -949,13 +822,12 @@ object DailyReceipt {
             isClickable = true
             isFocusable = true
         }
-        val dateChipTv = TextView(activity).apply {
+        val dateChipTv = Ui.singleLineEllipsize(TextView(activity).apply {
             typeface = Ui.SANS_MEDIUM
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Ui.MUTED)
-        }
-        Ui.singleLineEllipsize(dateChipTv)
+        })
         val nextDayBtn = TextView(activity).apply {
             text = "\u203A"
             typeface = Ui.SANS_MEDIUM
@@ -1003,10 +875,9 @@ object DailyReceipt {
         fun rerender(slideDir: Int = 0) {
             val m = loadedModel ?: return
             val token = ++renderToken
-            val shSt = showStamps
             Thread {
                 val bmp = try {
-                    renderBitmap(appCtx, m, shSt, darkTicket, forExport = false)
+                    renderBitmap(appCtx, m, showStamps, darkTicket, forExport = false)
                 } catch (_: Throwable) {
                     null
                 } ?: return@Thread
@@ -1075,29 +946,6 @@ object DailyReceipt {
             IconAnim.tapBounce(nextDayBtn)
             loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
         }
-
-        val toggles = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6))
-        }
-        val stampRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
-        }
-        val stampLbl = TextView(activity).apply {
-            text = "Show outcomes"
-            typeface = Ui.SANS
-            textSize = 12.5f
-            setTextColor(Ui.MUTED)
-        }
-        stampRow.addView(stampLbl, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        stampRow.addView(Ui.toggleSwitch(activity, showStamps) { checked ->
-            showStamps = checked
-            rerender()
-        })
-        toggles.addView(stampRow)
-        card.addView(toggles)
 
         fun renderWeekly() {
             val wm = loadedWeeklyModel ?: return
@@ -1227,7 +1075,6 @@ object DailyReceipt {
             styleDwSeg()
             titleTv.text = "Daily Receipt"
             dateNavRow.visibility = View.VISIBLE
-            toggles.visibility = View.VISIBLE
             priorityCard.visibility = View.VISIBLE
             updateNavLabels()
             refreshSealVisibility()
@@ -1243,7 +1090,6 @@ object DailyReceipt {
             styleDwSeg()
             titleTv.text = "Weekly Digest"
             dateNavRow.visibility = View.VISIBLE
-            toggles.visibility = View.GONE
             priorityCard.visibility = View.GONE
             refreshSealVisibility()
             refreshActionAvailability()
@@ -1323,13 +1169,9 @@ object DailyReceipt {
             }
         }
 
-        val maxScrollH = (Ui.usableHeightPx(activity) * 0.40f).roundToInt()
+        val maxScrollH = (Ui.usableHeightPx(activity) * 0.48f).roundToInt()
         card.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxScrollH))
 
-        val actionRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, Ui.dp(activity, 12), 0, 0)
-        }
         fun showExportSheet() {
             val sheet = Dialog(activity)
             sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1382,8 +1224,8 @@ object DailyReceipt {
             sheet.show()
             Ui.applyDialogSafeArea(activity, sheet, sheetFrame, sheetCard, 18, 12)
         }
+
         val exportBtn = Ui.pillAction(activity, "Export", Ui.CTA_BG, Ui.CTA_FG, null) {
-            // لسه بيرسم: بنقول للمستخدم بدل ما الزرار يسكت من غير أي رد فعل.
             if ((showingWeekly && loadedWeeklyModel == null) || (!showingWeekly && loadedModel == null)) {
                 Toast.makeText(activity, "Still rendering \u00B7 one moment", Toast.LENGTH_SHORT).show()
                 return@pillAction
@@ -1391,18 +1233,14 @@ object DailyReceipt {
             showExportSheet()
         }
         exportBtnRef = exportBtn
-        actionRow.addView(exportBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)))
+        card.addView(exportBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)).apply {
+            topMargin = Ui.dp(activity, 12)
+        })
         refreshActionAvailability()
-        card.addView(actionRow)
-
 
         val sealedAlready = ArchiveStore.isDaySealed(activity, todayKey)
         val sealHintTv = TextView(activity).apply {
-            text = if (sealedAlready) {
-                "Today sealed"
-            } else {
-                "Tap to seal today\u2019s ledger"
-            }
+            text = if (sealedAlready) "Today sealed" else "Tap to seal today\u2019s ledger"
             typeface = Ui.SANS
             textSize = 11.5f
             setTextColor(if (sealedAlready) Ui.GOLD else Ui.MUTED)

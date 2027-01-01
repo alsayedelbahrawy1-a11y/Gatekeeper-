@@ -304,12 +304,12 @@ class MonthlyPlateView(context: Context) : View(context) {
 
         canvas.restore()
 
-        // Hairline perforation rim on dark & gilt plates so teeth stay sharp on dark backgrounds.
+        // إطار واضح لسنون التخريم على الطوابع الشهرية الغامقة والذهبية.
         if (tier >= 2) {
             stroke.shader = null
-            stroke.color = if (tier == 3) 0xFFE2BE78.toInt() else Color.WHITE
-            stroke.alpha = if (tier == 3) 86 else 48
-            stroke.strokeWidth = if (tier == 3) 0.9f else 0.75f
+            stroke.color = if (tier == 3) 0xFFE8CA7E.toInt() else 0xFFE4DFD4.toInt()
+            stroke.alpha = if (tier == 3) 205 else 138
+            stroke.strokeWidth = if (tier == 3) 1.55f else 1.2f
             canvas.drawPath(pPath, stroke)
         }
 

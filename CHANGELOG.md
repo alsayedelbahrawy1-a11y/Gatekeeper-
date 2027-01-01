@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.22 - 2027-01-01
+- The receipt and the weekly digest are compressed for sharing: the app and session list, the Outcomes line, the chart key, the tilted CLEAN DAY / CLEAN WEEK stamp and the duplicated version line are gone. The portrait stamp is 114 instead of 174, so the page is shorter.
+- NET FOCUS replaces NET TIME SAVED, reading +3h 39m or -30m.
+- The weekly digest drops TOP FOCUS TASKS and MOST PASSED APP, and its desk and paper are unified on Ledger Cream.
+- The 14D streak shows only on today, serials read DAY 001/365 and WK 01, and a +N MORE STAMPS counter takes the place of the long list.
+- Perforations read properly on the dark and gold stamps: a stronger teeth rim on G4 and G5 and on the monthly gold plates, and a raised mat behind them in the book viewer and on the dispatch reveal.
+- Imperforate Proof is unmistakable now: straight cut edges, a double gold frame and four crop ticks.
+- Any version the app prints comes from the build itself, so a receipt can never show a stale number again.
 ## 7.6.21 - 2027-01-01
 - The session clock is bigger: 85 in portrait and 63 for H:MM:SS, 68 and 52 in landscape, 96 and 72 on a tablet, all from one dimens file so no mode drifts on its own.
 - The break screen calmed down: the gradient mist is about half as strong, the waves settle to a thin line when the break finishes instead of staying spread out, and the time bar is drawn at 60fps instead of resizing a view.

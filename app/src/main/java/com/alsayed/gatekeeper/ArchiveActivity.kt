@@ -416,7 +416,7 @@ class ArchiveActivity : Activity() {
                     addView(LinearLayout(this@ArchiveActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         addView(TextView(this@ArchiveActivity).apply {
-                            text = if (offset == 0) "${relief.weekId} \u00B7 CURRENT WEEK LIVE" else "${relief.weekId} \u00B7 ARCHIVED"
+                            text = if (offset == 0) "${relief.weekId} \u00B7 CURRENT WEEK LIVE" else "${relief.weekId} \u00B7 PAST WEEK"
                             typeface = Ui.SANS_MEDIUM
                             textSize = 12.5f
                             setTextColor(if (offset == 0) Ui.GOLD else Ui.TEXT)

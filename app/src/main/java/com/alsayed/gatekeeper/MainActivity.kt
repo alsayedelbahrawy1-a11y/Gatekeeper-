@@ -1657,7 +1657,7 @@ class MainActivity : Activity() {
                     text = if (pendingDispatches > 0) {
                         "Tap to tear \u00B7 $ownedArchive/$totalArchive collected"
                     } else {
-                        "${currentRelief.weekId} Live Contour \u00B7 $ownedArchive/$totalArchive collected"
+                        "$ownedArchive/$totalArchive collected \u00B7 this week's contour is live"
                     }
                     typeface = Ui.SANS
                     textSize = 11f

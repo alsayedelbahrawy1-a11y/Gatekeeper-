@@ -1,6 +1,5 @@
 package com.alsayed.gatekeeper
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
@@ -8,10 +7,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -23,13 +18,11 @@ import android.widget.Toast
 import java.util.Locale
 import kotlin.math.roundToInt
 
-class ArchiveInspectActivity : Activity(), SensorEventListener {
+class ArchiveInspectActivity : Activity() {
 
     private var foilCardRef: View? = null
     private var sheenOverlayRef: FoilSheenView? = null
     private var artifact3dRef: Artifact3DView? = null
-    private var sensorManager: SensorManager? = null
-    private var accelSensor: Sensor? = null
     private var tiltX = 0f
     private var tiltY = 0f
 
@@ -41,9 +34,6 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
         val stampKey = intent?.getStringExtra(EXTRA_STAMP_KEY) ?: ""
         val monthKey = intent?.getStringExtra(EXTRA_MONTH_KEY) ?: ""
 
-        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
         when {
             itemId.startsWith("trophy_") -> {
@@ -70,66 +60,32 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
 
     private fun hairline(): Int = Ui.dpf(this, 0.75f).roundToInt().coerceAtLeast(1)
 
-    @SuppressLint("ClickableViewAccessibility")
+    /** البريق ثابت: مفيش ميل مع الإيد ولا مع حركة الموبايل، والطابع ما بيتحركش خالص. */
     private fun attachFoilTilt(card: View, sheen: FoilSheenView) {
         foilCardRef = card
         sheenOverlayRef = sheen
         card.cameraDistance = 9000f * resources.displayMetrics.density
-        card.setOnTouchListener { v, ev ->
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    val nx = ((ev.x / v.width.coerceAtLeast(1)) * 2f - 1f).coerceIn(-1f, 1f)
-                    val ny = ((ev.y / v.height.coerceAtLeast(1)) * 2f - 1f).coerceIn(-1f, 1f)
-                    applyTilt(nx, ny)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    card.animate().rotationX(0f).rotationY(0f).setDuration(260L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
-                    sheen.setLight(0.5f, 0.3f)
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    private fun applyTilt(nx: Float, ny: Float) {
-        foilCardRef?.rotationY = nx * 11f
-        foilCardRef?.rotationX = -ny * 9f
-        sheenOverlayRef?.setLight(0.5f + nx * 0.42f, 0.5f + ny * 0.42f)
+        card.rotationX = 0f
+        card.rotationY = 0f
+        sheen.setLight(0.5f, 0.3f)
     }
 
     override fun onResume() {
         super.onResume()
         artifact3dRef?.startRendering()
-        accelSensor?.let { s ->
-            sensorManager?.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)
-        }
     }
 
     override fun onPause() {
-        sensorManager?.unregisterListener(this)
         artifact3dRef?.pauseRendering()
         super.onPause()
     }
 
     override fun onDestroy() {
-        sensorManager?.unregisterListener(this)
         artifact3dRef?.release()
         artifact3dRef = null
         super.onDestroy()
     }
 
-    override fun onSensorChanged(event: SensorEvent?) {
-        if (event == null || foilCardRef == null) return
-        val nx = (-event.values[0] / 5.5f).coerceIn(-1f, 1f)
-        val ny = ((event.values[1] - 4.5f) / 6.0f).coerceIn(-1f, 1f)
-        tiltX += (nx - tiltX) * 0.14f
-        tiltY += (ny - tiltY) * 0.14f
-        applyTilt(tiltX, tiltY)
-    }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun buildTopRow(title: String, tag: String?, tagColor: Int): LinearLayout {
         return LinearLayout(this).apply {
@@ -255,14 +211,6 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
         attachFoilTilt(cardHost, sheen)
         root.addView(cardHost)
 
-        root.addView(TextView(this).apply {
-            text = "Tilt phone or drag card to move foil light"
-            typeface = Ui.SANS
-            textSize = 11f
-            setTextColor(Ui.DIM)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@ArchiveInspectActivity, 10), 0, 0)
-        })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         root.addView(LinearLayout(this).apply {
@@ -399,14 +347,6 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
         attachFoilTilt(cardHost, sheen)
         root.addView(cardHost)
 
-        root.addView(TextView(this).apply {
-            text = "Tilt phone or drag card to move foil light"
-            typeface = Ui.SANS
-            textSize = 11f
-            setTextColor(Ui.DIM)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@ArchiveInspectActivity, 10), 0, 0)
-        })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         val favBtn = Ui.pillAction(this, if (Prefs.isFavoriteHadith(this, entry.id)) "\u2605 Saved" else "\u2606 Save", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
             val saved = Prefs.toggleFavoriteHadith(this, entry.id)

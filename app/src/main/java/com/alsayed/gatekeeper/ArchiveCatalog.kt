@@ -5,6 +5,43 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import org.json.JSONObject
 
+enum class ArchiveRarity(val key: String, val label: String, val rank: Int) {
+    INK("INK", "Ink", 0),
+    SAGE("SAGE", "Sage", 1),
+    BRASS("BRASS", "Brass", 2),
+    GILDED("GILDED", "Gilded", 3),
+    SECRET("SECRET", "Secret", 4);
+
+    fun nextUpgrade(): ArchiveRarity? = when (this) {
+        INK -> SAGE
+        SAGE -> BRASS
+        BRASS -> GILDED
+        GILDED -> null
+        SECRET -> null
+    }
+
+    fun accentColor(light: Boolean = Ui.isLight): Int = when (this) {
+        INK -> if (light) Color.parseColor("#3E4438") else Color.parseColor("#CFD5C8")
+        SAGE -> if (light) Color.parseColor("#446437") else Color.parseColor("#9EC97C")
+        BRASS -> if (light) Color.parseColor("#B0652E") else Color.parseColor("#E2A977")
+        GILDED -> if (light) Color.parseColor("#B08120") else Color.parseColor("#E2BE78")
+        SECRET -> if (light) Color.parseColor("#9E3E35") else Color.parseColor("#EA897F")
+    }
+
+    fun softBgColor(light: Boolean = Ui.isLight): Int = when (this) {
+        INK -> if (light) Color.parseColor("#E9E5D8") else Color.parseColor("#1A1F18")
+        SAGE -> if (light) Color.parseColor("#DFE7D4") else Color.parseColor("#1D281B")
+        BRASS -> if (light) Color.parseColor("#F2E4D4") else Color.parseColor("#2A2016")
+        GILDED -> if (light) Color.parseColor("#F4ECD4") else Color.parseColor("#282315")
+        SECRET -> if (light) Color.parseColor("#F4E1DE") else Color.parseColor("#2A1817")
+    }
+
+    companion object {
+        fun fromKey(raw: String?): ArchiveRarity =
+            values().firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: INK
+    }
+}
+
 data class Trophy3DItem(
     val id: String,
     val title: String,

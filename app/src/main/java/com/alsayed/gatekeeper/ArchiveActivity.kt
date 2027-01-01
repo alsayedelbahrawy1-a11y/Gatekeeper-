@@ -650,7 +650,7 @@ class ArchiveActivity : Activity() {
                     ArchiveStore.setPaperStyle(this@ArchiveActivity, key)
                     render()
                 }
-                addView(LinearLayout(this).apply {
+                addView(LinearLayout(this@ArchiveActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(TextView(this@ArchiveActivity).apply {
                         text = title

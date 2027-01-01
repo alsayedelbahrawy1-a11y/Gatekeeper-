@@ -49,7 +49,7 @@ class MonthlyStampView(context: Context) : View(context) {
             if (tier == null) {
                 val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = Ui.dpf(canvas.density.let { null } ?: 1f, 1.2f) * scale
+                    strokeWidth = Ui.dpf(context, 1.2f) * scale
                     color = if (Ui.isLight) Color.parseColor("#2616180F") else Color.parseColor("#26F2F1E8")
                     pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * scale, 5f * scale), 0f)
                 }
@@ -76,26 +76,33 @@ class MonthlyStampView(context: Context) : View(context) {
             val pw = w - px * 2f
             val ph = h - py * 2f
 
-            val (bg0, bg1, inkCol, subCol, frameCol, postmarkCol, dimCol) = when (tier) {
-                ArchiveRarity.GILDED -> listOf(
+            val palette = when (tier) {
+                ArchiveRarity.GILDED -> StampPalette(
                     Color.parseColor("#151711"), Color.parseColor("#0C0E0A"),
                     Color.parseColor("#E2BE78"), Color.parseColor("#A69672"),
                     Color.argb(165, 226, 190, 120), Color.argb(165, 226, 190, 120),
                     Color.argb(46, 226, 190, 120)
                 )
-                ArchiveRarity.SAGE -> listOf(
+                ArchiveRarity.SAGE -> StampPalette(
                     Color.parseColor("#DFE7D4"), Color.parseColor("#CCD8BC"),
                     Color.parseColor("#23361D"), Color.parseColor("#4D6642"),
                     Color.argb(110, 35, 54, 29), Color.argb(140, 47, 84, 38),
                     Color.argb(42, 35, 54, 29)
                 )
-                else -> listOf(
+                else -> StampPalette(
                     Color.parseColor("#F3EFE2"), Color.parseColor("#E5DFC9"),
                     Color.parseColor("#1D1F16"), Color.parseColor("#6B6554"),
                     Color.argb(90, 29, 31, 22), Color.argb(140, 162, 62, 52),
                     Color.argb(36, 29, 31, 22)
                 )
             }
+            val bg0 = palette.bg0
+            val bg1 = palette.bg1
+            val inkCol = palette.inkCol
+            val subCol = palette.subCol
+            val frameCol = palette.frameCol
+            val postmarkCol = palette.postmarkCol
+            val dimCol = palette.dimCol
 
             val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(px, py, px + pw, py + ph, bg0, bg1, Shader.TileMode.CLAMP)
@@ -310,3 +317,13 @@ class MonthlyStampView(context: Context) : View(context) {
         }
     }
 }
+
+private data class StampPalette(
+    val bg0: Int,
+    val bg1: Int,
+    val inkCol: Int,
+    val subCol: Int,
+    val frameCol: Int,
+    val postmarkCol: Int,
+    val dimCol: Int
+)

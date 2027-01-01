@@ -2,6 +2,12 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.2.1 - 2027-01-01
+- The monthly stamp is rebuilt: one flat card colour, true punched perforations cut through a transparent layer instead of drawn dots, and an engraved guilloche seal in place of the earlier paper gradients and speckles.
+- Geometry is relative to the cell width now rather than scaled from a 180-unit reference, so the seal, the denomination and the overhanging postmark stay inside the cell at any size.
+- One typeface family across the stamp, with the Arabic line set in the Arabic serif and no letter spacing.
+- Cadence on a finished month shows that month's peak streak instead of today's.
+
 ## 7.2 - 2027-01-01
 - The museum plates are gone. The Archive is drawn entirely in code now: no downloaded images, nothing photographed.
 - Six perforated stamps per calendar month on a 2x3 album sheet: Depth, Goal, Cadence, Restraint, Dawn and Rebound, each computed from real session, day and check-in data, with the paper colour as the grade and a postmark dated the day it was earned.

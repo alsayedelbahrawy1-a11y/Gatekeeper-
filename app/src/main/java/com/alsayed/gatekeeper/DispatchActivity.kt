@@ -2,12 +2,10 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -125,12 +123,18 @@ class DispatchActivity : Activity() {
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 0.35f))
 
         val tearView = DispatchTearView(this, dispatch) {
-            ArchiveStore.tearDispatch(this, dispatch.id)
+            val result = ArchiveStore.tearDispatch(this, dispatch.id)
+            if (result != null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) renderRevealScreen(result)
+                }
+            }
+            result
         }
         root.addView(tearView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 206)))
 
         root.addView(TextView(this).apply {
-            text = "Drag right past 72% to reveal your Archive plate"
+            text = "Drag right past 72% to reveal your reward"
             typeface = Ui.SANS
             textSize = 11.5f
             setTextColor(Ui.DIM)
@@ -157,25 +161,8 @@ class DispatchActivity : Activity() {
             }))
         })
 
-        val origTear = tearView
-        val replacementHost = FrameLayout(this)
         setContentView(root)
         Ui.applyStatusBarInset(root)
-
-        // Swap in result view when DispatchTearView triggers completion
-        root.removeView(origTear)
-        val wiredTear = DispatchTearView(this, dispatch) {
-            val result = ArchiveStore.tearDispatch(this, dispatch.id)
-            if (result != null) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) renderRevealScreen(result)
-                }
-            }
-            result
-        }
-        val insertIndex = 2 + 1
-        root.addView(wiredTear, insertIndex.coerceAtMost(root.childCount), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 206)))
-        replacementHost.removeAllViews()
     }
 
     private fun renderRevealScreen(result: TearResult) {
@@ -213,93 +200,50 @@ class DispatchActivity : Activity() {
             }
         }
 
-        if (result.isHadith) {
-            val hid = ArchiveCatalog.parseHadithId(result.itemId)
-            val entry = Hadith.entries(this).firstOrNull { it.id == hid }
-            val artBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+        val hid = ArchiveCatalog.parseHadithId(result.itemId)
+        val entry = Hadith.entries(this).firstOrNull { it.id == hid }
+        val artBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Ui.roundRect(softBg, Ui.dpf(this@DispatchActivity, 16f), accent, hairline())
+            setPadding(Ui.dp(this@DispatchActivity, 18), Ui.dp(this@DispatchActivity, 24), Ui.dp(this@DispatchActivity, 18), Ui.dp(this@DispatchActivity, 24))
+            addView(MeridianMarkView(this@DispatchActivity, MeridianState.COMPLETE, 1f), LinearLayout.LayoutParams(Ui.dp(this@DispatchActivity, 44), Ui.dp(this@DispatchActivity, 44)))
+            addView(TextView(this@DispatchActivity).apply {
+                text = if (entry != null && entry.arabic.isNotBlank()) "\u00AB${entry.arabic.trim()}\u00BB \uFDFA" else entry?.display ?: "Daily Hadith"
+                typeface = Ui.ARABIC_SERIF
+                textSize = 18f
+                setTextColor(Ui.TEXT)
                 gravity = Gravity.CENTER
-                background = Ui.roundRect(softBg, Ui.dpf(this@DispatchActivity, 16f), accent, hairline())
-                setPadding(Ui.dp(this@DispatchActivity, 18), Ui.dp(this@DispatchActivity, 24), Ui.dp(this@DispatchActivity, 18), Ui.dp(this@DispatchActivity, 24))
-                addView(MeridianMarkView(this@DispatchActivity, MeridianState.COMPLETE, 1f), LinearLayout.LayoutParams(Ui.dp(this@DispatchActivity, 44), Ui.dp(this@DispatchActivity, 44)))
+                textDirection = View.TEXT_DIRECTION_RTL
+                setLineSpacing(Ui.dpf(this@DispatchActivity, 5f), 1.35f)
+                setPadding(0, Ui.dp(this@DispatchActivity, 14), 0, Ui.dp(this@DispatchActivity, 10))
+            })
+            if (entry != null) {
                 addView(TextView(this@DispatchActivity).apply {
-                    text = if (entry != null && entry.arabic.isNotBlank()) "\u00AB${entry.arabic.trim()}\u00BB \uFDFA" else entry?.display ?: "Daily Hadith"
+                    text = Hadith.sourceLine(entry)
                     typeface = Ui.ARABIC_SERIF
-                    textSize = 18f
-                    setTextColor(Ui.TEXT)
+                    textSize = 12f
+                    setTextColor(Ui.MUTED)
                     gravity = Gravity.CENTER
                     textDirection = View.TEXT_DIRECTION_RTL
-                    setLineSpacing(Ui.dpf(this@DispatchActivity, 5f), 1.35f)
-                    setPadding(0, Ui.dp(this@DispatchActivity, 14), 0, Ui.dp(this@DispatchActivity, 10))
                 })
-                if (entry != null) {
-                    addView(TextView(this@DispatchActivity).apply {
-                        text = Hadith.sourceLine(entry)
-                        typeface = Ui.ARABIC_SERIF
-                        textSize = 12f
-                        setTextColor(Ui.MUTED)
-                        gravity = Gravity.CENTER
-                        textDirection = View.TEXT_DIRECTION_RTL
-                    })
-                }
             }
-            card.addView(artBox)
-            card.addView(TextView(this).apply {
-                text = "HADITH 100 \u00B7 NO. ${(hid ?: 0).toString().padStart(3, '0')}"
-                typeface = Ui.MONO
-                textSize = 10f
-                setTextColor(accent)
-                setPadding(0, Ui.dp(this@DispatchActivity, 12), 0, 0)
-            })
-            card.addView(TextView(this).apply {
-                text = entry?.theme?.ifBlank { "Curated Hadith" } ?: "Curated Hadith"
-                typeface = Ui.SERIF
-                textSize = 20f
-                setTextColor(Ui.TEXT)
-                setPadding(0, Ui.dp(this@DispatchActivity, 2), 0, 0)
-            })
-        } else {
-            val item = ArchiveCatalog.itemById(this, result.itemId)
-            val bmp = item?.let { ArchiveCatalog.loadPlateBitmap(this, it.image, 960) }
-            val imgHolder = FrameLayout(this).apply {
-                background = Ui.roundRect(Color.parseColor("#10140F"), Ui.dpf(this@DispatchActivity, 16f))
-                clipToOutline = true
-            }
-            if (bmp != null) {
-                imgHolder.addView(ImageView(this).apply {
-                    setImageBitmap(bmp)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 320)))
-            } else {
-                imgHolder.addView(MeridianMarkView(this, MeridianState.IDLE, 1f), FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48), Gravity.CENTER))
-            }
-            card.addView(imgHolder, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 320)))
-            card.addView(TextView(this).apply {
-                text = "${item?.series?.uppercase(java.util.Locale.US) ?: "ARCHIVE"} \u00B7 PLATE ${(item?.number ?: 0).toString().padStart(2, '0')}"
-                typeface = Ui.MONO
-                textSize = 10f
-                setTextColor(accent)
-                setPadding(0, Ui.dp(this@DispatchActivity, 12), 0, 0)
-            })
-            card.addView(TextView(this).apply {
-                text = item?.title ?: result.itemId
-                typeface = Ui.SERIF
-                textSize = 21f
-                setTextColor(Ui.TEXT)
-                setPadding(0, Ui.dp(this@DispatchActivity, 2), 0, 0)
-            })
-            card.addView(TextView(this).apply {
-                text = listOfNotNull(
-                    item?.date?.takeIf { it.isNotBlank() },
-                    item?.culture?.takeIf { it.isNotBlank() },
-                    "The Met CC0"
-                ).joinToString(" \u00B7 ")
-                typeface = Ui.SANS
-                textSize = 11.5f
-                setTextColor(Ui.MUTED)
-                setPadding(0, Ui.dp(this@DispatchActivity, 3), 0, 0)
-            })
         }
+        card.addView(artBox)
+        card.addView(TextView(this).apply {
+            text = "HADITH 100 \u00B7 NO. ${(hid ?: 0).toString().padStart(3, '0')}"
+            typeface = Ui.MONO
+            textSize = 10f
+            setTextColor(accent)
+            setPadding(0, Ui.dp(this@DispatchActivity, 12), 0, 0)
+        })
+        card.addView(TextView(this).apply {
+            text = entry?.theme?.ifBlank { "Curated Hadith" } ?: "Curated Hadith"
+            typeface = Ui.SERIF
+            textSize = 20f
+            setTextColor(Ui.TEXT)
+            setPadding(0, Ui.dp(this@DispatchActivity, 2), 0, 0)
+        })
 
         card.alpha = 0f
         card.scaleX = 0.88f
@@ -309,24 +253,27 @@ class DispatchActivity : Activity() {
             card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
         }
 
-        if (result.secretAlsoUnlockedId != null) {
-            root.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = Ui.roundRect(Ui.ERROR_BG, Ui.dpf(this@DispatchActivity, 16f), Ui.ERROR_LINE, hairline())
-                setPadding(Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 12), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 12))
-                addView(Ui.capsLabel(this@DispatchActivity, "Secret Chase Unlocked", Ui.RED, 10f))
-                addView(TextView(this@DispatchActivity).apply {
-                    val sItem = ArchiveCatalog.itemById(this@DispatchActivity, result.secretAlsoUnlockedId)
-                    text = "${sItem?.title ?: result.secretAlsoUnlockedId} is now in your Archive."
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13f
-                    setTextColor(Ui.TEXT)
-                    setPadding(0, Ui.dp(this@DispatchActivity, 3), 0, 0)
-                })
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(this@DispatchActivity, 12)
+        // Live relief contour growth preview
+        val relief = ArchiveStore.getWeeklyRelief(this, 0)
+        val reliefCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@DispatchActivity, Ui.SURFACE, 18)
+            setPadding(Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 12), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 12))
+            addView(TextView(this@DispatchActivity).apply {
+                text = "Live Weekly Relief Contour \u00B7 ${relief.weekId}"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12f
+                setTextColor(Ui.GOLD)
+            })
+            addView(ReliefAtlasView(this@DispatchActivity).apply {
+                setRelief(relief)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@DispatchActivity, 100)).apply {
+                topMargin = Ui.dp(this@DispatchActivity, 6)
             })
         }
+        root.addView(reliefCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@DispatchActivity, 12)
+        })
 
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

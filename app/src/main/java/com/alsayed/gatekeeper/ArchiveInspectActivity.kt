@@ -3,12 +3,9 @@ package com.alsayed.gatekeeper
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Shader
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -19,12 +16,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -42,30 +36,34 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
         super.onCreate(savedInstanceState)
         Ui.applyDarkWindow(this)
         val itemId = intent?.getStringExtra(EXTRA_ITEM_ID) ?: ""
-        if (itemId.isBlank()) {
-            finish()
-            return
-        }
+        val weekId = intent?.getStringExtra(EXTRA_WEEK_ID) ?: ""
+        val stampKey = intent?.getStringExtra(EXTRA_STAMP_KEY) ?: ""
+        val monthKey = intent?.getStringExtra(EXTRA_MONTH_KEY) ?: ""
+
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
             ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-        val unlock = ArchiveStore.unlockedMap(this)[itemId]
-        if (ArchiveCatalog.isHadithItemId(itemId)) {
-            val hid = ArchiveCatalog.parseHadithId(itemId)
-            val entry = Hadith.entries(this).firstOrNull { it.id == hid }
-            if (entry == null) {
-                finish()
-                return
+        when {
+            itemId.startsWith("trophy_") -> {
+                val trophy = ArchiveCatalog.trophyById(this, itemId)
+                if (trophy != null) buildTrophyInspect(trophy) else finish()
             }
-            buildHadithInspect(entry, unlock)
-        } else {
-            val item = ArchiveCatalog.itemById(this, itemId)
-            if (item == null) {
-                finish()
-                return
+            stampKey.isNotBlank() && monthKey.isNotBlank() -> {
+                buildStampInspect(monthKey, stampKey)
             }
-            buildPlateInspect(item, unlock)
+            weekId.isNotBlank() -> {
+                buildWeekInspect(weekId)
+            }
+            ArchiveCatalog.isHadithItemId(itemId) -> {
+                val hid = ArchiveCatalog.parseHadithId(itemId)
+                val entry = Hadith.entries(this).firstOrNull { it.id == hid }
+                if (entry != null) {
+                    val unlock = ArchiveStore.unlockedMap(this)[itemId]
+                    buildHadithInspect(entry, unlock)
+                } else finish()
+            }
+            else -> finish()
         }
     }
 
@@ -132,8 +130,7 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    private fun buildTopRow(title: String, rarity: ArchiveRarity?): LinearLayout {
-        val accent = rarity?.accentColor() ?: Ui.MUTED
+    private fun buildTopRow(title: String, tag: String?, tagColor: Int): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -146,139 +143,201 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
                 setTextColor(Ui.TEXT)
                 setPadding(Ui.dp(this@ArchiveInspectActivity, 12), 0, 0, 0)
             }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (rarity != null) {
+            if (tag != null) {
                 addView(Ui.noBreak(TextView(this@ArchiveInspectActivity).apply {
-                    text = rarity.key
+                    text = tag
                     typeface = Ui.MONO
                     textSize = 10f
-                    setTextColor(accent)
-                    background = Ui.roundRect(rarity.softBgColor(), Ui.dpf(this@ArchiveInspectActivity, 99f), accent, hairline())
+                    setTextColor(tagColor)
+                    background = Ui.roundRect(Ui.GOLD_SOFT, Ui.dpf(this@ArchiveInspectActivity, 99f), tagColor, hairline())
                     setPadding(Ui.dp(this@ArchiveInspectActivity, 10), Ui.dp(this@ArchiveInspectActivity, 4), Ui.dp(this@ArchiveInspectActivity, 10), Ui.dp(this@ArchiveInspectActivity, 4))
                 }))
             }
         }
     }
 
-    private fun buildPlateInspect(item: ArchiveItem, unlock: ArchiveUnlock?) {
-        val rarity = unlock?.rarity ?: item.rarityPool
-        val accent = rarity.accentColor()
-        val has3d = item.is3d && ArchiveCatalog.hasModelAsset(this, item.model)
+    private fun buildTrophyInspect(trophy: Trophy3DItem) {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.32f)
             setPadding(Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 24))
         }
-        root.addView(buildTopRow(item.series.uppercase(Locale.US), if (unlock != null) rarity else null))
+        val unlocked = ArchiveStore.isTrophyUnlocked(this, trophy.milestone)
+        root.addView(buildTopRow(trophy.title, if (unlocked) "EARNED \u00B7 3D" else "MILESTONE LOCKED", if (unlocked) Ui.GOLD else Ui.MUTED))
 
         val cardHost = FrameLayout(this).apply {
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), accent, Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), if (unlocked) Ui.GOLD_BORDER else Ui.LINE, Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
             clipToOutline = true
         }
 
-        val inner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@ArchiveInspectActivity, 12), Ui.dp(this@ArchiveInspectActivity, 12), Ui.dp(this@ArchiveInspectActivity, 12), Ui.dp(this@ArchiveInspectActivity, 14))
-        }
-
         var loaded3d = false
-        if (has3d && !item.model.isNullOrBlank()) {
+        if (ArchiveCatalog.hasModelAsset(this, trophy.model)) {
             val view3d = Artifact3DView(this)
-            loaded3d = view3d.loadGlbAsset(item.model, darkBg = !Ui.isLight)
+            loaded3d = view3d.loadGlbAsset(trophy.model, darkBg = !Ui.isLight)
             if (loaded3d) {
                 artifact3dRef = view3d
-                inner.addView(view3d, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 360)))
+                cardHost.addView(view3d, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 380)))
             }
         }
         if (!loaded3d) {
-            val bmp = ArchiveCatalog.loadPlateBitmap(this, item.image, 960)
-            val img = FrameLayout(this).apply {
-                background = Ui.roundRect(Color.parseColor("#10140F"), Ui.dpf(this@ArchiveInspectActivity, 16f))
-                clipToOutline = true
+            val fallback = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                addView(MeridianMarkView(this@ArchiveInspectActivity, MeridianState.IDLE, 1f), LinearLayout.LayoutParams(Ui.dp(this@ArchiveInspectActivity, 64), Ui.dp(this@ArchiveInspectActivity, 64)))
             }
-            if (bmp != null) {
-                img.addView(ImageView(this).apply {
-                    setImageBitmap(bmp)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 360)))
-            }
-            inner.addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 360)))
+            cardHost.addView(fallback, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 380)))
         }
 
-        inner.addView(TextView(this).apply {
-            text = "PLATE ${item.number.toString().padStart(2, '0')} \u00B7 ${item.source}"
-            typeface = Ui.MONO
-            textSize = 9.5f
-            setTextColor(accent)
-            setPadding(0, Ui.dp(this@ArchiveInspectActivity, 12), 0, 0)
-        })
-        inner.addView(TextView(this).apply {
-            text = item.title
-            typeface = Ui.SERIF
-            textSize = 21f
-            setTextColor(Ui.TEXT)
-            setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
-        })
-        inner.addView(TextView(this).apply {
-            text = listOfNotNull(item.date.takeIf { it.isNotBlank() }, item.culture.takeIf { it.isNotBlank() }).joinToString(" \u00B7 ")
-            typeface = Ui.SANS
-            textSize = 12f
-            setTextColor(Ui.MUTED)
-            setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
-        })
-        cardHost.addView(inner)
-
-        val sheen = FoilSheenView(this, rarity)
-        if (!loaded3d) {
-            cardHost.addView(sheen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            attachFoilTilt(cardHost, sheen)
-        }
         root.addView(cardHost)
-
         root.addView(TextView(this).apply {
-            text = if (loaded3d) "Drag to orbit 360\u00B0 \u00B7 pinch to zoom" else "Tilt phone or drag card to move foil light"
+            text = "Drag to orbit 360\u00B7 pinch to zoom"
             typeface = Ui.SANS
             textSize = 11f
             setTextColor(Ui.DIM)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@ArchiveInspectActivity, 10), 0, 0)
         })
-
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-
-        if (unlock != null) {
-            val dt = SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(unlock.unlockedAtMs))
-            root.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
-                setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12))
-                addView(TextView(this@ArchiveInspectActivity).apply {
-                    text = "Collected $dt"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 12f
-                    setTextColor(Ui.TEXT)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                val nextUp = rarity.nextUpgrade()
-                addView(Ui.noBreak(TextView(this@ArchiveInspectActivity).apply {
-                    text = if (nextUp != null) "Dupes ${unlock.copies}/2 \u2192 ${nextUp.label}" else "Max Edition"
-                    typeface = Ui.MONO
-                    textSize = 10f
-                    setTextColor(accent)
-                }))
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
+            setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14))
+            addView(TextView(this@ArchiveInspectActivity).apply {
+                text = trophy.title
+                typeface = Ui.SERIF
+                textSize = 21f
+                setTextColor(Ui.TEXT)
             })
+            addView(TextView(this@ArchiveInspectActivity).apply {
+                text = trophy.description
+                typeface = Ui.SANS
+                textSize = 12.5f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@ArchiveInspectActivity, 3), 0, 0)
+            })
+        })
+        root.addView(Ui.creamButton(this, "Close") { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
+            topMargin = Ui.dp(this@ArchiveInspectActivity, 12)
+        })
+
+        setContentView(root)
+        Ui.applyStatusBarInset(root)
+    }
+
+    private fun buildStampInspect(monthKey: String, stampKey: String) {
+        val ledger = ArchiveStore.getMonthLedger(this, monthKey)
+        val stamp = ArchiveStore.computeMonthlyStamps(ledger).firstOrNull { it.id == stampKey } ?: run {
+            finish(); return
+        }
+        val rarity = stamp.tier ?: ArchiveRarity.INK
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.32f)
+            setPadding(Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 24))
+        }
+        root.addView(buildTopRow("${stamp.name.uppercase(Locale.US)} STAMP", stamp.tier?.key ?: "LOCKED", rarity.accentColor()))
+
+        val cardHost = FrameLayout(this).apply {
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), rarity.accentColor(), Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
+            clipToOutline = true
         }
 
-        root.addView(Ui.creamButton(this, "Share Plate") {
-            val safeId = Ui.safeFileToken(item.id, "plate")
-            TicketShare.sharePng(
-                this,
-                fileName = "awareness-plate-$safeId.png",
-                clipLabel = "Awareness Archive Plate",
-                chooserTitle = "Share Archive Plate",
-                errorFallback = "Could not share plate"
-            ) { ctx -> renderShareBitmap(ctx, item, rarity) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
+        val stampView = MonthlyStampView(this).apply {
+            setStamp(stamp, ledger)
+        }
+        cardHost.addView(stampView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 360)))
+
+        val sheen = FoilSheenView(this, rarity)
+        cardHost.addView(sheen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        attachFoilTilt(cardHost, sheen)
+        root.addView(cardHost)
+
+        root.addView(TextView(this).apply {
+            text = "Tilt phone or drag card to move foil light"
+            typeface = Ui.SANS
+            textSize = 11f
+            setTextColor(Ui.DIM)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@ArchiveInspectActivity, 10), 0, 0)
+        })
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
+            setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 12))
+            addView(TextView(this@ArchiveInspectActivity).apply {
+                text = "${stamp.name} \u00B7 ${stamp.denomination}"
+                typeface = Ui.SERIF
+                textSize = 18f
+                setTextColor(Ui.TEXT)
+            })
+            addView(TextView(this@ArchiveInspectActivity).apply {
+                text = stamp.centerDetail
+                typeface = Ui.MONO
+                textSize = 11f
+                setTextColor(Ui.GOLD)
+                setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
+            })
+            addView(TextView(this@ArchiveInspectActivity).apply {
+                text = "Month: ${ledger.label} \u00B7 ${ledger.roman}"
+                typeface = Ui.SANS
+                textSize = 11.5f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
+            })
+        })
+        root.addView(Ui.creamButton(this, "Close") { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
+            topMargin = Ui.dp(this@ArchiveInspectActivity, 12)
+        })
+
+        setContentView(root)
+        Ui.applyStatusBarInset(root)
+    }
+
+    private fun buildWeekInspect(weekId: String) {
+        val relief = ArchiveStore.getWeeklyRelief(this, 0)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.32f)
+            setPadding(Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 24))
+        }
+        root.addView(buildTopRow("RELIEF ATLAS \u00B7 $weekId", relief.focusTotalDuration, Ui.GOLD))
+
+        val cardHost = FrameLayout(this).apply {
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), Ui.GOLD_BORDER, Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
+            clipToOutline = true
+        }
+
+        val atlas = ReliefAtlasView(this).apply {
+            setRelief(relief)
+        }
+        cardHost.addView(atlas, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 300)))
+        root.addView(cardHost)
+
+        root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@ArchiveInspectActivity, Ui.SURFACE, 18)
+            setPadding(Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 16), Ui.dp(this@ArchiveInspectActivity, 14))
+            addView(TextView(this@ArchiveInspectActivity).apply {
+                text = "Live 24h Hourly Contour Elevation"
+                typeface = Ui.SERIF
+                textSize = 18f
+                setTextColor(Ui.TEXT)
+            })
+            addView(TextView(this@ArchiveInspectActivity).apply {
+                text = "${relief.dateRange} \u00B7 ${relief.passesTotal} passes granted"
+                typeface = Ui.SANS
+                textSize = 12f
+                setTextColor(Ui.MUTED)
+                setPadding(0, Ui.dp(this@ArchiveInspectActivity, 2), 0, 0)
+            })
+        })
+        root.addView(Ui.creamButton(this, "Close") { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 50)).apply {
             topMargin = Ui.dp(this@ArchiveInspectActivity, 12)
         })
 
@@ -295,7 +354,7 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.32f)
             setPadding(Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 14), Ui.dp(this@ArchiveInspectActivity, 20), Ui.dp(this@ArchiveInspectActivity, 24))
         }
-        root.addView(buildTopRow("HADITH #${entry.id.toString().padStart(3, '0')}", rarity))
+        root.addView(buildTopRow("HADITH #${entry.id.toString().padStart(3, '0')}", rarity.key, accent))
 
         val cardHost = FrameLayout(this).apply {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveInspectActivity, 22f), accent, Ui.dp(this@ArchiveInspectActivity, 2).coerceAtLeast(2))
@@ -365,46 +424,6 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
         Ui.applyStatusBarInset(root)
     }
 
-    private fun renderShareBitmap(ctx: Context, item: ArchiveItem, rarity: ArchiveRarity): Bitmap {
-        Ui.initFonts(ctx)
-        val w = 1080
-        val h = 1520
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(Color.parseColor("#0B0D0A"))
-        val accent = rarity.accentColor(light = false)
-        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#141713")
-        }
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 5f
-            color = accent
-        }
-        c.drawRoundRect(RectF(64f, 64f, (w - 64).toFloat(), (h - 64).toFloat()), 48f, 48f, framePaint)
-        c.drawRoundRect(RectF(64f, 64f, (w - 64).toFloat(), (h - 64).toFloat()), 48f, 48f, strokePaint)
-        val art = ArchiveCatalog.loadPlateBitmap(ctx, item.image, 960)
-        if (art != null) {
-            c.drawBitmap(art, null, RectF(112f, 120f, (w - 112).toFloat(), 1190f), null)
-        }
-        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            color = accent
-            typeface = Ui.MONO
-            textSize = 28f
-            textAlign = Paint.Align.CENTER
-        }
-        c.drawText("${item.series.uppercase(Locale.US)} · PLATE ${item.number.toString().padStart(2, '0')} · ${rarity.key}", w * 0.5f, 1265f, p)
-        p.color = Color.parseColor("#F3EFE2")
-        p.typeface = Ui.SERIF
-        p.textSize = 48f
-        c.drawText(item.title, w * 0.5f, 1330f, p)
-        p.color = Color.parseColor("#A8AEA2")
-        p.typeface = Ui.SANS
-        p.textSize = 28f
-        c.drawText(listOfNotNull(item.date.takeIf { it.isNotBlank() }, item.source).joinToString(" · "), w * 0.5f, 1384f, p)
-        return bmp
-    }
-
     private class FoilSheenView(context: Context, private val rarity: ArchiveRarity) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var lx = 0.5f
@@ -445,5 +464,8 @@ class ArchiveInspectActivity : Activity(), SensorEventListener {
 
     companion object {
         const val EXTRA_ITEM_ID = "extra_archive_item_id"
+        const val EXTRA_WEEK_ID = "extra_archive_week_id"
+        const val EXTRA_STAMP_KEY = "extra_archive_stamp_key"
+        const val EXTRA_MONTH_KEY = "extra_archive_month_key"
     }
 }

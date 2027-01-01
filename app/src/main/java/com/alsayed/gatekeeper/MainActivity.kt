@@ -1618,6 +1618,7 @@ class MainActivity : Activity() {
         val totalArchive = ArchiveCatalog.totalCollectibles(act)
         val pendingDispatches = ArchiveStore.pendingCount(act)
         val deflectionsToday = ArchiveStore.deflectionsToday(act)
+        val currentRelief = ArchiveStore.getWeeklyRelief(act, 0)
         val archiveCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(
@@ -1656,7 +1657,7 @@ class MainActivity : Activity() {
                     text = if (pendingDispatches > 0) {
                         "Tap to tear \u00B7 $ownedArchive/$totalArchive collected"
                     } else {
-                        "$ownedArchive/$totalArchive collected \u00B7 Bounty $deflectionsToday/${ArchiveStore.DEFLECTIONS_FOR_SEAL}"
+                        "${currentRelief.weekId} Live Contour \u00B7 $ownedArchive/$totalArchive collected"
                     }
                     typeface = Ui.SANS
                     textSize = 11f
@@ -1665,30 +1666,16 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, if (pendingDispatches > 0) Ui.GOLD else Ui.DIM, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)))
         })
-        val recentPlates = ArchiveStore.recentUnlockedPlateIds(act, 3)
-        if (recentPlates.isNotEmpty()) {
-            val strip = LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, Ui.dp(act, 10), 0, 0)
-            }
-            recentPlates.forEachIndexed { idx, pid ->
-                val pItem = ArchiveCatalog.itemById(act, pid) ?: return@forEachIndexed
-                val thumb = FrameLayout(act).apply {
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 10f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
-                    clipToOutline = true
-                }
-                ArchiveCatalog.loadPlateBitmap(act, pItem.image, 240)?.let { bmp ->
-                    thumb.addView(ImageView(act).apply {
-                        setImageBitmap(bmp)
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                    }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                }
-                strip.addView(thumb, LinearLayout.LayoutParams(0, Ui.dp(act, 56), 1f).apply {
-                    if (idx < recentPlates.lastIndex) marginEnd = Ui.dp(act, 6)
-                })
-            }
-            archiveCard.addView(strip)
+        val liveContourBox = FrameLayout(act).apply {
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 12f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            clipToOutline = true
         }
+        liveContourBox.addView(ReliefAtlasView(act).apply {
+            setRelief(currentRelief)
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 64)))
+        archiveCard.addView(liveContourBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 64)).apply {
+            topMargin = Ui.dp(act, 10)
+        })
         val archTrack = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             background = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 3f))

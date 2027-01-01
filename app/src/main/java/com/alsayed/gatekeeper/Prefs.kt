@@ -126,6 +126,7 @@ object Prefs {
     private const val KEY_STREAK_COUNT = "streak_count"
     private const val KEY_BEST_STREAK = "best_streak_count"
     private const val KEY_STREAK_GRACE_WEEK = "streak_grace_week"
+    private const val KEY_REST_SHIELD_USED_DATE = "rest_shield_used_date"
     private const val KEY_FAV_HADITHS = "favorite_hadith_ids"
     const val STREAK_MIN_MINUTES = 30
 
@@ -1644,6 +1645,10 @@ object Prefs {
     fun isRestShieldReady(c: Context): Boolean =
         sp(c).getString(KEY_STREAK_GRACE_WEEK, "") != currentWeekKey()
 
+    /** اليوم اللي اتستهلك فيه درع الراحة، بصيغة yyyy-MM-dd، أو نص فاضي لو مااتستهلكش. */
+    fun restShieldUsedDate(c: Context): String =
+        sp(c).getString(KEY_REST_SHIELD_USED_DATE, "") ?: ""
+
     fun streakCount(c: Context): Int {
         val s = sp(c)
         val last = s.getString(KEY_STREAK_LAST, "") ?: ""
@@ -1679,6 +1684,7 @@ object Prefs {
             diff == 1 -> count + 1
             diff == 2 && graceReady -> {
                 editor.putString(KEY_STREAK_GRACE_WEEK, week)
+                editor.putString(KEY_REST_SHIELD_USED_DATE, today)
                 count + 1
             }
             else -> 1
@@ -1761,6 +1767,7 @@ object Prefs {
             put(KEY_STREAK_LAST, s.getString(KEY_STREAK_LAST, "") ?: "")
             put(KEY_STREAK_COUNT, s.getInt(KEY_STREAK_COUNT, 0))
             put(KEY_STREAK_GRACE_WEEK, s.getString(KEY_STREAK_GRACE_WEEK, "") ?: "")
+            put(KEY_REST_SHIELD_USED_DATE, s.getString(KEY_REST_SHIELD_USED_DATE, "") ?: "")
             put(KEY_FAV_HADITHS, s.getString(KEY_FAV_HADITHS, "") ?: "")
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))
@@ -1841,6 +1848,7 @@ object Prefs {
             if (obj.has(KEY_STREAK_LAST)) editor.putString(KEY_STREAK_LAST, obj.optString(KEY_STREAK_LAST, ""))
             if (obj.has(KEY_STREAK_COUNT)) editor.putInt(KEY_STREAK_COUNT, obj.optInt(KEY_STREAK_COUNT, 0).coerceAtLeast(0))
             if (obj.has(KEY_STREAK_GRACE_WEEK)) editor.putString(KEY_STREAK_GRACE_WEEK, obj.optString(KEY_STREAK_GRACE_WEEK, ""))
+            if (obj.has(KEY_REST_SHIELD_USED_DATE)) editor.putString(KEY_REST_SHIELD_USED_DATE, obj.optString(KEY_REST_SHIELD_USED_DATE, ""))
         }
         if (obj.has(KEY_FAV_HADITHS)) editor.putString(KEY_FAV_HADITHS, obj.optString(KEY_FAV_HADITHS, ""))
         if (obj.has(KEY_API)) {

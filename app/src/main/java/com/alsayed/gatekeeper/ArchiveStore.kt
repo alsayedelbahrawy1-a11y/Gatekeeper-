@@ -10,6 +10,48 @@ import java.util.Date
 import java.util.Locale
 import kotlin.random.Random
 
+data class MonthlyStamp(
+    val id: String,
+    val name: String,
+    val tier: ArchiveRarity?,
+    val denomination: String,
+    val dateEarned: String,
+    val requirementTag: String,
+    val centerDetail: String
+)
+
+data class MonthLedger(
+    val monthKey: String,
+    val label: String,
+    val roman: String,
+    val daysInMonth: Int,
+    val totalMinutes: Int,
+    val totalHours: String,
+    val passesTotal: Int,
+    val depthMinutes: Int,
+    val depthDate: String,
+    val goalDays: List<Int>,
+    val passDays: List<Int>,
+    val cleanGoalDaysCount: Int,
+    val passDaysCount: Int,
+    val streakPeak: Int,
+    val dawnCount: Int,
+    val dawnTime: String,
+    val dawnDate: String,
+    val reboundCount: Int,
+    val reboundDate: String
+)
+
+data class WeeklyRelief(
+    val weekId: String,
+    val dateRange: String,
+    val focusTotalDuration: String,
+    val passesTotal: Int,
+    val allGoalClean: Boolean,
+    val focusByHour: IntArray,
+    val driftByHour: IntArray
+)
+
 data class PendingDispatch(
     val id: String,
     val kind: String,
@@ -96,7 +138,6 @@ object ArchiveStore {
     private const val STAMP_UNBROKEN_90 = "unbroken_90"
     private const val STAMP_ZERO_DRIFT = "zero_drift"
     private const val STAMP_IRON_WALL = "iron_wall"
-    private const val STAMP_ARCHIVIST = "archivist_cel"
     private const val STAMP_SOVEREIGN_WEEK = "sovereign_week"
     private const val STAMP_QUIET_MIDNIGHT = "quiet_midnight"
 
@@ -121,7 +162,8 @@ object ArchiveStore {
         var legacySkyMigrated: Boolean = false,
         var welcomeGranted: Boolean = false,
         val contractClaimedDates: MutableSet<String> = HashSet(),
-        val sealedDates: MutableSet<String> = HashSet()
+        val sealedDates: MutableSet<String> = HashSet(),
+        val reboundDates: MutableSet<String> = HashSet()
     )
 
     private val lock = Any()
@@ -154,7 +196,6 @@ object ArchiveStore {
                 State()
             }
         }
-        maybeMigrateLegacySkyLocked(context, state)
         maybeGrantWelcomeDispatchLocked(context, state)
         cached = state
         return state
@@ -178,34 +219,6 @@ object ArchiveStore {
                 )
                 state.lastEarnedAtMs = System.currentTimeMillis()
                 state.lastEarnedLabel = "Welcome Dispatch ready"
-            }
-        }
-        saveLocked(context, state)
-    }
-
-    private fun maybeMigrateLegacySkyLocked(context: Context, state: State) {
-        if (state.legacySkyMigrated) return
-        state.legacySkyMigrated = true
-        val legacyDust = try {
-            context.applicationContext
-                .getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-                .getInt("sky_stardust", 0)
-        } catch (_: Throwable) {
-            0
-        }
-        if (legacyDust >= 25) {
-            val id = "legacy_sky_welcome"
-            if (state.awardedSessionIds.add(id)) {
-                state.dispatches.add(
-                    PendingDispatch(
-                        id = id,
-                        kind = "LEGACY",
-                        earnedAtMs = System.currentTimeMillis(),
-                        sessionMinutes = legacyDust.coerceAtMost(90),
-                        cleanSession = true,
-                        minRarity = ArchiveRarity.BRASS
-                    )
-                )
             }
         }
         saveLocked(context, state)
@@ -236,6 +249,106 @@ object ArchiveStore {
         rollDailyCounters(st)
         val today = todayKey()
         "${st.unlocked.size}|${st.dispatches.size}|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
+    }
+
+    fun pendingDispatches(context: Context): List<PendingDispatch> = synchronized(lock) {
+        ArrayList(loadLocked(context).dispatches)
+    }
+
+    fun pendingCount(context: Context): Int = synchronized(lock) {
+        loadLocked(context).dispatches.size
+    }
+
+    fun unlockedMap(context: Context): Map<String, ArchiveUnlock> = synchronized(lock) {
+        LinkedHashMap(loadLocked(context).unlocked)
+    }
+
+    fun unlockedCount(context: Context): Int = synchronized(lock) {
+        loadLocked(context).unlocked.size
+    }
+
+    fun recentDrafts(context: Context, limit: Int = 10): List<DraftSketch> = synchronized(lock) {
+        loadLocked(context).drafts.sortedByDescending { it.timestamp }.take(limit)
+    }
+
+    fun pityProgress(context: Context): Pair<Int, Int> = synchronized(lock) {
+        val st = loadLocked(context)
+        st.pityBrass to st.pityGold
+    }
+
+    fun dailyDispatchesUsed(context: Context): Int = synchronized(lock) {
+        val st = loadLocked(context)
+        rollDailyCounters(st)
+        st.dailyCount
+    }
+
+    fun deflectionsToday(context: Context): Int = synchronized(lock) {
+        val st = loadLocked(context)
+        rollDailyCounters(st)
+        st.deflectionCount
+    }
+
+    fun lastEarnedSummary(context: Context): Pair<Long, String> = synchronized(lock) {
+        val st = loadLocked(context)
+        st.lastEarnedAtMs to st.lastEarnedLabel
+    }
+
+    fun paperStyle(context: Context): String = synchronized(lock) {
+        loadLocked(context).paperStyle
+    }
+
+    fun setPaperStyle(context: Context, style: String): Boolean = synchronized(lock) {
+        if (style !in unlockedPaperStyles(context)) return@synchronized false
+        val st = loadLocked(context)
+        st.paperStyle = style
+        saveLocked(context, st)
+        true
+    }
+
+    fun unlockedPaperStyles(context: Context): Set<String> {
+        val rank = trustRank(context)
+        val totalCards = unlockedCount(context)
+        val out = LinkedHashSet<String>()
+        out.add("standard")
+        if (rank.ordinal >= TrustRank.STEADY.ordinal || totalCards >= 6) out.add("indigo")
+        if (rank.ordinal >= TrustRank.TRUSTED.ordinal || totalCards >= 12) out.add("parchment")
+        if (rank == TrustRank.SOVEREIGN || totalCards >= 24) out.add("obsidian_gold")
+        return out
+    }
+
+    fun trustRank(context: Context): TrustRank {
+        val (done, _, drifted) = HistoryStore.followThrough30d(context)
+        val total = done + drifted
+        val ratio = if (total > 0) done.toFloat() / total.toFloat() else 0f
+        return when {
+            done >= 25 && ratio >= 0.85f -> TrustRank.SOVEREIGN
+            done >= 12 && ratio >= 0.72f -> TrustRank.TRUSTED
+            done >= 5 && ratio >= 0.55f -> TrustRank.STEADY
+            else -> TrustRank.PROBATION
+        }
+    }
+
+    fun passportStamps(context: Context): List<PassportStamp> = synchronized(lock) {
+        val st = loadLocked(context)
+        fun ts(id: String): Long = st.stamps[id] ?: 0L
+        listOf(
+            PassportStamp(STAMP_FIRST_LIGHT, "06h", "First Light", "Finish a session before 07:00", false, ts(STAMP_FIRST_LIGHT)),
+            PassportStamp(STAMP_UNBROKEN_90, "90m", "Unbroken", "Complete a 90m+ focus session", false, ts(STAMP_UNBROKEN_90)),
+            PassportStamp(STAMP_ZERO_DRIFT, "3/3", "Zero Drift", "3/3 DONE stamps in one day", false, ts(STAMP_ZERO_DRIFT)),
+            PassportStamp(STAMP_IRON_WALL, "V", "Iron Wall", "5 clean deflections in one day", false, ts(STAMP_IRON_WALL)),
+            PassportStamp(STAMP_SOVEREIGN_WEEK, "VII", "Sovereign Week", "Reach a 7-day focus streak", false, ts(STAMP_SOVEREIGN_WEEK)),
+            PassportStamp(STAMP_QUIET_MIDNIGHT, "?", "????", "Hidden seal · keep focusing late", true, ts(STAMP_QUIET_MIDNIGHT))
+        )
+    }
+
+    fun isTrophyUnlocked(context: Context, milestone: String): Boolean {
+        val stats = HistoryStore.lifetimeStats(context)
+        return when (milestone) {
+            "100h" -> stats.totalFocusMinutes >= 6_000
+            "30d" -> stats.bestStreak >= 30
+            "500h" -> stats.totalFocusMinutes >= 30_000
+            else -> false
+        }
     }
 
     fun morningContract(context: Context): MorningContract {
@@ -308,115 +421,6 @@ object ArchiveStore {
         return GhostPace(todayMin, prevMin, todayMin - prevMin, prevLbl)
     }
 
-    fun pendingDispatches(context: Context): List<PendingDispatch> = synchronized(lock) {
-        ArrayList(loadLocked(context).dispatches)
-    }
-
-    fun pendingCount(context: Context): Int = synchronized(lock) {
-        loadLocked(context).dispatches.size
-    }
-
-    fun unlockedMap(context: Context): Map<String, ArchiveUnlock> = synchronized(lock) {
-        LinkedHashMap(loadLocked(context).unlocked)
-    }
-
-    fun unlockedCount(context: Context): Int = synchronized(lock) {
-        loadLocked(context).unlocked.size
-    }
-
-    fun recentUnlockedPlateIds(context: Context, limit: Int = 3): List<String> = synchronized(lock) {
-        loadLocked(context).unlocked.values
-            .filter { !ArchiveCatalog.isHadithItemId(it.itemId) }
-            .sortedByDescending { it.unlockedAtMs }
-            .take(limit)
-            .map { it.itemId }
-    }
-
-    fun recentDrafts(context: Context, limit: Int = 10): List<DraftSketch> = synchronized(lock) {
-        loadLocked(context).drafts.sortedByDescending { it.timestamp }.take(limit)
-    }
-
-    fun pityProgress(context: Context): Pair<Int, Int> = synchronized(lock) {
-        val st = loadLocked(context)
-        st.pityBrass to st.pityGold
-    }
-
-    fun dailyDispatchesUsed(context: Context): Int = synchronized(lock) {
-        val st = loadLocked(context)
-        rollDailyCounters(st)
-        st.dailyCount
-    }
-
-    fun deflectionsToday(context: Context): Int = synchronized(lock) {
-        val st = loadLocked(context)
-        rollDailyCounters(st)
-        st.deflectionCount
-    }
-
-    fun lastEarnedSummary(context: Context): Pair<Long, String> = synchronized(lock) {
-        val st = loadLocked(context)
-        st.lastEarnedAtMs to st.lastEarnedLabel
-    }
-
-    fun paperStyle(context: Context): String = synchronized(lock) {
-        loadLocked(context).paperStyle
-    }
-
-    fun setPaperStyle(context: Context, style: String): Boolean = synchronized(lock) {
-        if (style !in unlockedPaperStyles(context)) return@synchronized false
-        val st = loadLocked(context)
-        st.paperStyle = style
-        saveLocked(context, st)
-        true
-    }
-
-    fun unlockedPaperStyles(context: Context): Set<String> {
-        val rank = trustRank(context)
-        val totalCards = unlockedCount(context)
-        val celDone = ArchiveCatalog.itemsInSeries(context, "celestial")
-            .filter { it.rarityPool != ArchiveRarity.SECRET }
-            .count { unlockedMap(context).containsKey(it.id) }
-        val hadithDone = unlockedMap(context).keys.count { ArchiveCatalog.isHadithItemId(it) }
-        val out = LinkedHashSet<String>()
-        out.add("standard")
-        if (celDone >= 12 || rank.ordinal >= TrustRank.TRUSTED.ordinal) out.add("indigo")
-        if (hadithDone >= 15 || totalCards >= 18) out.add("parchment")
-        if (rank == TrustRank.SOVEREIGN || totalCards >= 30) out.add("obsidian_gold")
-        return out
-    }
-
-    fun trustRank(context: Context): TrustRank {
-        val (done, _, drifted) = HistoryStore.followThrough30d(context)
-        val total = done + drifted
-        val ratio = if (total > 0) done.toFloat() / total.toFloat() else 0f
-        return when {
-            done >= 25 && ratio >= 0.85f -> TrustRank.SOVEREIGN
-            done >= 12 && ratio >= 0.72f -> TrustRank.TRUSTED
-            done >= 5 && ratio >= 0.55f -> TrustRank.STEADY
-            else -> TrustRank.PROBATION
-        }
-    }
-
-    fun passportStamps(context: Context): List<PassportStamp> = synchronized(lock) {
-        val st = loadLocked(context)
-        fun ts(id: String): Long = st.stamps[id] ?: 0L
-        listOf(
-            PassportStamp(STAMP_FIRST_LIGHT, "06h", "First Light", "Finish a session before 07:00", false, ts(STAMP_FIRST_LIGHT)),
-            PassportStamp(STAMP_UNBROKEN_90, "90m", "Unbroken", "Complete a 90m+ focus session", false, ts(STAMP_UNBROKEN_90)),
-            PassportStamp(STAMP_ZERO_DRIFT, "3/3", "Zero Drift", "3/3 DONE stamps in one day", false, ts(STAMP_ZERO_DRIFT)),
-            PassportStamp(STAMP_IRON_WALL, "V", "Iron Wall", "5 clean deflections in one day", false, ts(STAMP_IRON_WALL)),
-            PassportStamp(STAMP_SOVEREIGN_WEEK, "VII", "Sovereign Week", "Reach a 7-day focus streak", false, ts(STAMP_SOVEREIGN_WEEK)),
-            PassportStamp(STAMP_ARCHIVIST, "XII", "Archivist", "Collect all 12 Celestial plates", false, ts(STAMP_ARCHIVIST)),
-            PassportStamp(STAMP_QUIET_MIDNIGHT, "?", "????", "Hidden seal · keep focusing late", true, ts(STAMP_QUIET_MIDNIGHT))
-        )
-    }
-
-    private fun grantStampLocked(state: State, stampId: String, now: Long) {
-        if (!state.stamps.containsKey(stampId)) {
-            state.stamps[stampId] = now
-        }
-    }
-
     fun recordDraftSketch(
         context: Context,
         sessionId: String,
@@ -463,22 +467,14 @@ object ArchiveStore {
             val now = System.currentTimeMillis()
             val cal = Calendar.getInstance().apply { timeInMillis = now }
             val hour = cal.get(Calendar.HOUR_OF_DAY)
-            if (hour in 4..6) grantStampLocked(st, STAMP_FIRST_LIGHT, now)
-            if (hour >= 23 || hour < 3) grantStampLocked(st, STAMP_QUIET_MIDNIGHT, now)
+            if (hour in 4..6) st.stamps[STAMP_FIRST_LIGHT] = now
+            if (hour >= 23 || hour < 3) st.stamps[STAMP_QUIET_MIDNIGHT] = now
             if (minutes >= GILDED_SESSION_MINUTES) {
                 st.long90Count++
-                grantStampLocked(st, STAMP_UNBROKEN_90, now)
+                st.stamps[STAMP_UNBROKEN_90] = now
             }
             if (Prefs.streakCount(context) >= 7) {
-                grantStampLocked(st, STAMP_SOVEREIGN_WEEK, now)
-            }
-            try {
-                val todayCheckIns = HistoryStore.checkInsForDate(context, todayKey())
-                    .filter { it.decision == "YES" && !it.emergency && it.outcome.isNotBlank() }
-                if (todayCheckIns.size >= 3 && todayCheckIns.all { it.outcome == HistoryStore.OUTCOME_DONE }) {
-                    grantStampLocked(st, STAMP_ZERO_DRIFT, now)
-                }
-            } catch (_: Throwable) {
+                st.stamps[STAMP_SOVEREIGN_WEEK] = now
             }
 
             if (st.dailyCount >= MAX_DISPATCHES_PER_DAY) {
@@ -508,13 +504,11 @@ object ArchiveStore {
             }
             st.lastEarnedAtMs = now
             st.lastEarnedLabel = label
-            unlockSecretIfEligibleLocked(context, st, now)
             saveLocked(context, st)
             dispatch
         }
     }
 
-    /** Records a clean deflection once per hold window on BlockActivity. Returns true if 5/5 Brass Seal unlocked. */
     fun recordCleanDeflection(context: Context, pkg: String, holdUntilMs: Long): Boolean {
         if (pkg.isBlank() || holdUntilMs <= 0L) return false
         val holdToken = "$pkg|$holdUntilMs"
@@ -525,9 +519,9 @@ object ArchiveStore {
             st.deflectionCount++
             val now = System.currentTimeMillis()
             var sealEarned = false
-            if (st.deflectionCount >= DEFLECTIONS_FOR_SEAL && st.deflectionSealDate != stateToday(st)) {
-                st.deflectionSealDate = stateToday(st)
-                grantStampLocked(st, STAMP_IRON_WALL, now)
+            if (st.deflectionCount >= DEFLECTIONS_FOR_SEAL && st.deflectionSealDate != st.deflectionDate) {
+                st.deflectionSealDate = st.deflectionDate
+                st.stamps[STAMP_IRON_WALL] = now
                 val bountyId = "bounty_${st.deflectionSealDate}"
                 if (st.awardedSessionIds.add(bountyId)) {
                     st.dispatches.add(
@@ -550,72 +544,7 @@ object ArchiveStore {
         }
     }
 
-    private fun stateToday(st: State): String = st.deflectionDate.ifBlank { todayKey() }
-
-    private fun unlockSecretIfEligibleLocked(context: Context, st: State, now: Long): String? {
-        val active = ArchiveCatalog.activeSeries(context) ?: return null
-        val secretId = active.secretItemId
-        if (secretId.isBlank() || st.unlocked.containsKey(secretId)) return null
-        val regulars = ArchiveCatalog.itemsInSeries(context, active.id)
-            .filter { it.rarityPool != ArchiveRarity.SECRET }
-        val completedAll = regulars.isNotEmpty() && regulars.all { st.unlocked.containsKey(it.id) }
-        val mastery90 = st.long90Count >= 10
-        val sovereign = trustRank(context) == TrustRank.SOVEREIGN
-        if (completedAll) grantStampLocked(st, STAMP_ARCHIVIST, now)
-        if (completedAll || mastery90 || sovereign) {
-            st.unlocked[secretId] = ArchiveUnlock(secretId, ArchiveRarity.SECRET, 1, now, 90)
-            return secretId
-        }
-        return null
-    }
-
-    fun unlockSecretIfEligible(context: Context): String? = synchronized(lock) {
-        val st = loadLocked(context)
-        val granted = unlockSecretIfEligibleLocked(context, st, System.currentTimeMillis())
-        if (granted != null) saveLocked(context, st)
-        granted
-    }
-
-    private fun rollRarity(st: State, dispatch: PendingDispatch): ArchiveRarity {
-        val rolled = when {
-            st.pityGold >= PITY_GILDED_THRESHOLD - 1 -> ArchiveRarity.GILDED
-            dispatch.minRarity == ArchiveRarity.GILDED -> {
-                if (Random.nextFloat() < (if (dispatch.cleanSession) 0.55f else 0.42f)) ArchiveRarity.GILDED else ArchiveRarity.BRASS
-            }
-            st.pityBrass >= PITY_BRASS_THRESHOLD - 1 -> ArchiveRarity.BRASS
-            dispatch.minRarity == ArchiveRarity.BRASS -> {
-                val p = Random.nextFloat()
-                when {
-                    p < (if (dispatch.cleanSession) 0.14f else 0.08f) -> ArchiveRarity.GILDED
-                    p < 0.56f -> ArchiveRarity.BRASS
-                    else -> ArchiveRarity.SAGE
-                }
-            }
-            else -> {
-                val p = Random.nextFloat()
-                when {
-                    p < (if (dispatch.cleanSession) 0.06f else 0.03f) -> ArchiveRarity.BRASS
-                    p < 0.40f -> ArchiveRarity.SAGE
-                    else -> ArchiveRarity.INK
-                }
-            }
-        }
-        when (rolled) {
-            ArchiveRarity.GILDED, ArchiveRarity.SECRET -> {
-                st.pityGold = 0
-                st.pityBrass = 0
-            }
-            ArchiveRarity.BRASS -> {
-                st.pityBrass = 0
-                st.pityGold++
-            }
-            else -> {
-                st.pityBrass++
-                st.pityGold++
-            }
-        }
-        return rolled
-    }
+    fun unlockSecretIfEligible(context: Context): String? = null
 
     fun tearDispatch(context: Context, dispatchId: String? = null): TearResult? = synchronized(lock) {
         val st = loadLocked(context)
@@ -623,42 +552,31 @@ object ArchiveStore {
         val idx = if (dispatchId.isNullOrBlank()) 0 else st.dispatches.indexOfFirst { it.id == dispatchId }
         if (idx < 0) return@synchronized null
         val dispatch = st.dispatches.removeAt(idx)
-        val rolledRarity = rollRarity(st, dispatch)
 
-        val activeSeries = ArchiveCatalog.activeSeries(context)
-        val regularPlates = if (activeSeries != null) {
-            ArchiveCatalog.itemsInSeries(context, activeSeries.id).filter { it.rarityPool != ArchiveRarity.SECRET }
-        } else {
-            emptyList()
+        val rolledRarity = when {
+            st.pityGold >= PITY_GILDED_THRESHOLD - 1 -> ArchiveRarity.GILDED
+            dispatch.minRarity == ArchiveRarity.GILDED -> if (Random.nextFloat() < 0.60f) ArchiveRarity.GILDED else ArchiveRarity.BRASS
+            st.pityBrass >= PITY_BRASS_THRESHOLD - 1 -> ArchiveRarity.BRASS
+            dispatch.minRarity == ArchiveRarity.BRASS -> if (Random.nextFloat() < 0.55f) ArchiveRarity.BRASS else ArchiveRarity.SAGE
+            else -> if (Random.nextFloat() < 0.40f) ArchiveRarity.SAGE else ArchiveRarity.INK
         }
+
+        when (rolledRarity) {
+            ArchiveRarity.GILDED, ArchiveRarity.SECRET -> { st.pityGold = 0; st.pityBrass = 0 }
+            ArchiveRarity.BRASS -> { st.pityBrass = 0; st.pityGold++ }
+            else -> { st.pityBrass++; st.pityGold++ }
+        }
+
         val hadiths = Hadith.entries(context)
-        val pickHadith = regularPlates.isEmpty() || (hadiths.isNotEmpty() && Random.nextFloat() < 0.35f)
-
-        val chosenId: String
-        val isHadith: Boolean
-        if (pickHadith && hadiths.isNotEmpty()) {
-            val missing = hadiths.filter { !st.unlocked.containsKey(ArchiveCatalog.hadithItemId(it.id)) }
-            val chosen = if (missing.isNotEmpty()) missing[Random.nextInt(missing.size)] else hadiths[Random.nextInt(hadiths.size)]
-            chosenId = ArchiveCatalog.hadithItemId(chosen.id)
-            isHadith = true
-        } else {
-            val matching = regularPlates.filter { it.rarityPool.rank <= rolledRarity.rank }
-            val pool = if (matching.isNotEmpty()) matching else regularPlates
-            val missing = pool.filter { !st.unlocked.containsKey(it.id) }
-            val chosen = when {
-                missing.isNotEmpty() && Random.nextFloat() < 0.78f -> missing[Random.nextInt(missing.size)]
-                pool.isNotEmpty() -> pool[Random.nextInt(pool.size)]
-                else -> return@synchronized null
-            }
-            chosenId = chosen.id
-            isHadith = false
-        }
+        val missing = hadiths.filter { !st.unlocked.containsKey(ArchiveCatalog.hadithItemId(it.id)) }
+        val chosen = if (missing.isNotEmpty()) missing[Random.nextInt(missing.size)] else hadiths[Random.nextInt(hadiths.size)]
+        val chosenId = ArchiveCatalog.hadithItemId(chosen.id)
 
         val now = System.currentTimeMillis()
         val prev = st.unlocked[chosenId]
-        val finalResult = if (prev == null) {
+        val result = if (prev == null) {
             st.unlocked[chosenId] = ArchiveUnlock(chosenId, rolledRarity, 1, now, dispatch.sessionMinutes)
-            TearResult(dispatch, chosenId, isHadith, rolledRarity, true, null, 1)
+            TearResult(dispatch, chosenId, true, rolledRarity, true, null, 1)
         } else {
             var nextRarity = if (rolledRarity.rank > prev.rarity.rank) rolledRarity else prev.rarity
             var nextCopies = prev.copies + 1
@@ -672,12 +590,245 @@ object ArchiveStore {
                 }
             }
             st.unlocked[chosenId] = prev.copy(rarity = nextRarity, copies = nextCopies)
-            TearResult(dispatch, chosenId, isHadith, nextRarity, false, upgradedFrom, nextCopies)
+            TearResult(dispatch, chosenId, true, nextRarity, false, upgradedFrom, nextCopies)
+        }
+        saveLocked(context, st)
+        result
+    }
+
+    fun getMonthLedger(context: Context, monthKey: String): MonthLedger {
+        val cal = Calendar.getInstance()
+        val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
+        val parsed = try { fmt.parse(monthKey) ?: Date() } catch (_: Throwable) { Date() }
+        cal.time = parsed
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val monthRoman = when (cal.get(Calendar.MONTH) + 1) {
+            1 -> "I"; 2 -> "II"; 3 -> "III"; 4 -> "IV"; 5 -> "V"; 6 -> "VI"
+            7 -> "VII"; 8 -> "VIII"; 9 -> "IX"; 10 -> "X"; 11 -> "XI"; else -> "XII"
+        }
+        val monthDates = (1..daysInMonth).map { String.format(Locale.US, "%s-%02d", monthKey, it) }.toSet()
+        val sessions = HistoryStore.sessionsForDates(context, monthDates)
+        val checkIns = HistoryStore.checkInsForDates(context, monthDates)
+        val dayStats = HistoryStore.dayStatsForDates(context, monthDates)
+        val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
+
+        var maxDepth = 0
+        var maxDepthDate = ""
+        var dawnSessions = 0
+        var latestDawnTime = ""
+        var latestDawnDate = ""
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+
+        for (s in sessions) {
+            if (s.minutes > maxDepth) {
+                maxDepth = s.minutes
+                maxDepthDate = s.date
+            }
+            cal.timeInMillis = s.timestamp
+            val hr = cal.get(Calendar.HOUR_OF_DAY)
+            if (hr in 4..6 && s.minutes >= 30) {
+                dawnSessions++
+                latestDawnTime = timeFmt.format(Date(s.timestamp))
+                latestDawnDate = s.date
+            }
         }
 
-        val secretId = unlockSecretIfEligibleLocked(context, st, now)
-        saveLocked(context, st)
-        finalResult.copy(secretAlsoUnlockedId = secretId)
+        val goalDaysList = ArrayList<Int>()
+        val passDaysList = ArrayList<Int>()
+        for (d in 1..daysInMonth) {
+            val dateStr = String.format(Locale.US, "%s-%02d", monthKey, d)
+            val ds = dayStats[dateStr]
+            val fMin = ds?.focusMinutes ?: 0
+            val pMin = ds?.passMinutes ?: 0
+            if (fMin >= goalMin) goalDaysList.add(d)
+            if (pMin > 0) passDaysList.add(d)
+        }
+
+        val totalFocusMin = dayStats.values.sumOf { it.focusMinutes }
+        val totalPasses = dayStats.values.sumOf { it.passes }
+        val cleanGoalDays = goalDaysList.filter { !passDaysList.contains(it) }.size
+
+        return MonthLedger(
+            monthKey = monthKey,
+            label = SimpleDateFormat("MMM yyyy", Locale.US).format(parsed).uppercase(Locale.US),
+            roman = "${cal.get(Calendar.YEAR)} \u00B7 $monthRoman",
+            daysInMonth = daysInMonth,
+            totalMinutes = totalFocusMin,
+            totalHours = Ui.formatDuration(totalFocusMin),
+            passesTotal = totalPasses,
+            depthMinutes = maxDepth,
+            depthDate = maxDepthDate,
+            goalDays = goalDaysList,
+            passDays = passDaysList,
+            cleanGoalDaysCount = cleanGoalDays,
+            passDaysCount = passDaysList.size,
+            streakPeak = Prefs.streakCount(context),
+            dawnCount = dawnSessions,
+            dawnTime = latestDawnTime,
+            dawnDate = latestDawnDate,
+            reboundCount = reboundRecoveries(context, monthKey, daysInMonth, dayStats, goalMin),
+            reboundDate = reboundLastDate(context, monthKey, daysInMonth, dayStats, goalMin)
+        )
+    }
+
+    /** الأيام اللي رجعت فيها للهدف بعد يوم فايت، أو اللي اتستهلك فيها درع الراحة. */
+    private fun reboundRecoveries(
+        context: Context,
+        monthKey: String,
+        daysInMonth: Int,
+        dayStats: Map<String, DayStats>,
+        goalMin: Int
+    ): Int = reboundDates(context, monthKey, daysInMonth, dayStats, goalMin).size
+
+    private fun reboundLastDate(
+        context: Context,
+        monthKey: String,
+        daysInMonth: Int,
+        dayStats: Map<String, DayStats>,
+        goalMin: Int
+    ): String = reboundDates(context, monthKey, daysInMonth, dayStats, goalMin).lastOrNull() ?: ""
+
+    private fun reboundDates(
+        context: Context,
+        monthKey: String,
+        daysInMonth: Int,
+        dayStats: Map<String, DayStats>,
+        goalMin: Int
+    ): List<String> {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val shieldDate = Prefs.restShieldUsedDate(context)
+        val out = ArrayList<String>()
+        for (d in 1..daysInMonth) {
+            val dateStr = String.format(Locale.US, "%s-%02d", monthKey, d)
+            val met = (dayStats[dateStr]?.focusMinutes ?: 0) >= goalMin
+            if (!met) continue
+            val cal = try { fmt.parse(dateStr) } catch (_: Throwable) { null } ?: continue
+            val prevCal = Calendar.getInstance().apply { time = cal; add(Calendar.DAY_OF_MONTH, -1) }
+            val prevKey = fmt.format(prevCal.time)
+            val prevFocus = dayStats[prevKey]?.focusMinutes
+                ?: try { HistoryStore.dayStatsForDate(context, prevKey).focusMinutes } catch (_: Throwable) { 0 }
+            if (prevFocus < goalMin || shieldDate == dateStr) out.add(dateStr)
+        }
+        return out
+    }
+
+    fun computeMonthlyStamps(m: MonthLedger): List<MonthlyStamp> {
+        val depthTier = when {
+            m.depthMinutes >= 90 -> ArchiveRarity.GILDED
+            m.depthMinutes >= 60 -> ArchiveRarity.SAGE
+            m.depthMinutes >= 30 -> ArchiveRarity.INK
+            else -> null
+        }
+        val goalTier = when {
+            m.goalDays.size >= 18 -> ArchiveRarity.GILDED
+            m.goalDays.size >= 7 -> ArchiveRarity.SAGE
+            m.goalDays.isNotEmpty() -> ArchiveRarity.INK
+            else -> null
+        }
+        val cadTier = when {
+            m.streakPeak >= 21 -> ArchiveRarity.GILDED
+            m.streakPeak >= 10 -> ArchiveRarity.SAGE
+            m.streakPeak >= 3 -> ArchiveRarity.INK
+            else -> null
+        }
+        val resTier = when {
+            m.cleanGoalDaysCount >= 15 -> ArchiveRarity.GILDED
+            m.cleanGoalDaysCount >= 5 -> ArchiveRarity.SAGE
+            m.cleanGoalDaysCount >= 1 -> ArchiveRarity.INK
+            else -> null
+        }
+        val dawnTier = when {
+            m.dawnCount >= 12 -> ArchiveRarity.GILDED
+            m.dawnCount >= 5 -> ArchiveRarity.SAGE
+            m.dawnCount >= 1 -> ArchiveRarity.INK
+            else -> null
+        }
+        val rebTier = when {
+            m.reboundCount >= 4 -> ArchiveRarity.GILDED
+            m.reboundCount >= 2 -> ArchiveRarity.SAGE
+            m.reboundCount >= 1 -> ArchiveRarity.INK
+            else -> null
+        }
+
+        return listOf(
+            MonthlyStamp("depth", "Depth", depthTier, if (m.depthMinutes > 0) "${m.depthMinutes}m" else "30m", m.depthDate, "30m session", "${m.depthMinutes / 15} dial arcs"),
+            MonthlyStamp("goal", "Goal", goalTier, "${m.goalDays.size}/${m.daysInMonth}", "", "1d Goal", "${m.goalDays.size} goal days"),
+            MonthlyStamp("cadence", "Cadence", cadTier, "${m.streakPeak}d", "", "3d Streak", "${m.streakPeak} streak ticks"),
+            MonthlyStamp("restraint", "Restraint", resTier, "${m.cleanGoalDaysCount}d\u00B70P", "", "1d \u00B7 0P", "${m.cleanGoalDaysCount} zero-pass days"),
+            MonthlyStamp("dawn", "Dawn", dawnTier, m.dawnTime.ifBlank { "<07:00" }, m.dawnDate, "<07:00", "${m.dawnCount} early sessions"),
+            MonthlyStamp("rebound", "Rebound", rebTier, if (m.reboundCount > 0) "+${m.reboundCount}" else "Recover", m.reboundDate, "Recover", "${m.reboundCount} recoveries")
+        )
+    }
+
+    fun getWeeklyRelief(context: Context, offsetWeeks: Int = 0): WeeklyRelief {
+        val cal = Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
+            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            add(Calendar.WEEK_OF_YEAR, -offsetWeeks)
+        }
+        val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val outFmt = SimpleDateFormat("MMM d", Locale.US)
+        val weekDates = (0..6).map {
+            val d = inFmt.format(cal.time)
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            d
+        }
+        cal.add(Calendar.DAY_OF_YEAR, -7)
+        val startDate = inFmt.parse(weekDates.first()) ?: Date()
+        val endDate = inFmt.parse(weekDates.last()) ?: Date()
+        val rangeStr = "${outFmt.format(startDate)} \u2013 ${outFmt.format(endDate)}"
+        val weekId = "W${cal.get(Calendar.WEEK_OF_YEAR)}"
+
+        val sessions = HistoryStore.sessionsForDates(context, weekDates.toSet())
+        val checkIns = HistoryStore.checkInsForDates(context, weekDates.toSet())
+        val dayStats = HistoryStore.dayStatsForDates(context, weekDates.toSet())
+
+        val focusByHour = IntArray(24)
+        val driftByHour = IntArray(24)
+
+        for (s in sessions) {
+            var rem = s.minutes
+            var cursor = s.timestamp - s.minutes * 60_000L
+            while (rem > 0) {
+                cal.timeInMillis = cursor
+                val hr = cal.get(Calendar.HOUR_OF_DAY)
+                val hrEnd = cursor - (cursor % 3_600_000L) + 3_600_000L
+                val slice = minOf(rem, ((hrEnd - cursor) / 60_000L).toInt().coerceAtLeast(1))
+                focusByHour[hr] += slice
+                rem -= slice
+                cursor += slice * 60_000L
+            }
+        }
+        for (c in checkIns) {
+            if (c.decision == "YES" || c.decision == "BLOCK") {
+                cal.timeInMillis = c.timestamp
+                driftByHour[cal.get(Calendar.HOUR_OF_DAY)]++
+            }
+        }
+
+        val totalFMin = dayStats.values.sumOf { it.focusMinutes }
+        val totalP = dayStats.values.sumOf { it.passes }
+        val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
+        val allClean = dayStats.values.all { it.focusMinutes >= goalMin && it.passes == 0 }
+
+        return WeeklyRelief(
+            weekId = weekId,
+            dateRange = rangeStr,
+            focusTotalDuration = Ui.formatDuration(totalFMin),
+            passesTotal = totalP,
+            allGoalClean = allClean,
+            focusByHour = focusByHour,
+            driftByHour = driftByHour
+        )
+    }
+
+    fun drawStamp(canvas: android.graphics.Canvas, stamp: MonthlyStamp, month: MonthLedger, w: Float, h: Float) {
+        MonthlyStampView.drawStamp(canvas, stamp, month, w, h)
+    }
+
+    fun drawRelief(canvas: android.graphics.Canvas, relief: WeeklyRelief, w: Float, h: Float) {
+        ReliefAtlasView.drawRelief(canvas, relief, w, h)
     }
 
     fun exportToJson(context: Context): JSONObject = synchronized(lock) {
@@ -715,6 +866,10 @@ object ArchiveStore {
         val sdArr = JSONArray()
         for (d in st.sealedDates.toList().takeLast(120)) sdArr.put(d)
         put("sealedDates", sdArr)
+
+        val rbArr = JSONArray()
+        for (d in st.reboundDates.toList().takeLast(60)) rbArr.put(d)
+        put("reboundDates", rbArr)
 
         val dArr = JSONArray()
         for (d in st.dispatches) {
@@ -793,6 +948,12 @@ object ArchiveStore {
             for (i in 0 until arr.length()) {
                 val d = arr.optString(i, "")
                 if (d.isNotBlank()) st.sealedDates.add(d)
+            }
+        }
+        obj.optJSONArray("reboundDates")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val d = arr.optString(i, "")
+                if (d.isNotBlank()) st.reboundDates.add(d)
             }
         }
         obj.optJSONArray("dispatches")?.let { arr ->

@@ -17,11 +17,9 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @SuppressLint("ClickableViewAccessibility", "ViewConstructor")
 class DispatchTearView(
@@ -51,7 +49,6 @@ class DispatchTearView(
             else -> Color.parseColor("#8F322A")
         }
         val paperBg = if (Ui.isLight) Color.parseColor("#191D16") else Color.parseColor("#F3EFE2")
-        val paperFg = if (Ui.isLight) Color.parseColor("#F3EFE2") else Color.parseColor("#16180F")
         val paperMuted = if (Ui.isLight) Color.parseColor("#A9AFA2") else Color.parseColor("#6E6856")
         val paperDiv = if (Ui.isLight) Color.argb(46, 242, 241, 232) else Color.parseColor("#DDD6C2")
         val pullBg = if (Ui.isLight) Color.parseColor("#F3EFE2") else Color.parseColor("#16180F")
@@ -60,7 +57,7 @@ class DispatchTearView(
         val revealPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = Ui.roundRect(Ui.GOLD_SOFT, outerR, Ui.GOLD_BORDER, strokeW.roundToInt().coerceAtLeast(1))
+            background = Ui.roundRect(Ui.GOLD_SOFT, outerR, Ui.GOLD_BORDER, strokeW.toInt().coerceAtLeast(1))
             alpha = 0f
             scaleX = 0.92f
             scaleY = 0.92f
@@ -122,7 +119,7 @@ class DispatchTearView(
             gravity = Gravity.CENTER_VERTICAL
             addView(
                 Ui.noBreak(TextView(context).apply {
-                    text = "SERIES I \u00B7 ???"
+                    text = "DISPATCH \u00B7 OFFICIAL"
                     typeface = Ui.MONO
                     textSize = 9.5f
                     setTextColor(paperMuted)

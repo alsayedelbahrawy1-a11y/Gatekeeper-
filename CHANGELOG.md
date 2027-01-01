@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.2 - 2027-01-01
+- The museum plates are gone. The Archive is drawn entirely in code now: no downloaded images, nothing photographed.
+- Six perforated stamps per calendar month on a 2x3 album sheet: Depth, Goal, Cadence, Restraint, Dawn and Rebound, each computed from real session, day and check-in data, with the paper colour as the grade and a postmark dated the day it was earned.
+- Six of six seals the month with its real totals; all six at the top grade makes it a Sovereign Folio. Past months stay exactly as they were earned.
+- One topographic relief plate per week, built from that week's real 24-hour focus and drift, and the current week grows the moment a session ends.
+- The three 3D trophies now stand for lifetime milestones only: 100 hours, a 30-day streak and 500 hours.
+- Rebound counts real recoveries, and a Rest Shield save is now recorded with its date so it counts too.
+
 ## 7.1 - 2026-12-31
 - Three archive pieces are now 3D: the astrolabe (cel_11), the seal (cel_12) and the shield (cel_13) open as a model that turns under your finger instead of a flat plate.
 - The models are generated procedurally (about 71-255 KB each), plain glTF 2.0 with PBR metallic-roughness, no Draco and no KTX2, so gltfio 1.71.5 loads them directly.

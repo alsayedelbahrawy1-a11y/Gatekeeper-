@@ -94,8 +94,11 @@ enum class StampIssue(val title: String) {
     }
 }
 
-/** شكل الطابع: الإصدار هو اللي بيحدده. */
+/** شكل الطابع: الشهر هو اللي بيحدده (JAN=PORTRAIT, FEB=LANDSCAPE, MAR=WIDE...). */
 enum class StampFormat { PORTRAIT, LANDSCAPE, WIDE }
+
+/** الزخرفة الداخلية: بتتبدّل عبر الـ 4 مذكرات الثابتة جوه كل شهر. */
+enum class StampMotif { ARCH, BOTANICAL, ASTRO, CONTOUR }
 
 /** كل اللي الطابع محتاجه، محسوب من الجلسة نفسها. */
 data class StampSpec(
@@ -109,14 +112,20 @@ data class StampSpec(
     val passes: List<Int>,
     val grade: Int,
     val issue: StampIssue,
-    val format: StampFormat
+    val format: StampFormat,
+    val motif: StampMotif = StampMotif.ARCH,
+    val dayMonthLabel: String = "",
+    val yearLabel: String = "",
+    val isImperforate: Boolean = false
 ) {
     val timeWindow: String get() = fmtTime(startMinuteOfDay) + " \u2013 " + fmtTime(endMinuteOfDay)
 
-    fun signature(): String = buildString(96) {
+    fun signature(): String = buildString(128) {
         append(sessionId).append('|').append(grade).append('|').append(issue.name)
-        append('|').append(format.name).append('|').append(minutes).append('|')
+        append('|').append(format.name).append('|').append(motif.name).append('|')
+        append(isImperforate).append('|').append(minutes).append('|')
         append(startMinuteOfDay).append('|').append(dateLabel).append('|')
+        append(dayMonthLabel).append('|').append(yearLabel).append('|')
         append(task).append('|').append(holds.joinToString(",")).append('|')
         append(passes.joinToString(","))
     }
@@ -177,9 +186,11 @@ object SessionStamp {
         canvas.scale(w / W, h / H)
 
         val grade = spec.grade.coerceIn(1, 5)
-        val paper = spec.issue.paper(grade)
+        val imperf = spec.isImperforate
+        val dark = imperf || grade >= 4
+        val gold = imperf || grade == 5
+        val paper = if (imperf) 0xFF0E0D0B.toInt() else spec.issue.paper(grade)
         val ink = spec.issue.ink(grade)
-        val gold = grade == 5
         val mainInk = if (gold) 0xFFEBD08A.toInt() else ink
         val sealInk = when {
             gold -> 0xFFE2BE78.toInt()
@@ -189,30 +200,55 @@ object SessionStamp {
         val ruleCol = if (gold) 0xFFE2BE78.toInt() else ink
         val perfR = max(0.015f, spec.issue.perfBase() + perfDelta(grade))
         val perfStep = spec.issue.perfStep()
+        val paperPath = if (imperf) {
+            Path().apply { addRect(0f, 0f, W, H, Path.Direction.CW) }
+        } else {
+            buildPerforatedPath(W, H, W * perfR, perfStep)
+        }
 
-        // الورقة
+        // Clip cleanly to the perforated silhouette instead of PorterDuff.CLEAR so stamps compose over DailyReceipt paper.
+        canvas.save()
+        canvas.clipPath(paperPath)
+
         val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paper }
         canvas.drawRect(0f, 0f, W, H, paperPaint)
-        drawFibers(canvas, spec.issue, grade, W, H)
+        drawFibers(canvas, spec.issue, if (dark) 4 else grade, W, H)
 
         val goldShader = if (gold) goldGradient(W, H) else null
 
         val geo = geometry(spec.format)
-        drawBorder(canvas, W, H, geo, spec.issue, grade, ruleCol)
+        drawBorder(canvas, W, H, geo, spec.motif, if (gold) 5 else grade, ruleCol, imperf)
 
-        if (grade >= 4) drawEmbossRing(canvas, geo.sealCx, geo.sealCy, geo.rOut + 5f, grade >= 4)
-        drawCollar(canvas, geo, spec.issue, grade, sealInk, goldShader)
-        drawFigure(canvas, geo, spec.issue, spec.startMinuteOfDay, spec.minutes, sealInk, goldShader)
+        if (dark) drawEmbossRing(canvas, geo.sealCx, geo.sealCy, geo.rOut + 4.5f, true)
+        drawCollar(canvas, geo, spec.motif, if (gold) 5 else grade, sealInk, goldShader)
+        drawFigure(canvas, geo, spec.motif, spec.startMinuteOfDay, spec.minutes, sealInk, goldShader)
         drawSealArc(canvas, geo, spec.minutes, spec.holds, spec.passes, mainInk, paper)
         drawCrest(canvas, geo.crestX, geo.crestY, geo.crestScale, if (gold) 0xFFE2BE78.toInt() else mainInk)
         drawBrand(canvas, geo, mainInk, ruleCol)
         drawNumeral(canvas, geo, spec.issue, spec.minutes, mainInk, ruleCol)
         drawTask(canvas, geo, spec.task, mainInk)
 
-        // الختم البريدي فوق كل حاجة، وبحبر الورقة نفسها
-        drawPostmark(canvas, geo.pmCx, geo.pmCy, geo.pmR, if (gold) 0xFFE2BE78.toInt() else ink, if (gold) 0.42f else 0.38f, spec.timeWindow, spec.dateLabel)
+        val bridgeText = spec.dayMonthLabel.ifBlank { spec.dateLabel }
+        val yearText = spec.yearLabel
+        drawSwissBridgePostmark(
+            canvas, geo.pmCx, geo.pmCy, geo.pmR, geo.pmRotDeg,
+            if (gold) 0xFFE2BE78.toInt() else ink,
+            if (gold) 0.50f else 0.45f,
+            spec.timeWindow, bridgeText, yearText
+        )
 
-        punchPerforations(canvas, W, H, W * perfR, perfStep)
+        canvas.restore()
+
+        // Hairline perforation outline for dark and gilt paper so teeth remain crisp on obsidian backgrounds.
+        if (!imperf && grade >= 4) {
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = if (grade == 5) 0xFFE2BE78.toInt() else Color.WHITE
+                alpha = if (grade == 5) 86 else 48
+                strokeWidth = if (grade == 5) 0.85f else 0.75f
+            }
+            canvas.drawPath(paperPath, rimPaint)
+        }
 
         canvas.restore()
     }
@@ -237,6 +273,7 @@ object SessionStamp {
         val pmCx: Float,
         val pmCy: Float,
         val pmR: Float,
+        val pmRotDeg: Float,
         val crestX: Float,
         val crestY: Float,
         val crestScale: Float,
@@ -252,27 +289,27 @@ object SessionStamp {
     private fun geometry(format: StampFormat): Geo = when (format) {
         StampFormat.PORTRAIT -> Geo(
             W = 256f, H = 380f, outer = 16f, inner = 22f,
-            sealCx = 128f, sealCy = 176f, rOut = 64f, rIn = 52.5f,
-            pmCx = 58f, pmCy = 258f, pmR = 34f,
-            crestX = 128f, crestY = 48f, crestScale = 0.50f,
-            brandY = 78f, ruleY = 92f, numeralY = 278f, rule2Y = 294f, taskY = 324f,
+            sealCx = 128f, sealCy = 146f, rOut = 58f, rIn = 47.5f,
+            pmCx = 48f, pmCy = 342f, pmR = 44f, pmRotDeg = -8f,
+            crestX = 128f, crestY = 40f, crestScale = 0.46f,
+            brandY = 67f, ruleY = 77f, numeralY = 238f, rule2Y = 252f, taskY = 278f,
             taskWidth = 196f, landscapeSplit = false
         )
         StampFormat.LANDSCAPE -> Geo(
             W = 368f, H = 252f, outer = 14f, inner = 20f,
-            sealCx = 100f, sealCy = 126f, rOut = 62f, rIn = 51f,
-            pmCx = 60f, pmCy = 192f, pmR = 34f,
-            crestX = 267f, crestY = 58f, crestScale = 0.46f,
-            brandY = 88f, ruleY = 100f, numeralY = 146f, rule2Y = 162f, taskY = 188f,
-            taskWidth = 150f, landscapeSplit = true
+            sealCx = 102f, sealCy = 106f, rOut = 56f, rIn = 46f,
+            pmCx = 52f, pmCy = 212f, pmR = 41f, pmRotDeg = -8f,
+            crestX = 274f, crestY = 56f, crestScale = 0.44f,
+            brandY = 84f, ruleY = 95f, numeralY = 142f, rule2Y = 158f, taskY = 186f,
+            taskWidth = 152f, landscapeSplit = true
         )
         StampFormat.WIDE -> Geo(
             W = 412f, H = 216f, outer = 14f, inner = 20f,
-            sealCx = 96f, sealCy = 108f, rOut = 54f, rIn = 44.5f,
-            pmCx = 58f, pmCy = 160f, pmR = 32f,
-            crestX = 290f, crestY = 50f, crestScale = 0.42f,
-            brandY = 76f, ruleY = 88f, numeralY = 128f, rule2Y = 144f, taskY = 168f,
-            taskWidth = 190f, landscapeSplit = true
+            sealCx = 98f, sealCy = 95f, rOut = 49f, rIn = 40.5f,
+            pmCx = 48f, pmCy = 182f, pmR = 37f, pmRotDeg = -7f,
+            crestX = 292f, crestY = 48f, crestScale = 0.40f,
+            brandY = 74f, ruleY = 85f, numeralY = 125f, rule2Y = 139f, taskY = 166f,
+            taskWidth = 194f, landscapeSplit = true
         )
     }
 
@@ -340,18 +377,36 @@ object SessionStamp {
         }
     }
 
-    private fun drawBorder(canvas: Canvas, W: Float, H: Float, geo: Geo, issue: StampIssue, grade: Int, col: Int) {
-        if (issue == StampIssue.ASTRO) return
+    private fun drawBorder(canvas: Canvas, W: Float, H: Float, geo: Geo, motif: StampMotif, grade: Int, col: Int, imperf: Boolean) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = col
-            strokeWidth = if (issue == StampIssue.ARCH) 1.0f else 0.95f
-            alpha = if (grade == 5) 173 else 145
         }
+        if (imperf) {
+            p.strokeWidth = 1.25f
+            p.alpha = 217
+            val o = geo.outer - 2f
+            canvas.drawRect(o, o, W - o, H - o, p)
+            p.strokeWidth = 0.65f
+            p.alpha = 115
+            val i = geo.outer + 3f
+            canvas.drawRect(i, i, W - i, H - i, p)
+            return
+        }
+        if (motif == StampMotif.ASTRO) return
+        p.strokeWidth = if (motif == StampMotif.ARCH) 1.0f else 0.88f
+        p.alpha = if (grade == 5) 173 else if (motif == StampMotif.CONTOUR) 120 else 145
         canvas.drawRect(geo.outer, geo.outer, W - geo.outer, H - geo.outer, p)
+        if (motif == StampMotif.CONTOUR) {
+            p.strokeWidth = 0.7f
+            p.alpha = 140
+            canvas.drawLine(W * 0.5f, geo.outer - 4f, W * 0.5f, geo.outer + 4f, p)
+            canvas.drawLine(W * 0.5f, H - geo.outer - 4f, W * 0.5f, H - geo.outer + 4f, p)
+            return
+        }
         if (grade < 2) return
 
-        if (issue == StampIssue.ARCH) {
+        if (motif == StampMotif.ARCH) {
             p.strokeWidth = 0.72f
             p.alpha = 128
             canvas.drawRect(geo.inner, geo.inner, W - geo.inner, H - geo.inner, p)
@@ -431,7 +486,7 @@ object SessionStamp {
         canvas.drawCircle(cx + 0.8f, cy + 0.8f, r, sh)
     }
 
-    private fun drawCollar(canvas: Canvas, geo: Geo, issue: StampIssue, grade: Int, sealInk: Int, goldShader: Shader?) {
+    private fun drawCollar(canvas: Canvas, geo: Geo, motif: StampMotif, grade: Int, sealInk: Int, goldShader: Shader?) {
         val cx = geo.sealCx
         val cy = geo.sealCy
         val rOut = geo.rOut
@@ -459,8 +514,8 @@ object SessionStamp {
             color = sealInk
             goldShader?.let { shader = it }
         }
-        when (issue) {
-            StampIssue.ARCH -> {
+        when (motif) {
+            StampMotif.ARCH -> {
                 for (i in 0 until 120) {
                     val a = (i / 120f) * PI.toFloat() * 2f
                     val t0 = if (i % 5 == 0) rIn + 1.0f else rIn + 3.2f
@@ -472,7 +527,7 @@ object SessionStamp {
                     )
                 }
             }
-            StampIssue.BOTANICAL -> {
+            StampMotif.BOTANICAL -> {
                 val rMid = (rOut + rIn) * 0.5f
                 val path = Path()
                 val steps = 160
@@ -487,7 +542,7 @@ object SessionStamp {
                 tick.alpha = 173
                 canvas.drawPath(path, tick)
             }
-            StampIssue.ASTRO -> {
+            StampMotif.ASTRO -> {
                 for (i in 0 until 36) {
                     val a = (i / 36f) * PI.toFloat() * 2f
                     val card = i % 9 == 0
@@ -505,6 +560,20 @@ object SessionStamp {
                     )
                 }
             }
+            StampMotif.CONTOUR -> {
+                for (i in 0 until 24) {
+                    val a = (i / 24f) * PI.toFloat() * 2f
+                    val card = i % 6 == 0
+                    val t0 = if (card) rIn - 1f else rIn + 3f
+                    val t1 = if (card) rOut + 1.5f else rOut - 1.2f
+                    tick.strokeWidth = if (card) 1.25f else 0.6f
+                    tick.alpha = if (card) 224 else 118
+                    canvas.drawLine(
+                        cx + cos(a) * t0, cy + sin(a) * t0,
+                        cx + cos(a) * t1, cy + sin(a) * t1, tick
+                    )
+                }
+            }
         }
         p.strokeWidth = 0.95f
         p.alpha = 219
@@ -512,7 +581,7 @@ object SessionStamp {
     }
 
     /** الشكل الواحد المتصل جوه الختم: معامِلاته من أرقام الجلسة نفسها. */
-    private fun drawFigure(canvas: Canvas, geo: Geo, issue: StampIssue, startMin: Int, dur: Int, sealInk: Int, goldShader: Shader?) {
+    private fun drawFigure(canvas: Canvas, geo: Geo, motif: StampMotif, startMin: Int, dur: Int, sealInk: Int, goldShader: Shader?) {
         val cx = geo.sealCx
         val cy = geo.sealCy
         val rMax = geo.rIn - 11.5f
@@ -526,8 +595,8 @@ object SessionStamp {
         }
         val rot = (startMin % 60) * 1.5f
 
-        when (issue) {
-            StampIssue.ARCH -> {
+        when (motif) {
+            StampMotif.ARCH -> {
                 val sides = when {
                     dur <= 25 -> 5
                     dur <= 45 -> 6
@@ -574,7 +643,7 @@ object SessionStamp {
                 canvas.drawCircle(cx, cy, rInner * 0.36f, p)
                 canvas.restore()
             }
-            StampIssue.BOTANICAL -> {
+            StampMotif.BOTANICAL -> {
                 val petals = when {
                     dur <= 25 -> 6
                     dur <= 60 -> 8
@@ -608,7 +677,7 @@ object SessionStamp {
                 canvas.drawCircle(cx, cy, rMax * 0.16f, p)
                 canvas.restore()
             }
-            StampIssue.ASTRO -> {
+            StampMotif.ASTRO -> {
                 val R = rMax * 0.88f
                 val tilt = -24f + (startMin % 48)
                 val meridians = when {
@@ -642,6 +711,45 @@ object SessionStamp {
                 val axis = Paint(p).apply { alpha = 140 }
                 canvas.drawLine(cx, cy - R - 3f, cx, cy + R + 3f, axis)
                 canvas.restore()
+            }
+            StampMotif.CONTOUR -> {
+                val rings = when {
+                    dur <= 45 -> 3
+                    dur <= 90 -> 4
+                    else -> 5
+                }
+                val phase = (startMin % 60) / 60f * PI.toFloat() * 2f
+                val path = Path()
+                for (k in 1..rings) {
+                    val baseR = rMax * (0.24f + (k / rings.toFloat()) * 0.66f)
+                    val frac = k / rings.toFloat()
+                    path.reset()
+                    val steps = 48
+                    for (i in 0..steps) {
+                        val a = (i / steps.toFloat()) * PI.toFloat() * 2f
+                        val wob = sin(a * 3f + phase) * 0.11f + cos(a * 2f - phase) * 0.07f
+                        val rr = baseR * (1f + wob * frac)
+                        val x = cx + cos(a) * rr
+                        val y = cy + sin(a) * rr
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    path.close()
+                    val ringP = Paint(p).apply {
+                        alpha = ((0.45f + 0.48f * (1f - k / (rings + 1f))) * 255f).roundToInt().coerceIn(0, 255)
+                    }
+                    canvas.drawPath(path, ringP)
+                }
+                val cross = Paint(p).apply {
+                    strokeWidth = 0.65f
+                    alpha = 88
+                }
+                canvas.drawLine(cx - rMax * 0.88f, cy, cx + rMax * 0.88f, cy, cross)
+                canvas.drawLine(cx, cy - rMax * 0.88f, cx, cy + rMax * 0.88f, cross)
+                val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = sealInk
+                    goldShader?.let { shader = it }
+                }
+                canvas.drawCircle(cx, cy, 2.2f, dot)
             }
         }
     }
@@ -840,26 +948,54 @@ object SessionStamp {
         return false
     }
 
-    /** الختم البريدي: دايرة وحلقة، الوقت فوق والتاريخ تحت، مايل ١١ درجة، جوّه الورقة. */
-    private fun drawPostmark(canvas: Canvas, cx: Float, cy: Float, rOut: Float, ink: Int, opacity: Float, timeWindow: String, dateStr: String) {
+    /** Swiss Bridge postmark: upright day+month ("14 NOV") on center horizontal bar, full time window above, year below. */
+    private fun drawSwissBridgePostmark(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        rOut: Float,
+        rotDeg: Float,
+        ink: Int,
+        opacity: Float,
+        timeWindow: String,
+        dayMonth: String,
+        yearStr: String
+    ) {
         val rIn = rOut * 0.89f
-        val rTop = rOut * 0.695f
-        val rBot = rOut * 0.815f
-        val fs = rOut * 0.142f
+        val by = rOut * 0.21f
+        val chord = sqrt(max(0f, rIn * rIn - by * by))
+        val fsArc = rOut * 0.145f
+        val fsBridge = rOut * 0.235f
+        val alphaInt = (opacity * 255).toInt().coerceIn(0, 255)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = ink
-            alpha = (opacity * 255).toInt().coerceIn(0, 255)
-            strokeWidth = 1.05f
+            alpha = alphaInt
+            strokeWidth = 1.1f
         }
         canvas.save()
         canvas.translate(cx, cy)
-        canvas.rotate(-11f)
+        canvas.rotate(rotDeg)
         canvas.drawCircle(0f, 0f, rOut, p)
         p.strokeWidth = 0.72f
         canvas.drawCircle(0f, 0f, rIn, p)
-        drawArcText(canvas, timeWindow, rTop, fs, 0.14f, false, ink, opacity)
-        drawArcText(canvas, dateStr, rBot, fs, 0.20f, true, ink, opacity)
+        p.strokeWidth = 0.85f
+        canvas.drawLine(-chord, -by, chord, -by, p)
+        canvas.drawLine(-chord, by, chord, by, p)
+
+        val bridgePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            alpha = alphaInt
+            textSize = fsBridge
+            typeface = Typeface.create(Ui.SERIF, Typeface.BOLD)
+            letterSpacing = 0.10f
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(dayMonth, 0f, fsBridge * 0.36f, bridgePaint)
+        drawArcText(canvas, timeWindow, rOut * 0.64f, fsArc, 0.08f, false, ink, opacity)
+        if (yearStr.isNotBlank()) {
+            drawArcText(canvas, yearStr, rOut * 0.72f, fsArc * 1.04f, 0.22f, true, ink, opacity)
+        }
         canvas.restore()
     }
 
@@ -910,20 +1046,18 @@ object SessionStamp {
         }
     }
 
-    /** الخرم الحقيقي: بنقطع الورقة، مش بنرسم نقط. */
-    private fun punchPerforations(canvas: Canvas, W: Float, H: Float, r: Float, stepFactor: Float) {
-        if (r <= 0f) return
+    /** Builds the outer paper silhouette minus semicircular perforation bites (safe for clipping and dark-stock rim outlines). */
+    private fun buildPerforatedPath(W: Float, H: Float, r: Float, stepFactor: Float): Path {
+        val outer = Path().apply { addRect(0f, 0f, W, H, Path.Direction.CW) }
+        if (r <= 0f) return outer
         val step = r * stepFactor
-        val punch = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
-            style = Paint.Style.FILL
-        }
+        val holes = Path()
         val nX = max(2, ((W - r * 0.9f) / step).toInt())
         val sx = (W - (nX - 1) * step) * 0.5f
         for (i in 0 until nX) {
             val x = sx + i * step
-            canvas.drawCircle(x, 0f, r, punch)
-            canvas.drawCircle(x, H, r, punch)
+            holes.addCircle(x, 0f, r, Path.Direction.CW)
+            holes.addCircle(x, H, r, Path.Direction.CW)
         }
         val baseNy = max(2, ((H - r * 0.9f) / step).toInt())
         var bestNy = baseNy
@@ -943,9 +1077,11 @@ object SessionStamp {
         val sy = (H - (bestNy - 1) * step) * 0.5f
         for (i in 0 until bestNy) {
             val y = sy + i * step
-            canvas.drawCircle(0f, y, r, punch)
-            canvas.drawCircle(W, y, r, punch)
+            holes.addCircle(0f, y, r, Path.Direction.CW)
+            holes.addCircle(W, y, r, Path.Direction.CW)
         }
+        outer.op(holes, Path.Op.DIFFERENCE)
+        return outer
     }
 }
 

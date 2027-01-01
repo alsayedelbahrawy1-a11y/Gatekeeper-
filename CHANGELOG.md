@@ -2,6 +2,11 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.6 - 2027-01-01
+- A stamp's grade is now frozen the moment it is earned and stored by session, so nothing you do later can change a stamp you already have. The first run after this release freezes every stamp mounted before it, once.
+- The ladder is named G1 to G5 on the stamp itself: G1 Letterpress, G2 Intaglio, G3 Bichrome, G4 Blind Emboss, G5 Obsidian Gilt.
+- Paper and format now follow the month rather than the ISO week, and the ornament follows the notebook, with a fourth ornament added: Cartographic Contour.
+- A Swiss Bridge postmark replaces the old arc stamp, the perforation outline is drawn dark on dark and gilt on gilt, and imperforate edges are marked as such.
 ## 7.6.5 - 2027-01-01
 - Opening a book opens it properly: a cloth cover, a frontispiece, then a page for each day that has sessions, with the day's stamps mounted on it.
 - Pages turn with a finger drag, with a gutter shadow down the middle of the spread.

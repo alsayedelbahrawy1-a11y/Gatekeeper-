@@ -72,6 +72,10 @@ class ArchiveActivity : Activity() {
     private fun hairline(): Int = Ui.dpf(this, 0.75f).roundToInt().coerceAtLeast(1)
 
     private fun render() {
+        try {
+            ArchiveStore.backfillStampedGrades(this)
+        } catch (_: Throwable) {
+        }
         lastSig = ArchiveStore.signature(this)
         val mountedThisMonth = ArchiveStore.mountedThisMonth(this)
         val pending = ArchiveStore.pendingCount(this)

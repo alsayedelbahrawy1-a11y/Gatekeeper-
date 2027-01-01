@@ -160,6 +160,7 @@ object ArchiveStore {
         val sealedDates: MutableSet<String> = HashSet(),
         val mountedStamps: MutableMap<String, Long> = LinkedHashMap(),
         val keptSpecimens: MutableMap<String, MutableList<String>> = LinkedHashMap(),
+        val stampedGrades: MutableMap<String, Int> = LinkedHashMap(),
     )
 
     private val lock = Any()
@@ -231,7 +232,7 @@ object ArchiveStore {
         rollDailyCounters(st)
         val today = todayKey()
         val keptSig = st.keptSpecimens.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value.joinToString(".")}" }
-        "${st.unlocked.size}|${st.dispatches.size}|${st.mountedStamps.size}|$keptSig|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
+        "${st.unlocked.size}|${st.dispatches.size}|${st.mountedStamps.size}|${st.stampedGrades.size}|$keptSig|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
     }
 
     fun pendingDispatches(context: Context): List<PendingDispatch> = synchronized(lock) {
@@ -522,12 +523,20 @@ object ArchiveStore {
         }
         val now = System.currentTimeMillis()
         st.mountedStamps[dispatch.id] = now
+        if (!st.stampedGrades.containsKey(dispatch.id)) {
+            st.stampedGrades[dispatch.id] = spec.grade.coerceIn(1, 5)
+        }
         while (st.mountedStamps.size > 4000) {
             val first = st.mountedStamps.keys.firstOrNull() ?: break
             st.mountedStamps.remove(first)
         }
+        while (st.stampedGrades.size > 4000) {
+            val first = st.stampedGrades.keys.firstOrNull() ?: break
+            st.stampedGrades.remove(first)
+        }
         saveLocked(context, st)
-        val mappedRarity = when (spec.grade) {
+        val frozenGrade = st.stampedGrades[dispatch.id] ?: spec.grade
+        val mappedRarity = when (frozenGrade) {
             5 -> ArchiveRarity.GILDED
             4 -> ArchiveRarity.BRASS
             2, 3 -> ArchiveRarity.SAGE
@@ -556,6 +565,66 @@ object ArchiveStore {
         val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
         val prefix = fmt.format(Date())
         loadLocked(context).mountedStamps.values.count { fmt.format(Date(it)) == prefix }
+    }
+
+    /** Returns the frozen grade previously stored for [sessionId], or null if never earned/frozen. */
+    fun storedStampGrade(context: Context, sessionId: String): Int? = synchronized(lock) {
+        if (sessionId.isBlank()) return@synchronized null
+        loadLocked(context).stampedGrades[sessionId]
+    }
+
+    /** Write-once grade freeze: stores [grade] only if [sessionId] has no grade yet, returns the frozen value. */
+    fun saveStampGradeIfAbsent(context: Context, sessionId: String, grade: Int): Int = synchronized(lock) {
+        val clamped = grade.coerceIn(1, 5)
+        if (sessionId.isBlank()) return@synchronized clamped
+        val st = loadLocked(context)
+        val existing = st.stampedGrades[sessionId]
+        if (existing != null) return@synchronized existing
+        st.stampedGrades[sessionId] = clamped
+        while (st.stampedGrades.size > 4000) {
+            val first = st.stampedGrades.keys.firstOrNull() ?: break
+            st.stampedGrades.remove(first)
+        }
+        saveLocked(context, st)
+        clamped
+    }
+
+    /**
+     * تثبيت درجة كل طابع اتركّب قبل 7.6.6، مرة واحدة.
+     * بتحسب الدرجة بقواعد G1..G5 الحالية وتحفظها، وبعد كده مفيش إعادة حساب أبدًا.
+     */
+    fun backfillStampedGrades(context: Context) {
+        val missing = synchronized(lock) {
+            val st = loadLocked(context)
+            st.mountedStamps.keys.filter { it !in st.stampedGrades }
+        }
+        if (missing.isEmpty()) return
+        val sessions = try {
+            HistoryStore.allSessions(context)
+        } catch (_: Throwable) {
+            return
+        }
+        val byId = HashMap<String, SessionEntry>(sessions.size)
+        for (s in sessions) byId[s.id] = s
+        for (id in missing) {
+            if (storedStampGrade(context, id) != null) continue
+            val s = byId[id] ?: continue
+            if (s.minutes < MIN_SESSION_MINUTES) continue
+            val d = PendingDispatch(
+                id = id,
+                kind = "STANDARD",
+                earnedAtMs = s.timestamp,
+                sessionMinutes = s.minutes,
+                cleanSession = true,
+                minRarity = ArchiveRarity.INK
+            )
+            val spec = try {
+                StampSpecs.forDispatch(context, d)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            saveStampGradeIfAbsent(context, id, spec.grade)
+        }
     }
 
     /** سقف المحفوظات: ٤ طوابع كاملة في الشهر، مش أكتر. */
@@ -959,6 +1028,10 @@ object ArchiveStore {
         }
         put("kept", kpObj)
 
+        val sgObj = JSONObject()
+        for ((k, v) in st.stampedGrades) sgObj.put(k, v)
+        put("stampedGrades", sgObj)
+
         val awArr = JSONArray()
         for (id in st.awardedSessionIds.toList().takeLast(500)) awArr.put(id)
         put("awarded", awArr)
@@ -1057,6 +1130,12 @@ object ArchiveStore {
                     if (id.isNotBlank() && !list.contains(id)) list.add(id)
                 }
                 if (list.isNotEmpty()) st.keptSpecimens[k] = list
+            }
+        }
+        obj.optJSONObject("stampedGrades")?.let { o ->
+            for (k in o.keys()) {
+                val v = o.optInt(k, 0)
+                if (v in 1..5) st.stampedGrades[k] = v
             }
         }
         obj.optJSONArray("awarded")?.let { arr ->

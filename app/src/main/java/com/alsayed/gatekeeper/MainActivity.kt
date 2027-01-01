@@ -176,6 +176,13 @@ class MainActivity : Activity() {
             finish()
             return
         }
+        // مرة واحدة بعد التحديث: تثبيت درجات الطوابع اللي اتركّبت قبل ما الدرجات تتخزن.
+        Thread {
+            try {
+                ArchiveStore.backfillStampedGrades(this)
+            } catch (_: Throwable) {
+            }
+        }.start()
         if (savedInstanceState != null) {
             currentTab = savedInstanceState.getInt(STATE_TAB, currentTab).coerceIn(0, 4)
             selectedDayIdx = savedInstanceState.getInt(STATE_DAY_IDX, selectedDayIdx).coerceIn(0, 6)

@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='68' versionName='7.6.5'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='69' versionName='7.6.6'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,13 +157,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.5
-          name: Awareness 7.6.5 Quiet
+          tag_name: v7.6.6
+          name: Awareness 7.6.6 Quiet
           body: |
-            نسخة 7.6.5: الكتاب بيتفتح.
-            - **غلاف قماشي:** الكتاب المفتوح بقى له غلاف قماشي وواجهة أمامية، مش صفحة طوابع.
-            - **صفحات الأيام:** كل يوم فيه جلسة بقى صفحة، والطوابع عالية الدرجة بتتحط على خلفية أغمق بارزة.
-            - **سحب بالإصبع:** تقليب الصفحات بالسحب، مع ظل في النص بيبان زي جلد الكتاب.
-            - **أزرار التنقل:** أزرار للغلاف وللواجهة وللأسابيع W1–W4.
-            - **أزواج:** جلستان طويلتان في نفس اليوم بيتعرضوا جنب بعض بختم ورق مشترك بينهم.
+            نسخة 7.6.6: الطوابع بقت ثابتة، والدرجات مش بتتغير تاني.
+            - **الدرجة بتتثبت لحظة الكسب:** كل طابع بياخد درجته مرة واحدة وقت ما بيتطبع، وتتحفظ باسم الجلسة. مش هتتغير بعد كده مهما درست.
+            - **الطوابع القديمة اتثبتت:** أول تشغيل بعد التحديث بيحسب درجة كل طابع قديم اتركّب ويحفظها.
+            - **سلّم الدرجات:** بقى G1 لـ G5 بوضوح على الطابع.
+            - **ورق الشهر:** شكل الطابع وورقه بقوا من الشهر نفسه، والنقشة الرابعة (خرايط الكنتور) اتضافت.
+            - **ختم سويسري:** ختم جديد على الطابع، وأطراف ورق مثقّبة أدق.
           files: app/build/outputs/apk/debug/app-debug.apk

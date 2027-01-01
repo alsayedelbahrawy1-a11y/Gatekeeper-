@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='71' versionName='7.6.8'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='72' versionName='7.6.9'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -124,7 +124,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "The Obsidian Archive" "Sealed Dispatch" "Shield Bounty" "Focus Passport" "Draft" "catalog.json" "Seal Day" "Receipt Paper Styles" "Obsidian Gold" "Relief Atlas" "MONUMENTS" "EQUIPPED" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "The Obsidian Archive" "Sealed Dispatch" "Shield Bounty" "Draft" "catalog.json" "Seal Day" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,12 +157,11 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.8
-          name: Awareness 7.6.8 Quiet
+          tag_name: v7.6.9
+          name: Awareness 7.6.9 Ledger
           body: |
-            نسخة 7.6.8: ورقة الإيصال بقت تختار نفسها.
-            - **ورق تلقائي:** لون ورقة الإيصال بقى بيتحدد من نسبة ما خلصته من هدفك اليومي، مش بزر تختاره.
-            - **الطابع الصغير:** أحسن طابع في اليوم بيتطبع مايل شوية على الإيصال.
-            - **الختم:** الختم بقى جوه الورقة، مش على الحرف.
-            - **«Show outcomes»:** الزر اتسمى باسم أوضح.
+            نسخة 7.6.9: آخر تبويب بقى Ledger.
+            - **Ledger:** تبويب Passport بقى Ledger، وجواه التذكارات الحقيقية: ميداليات، مش كروت.
+            - **بلا أقفال ورق:** ألوان ورق الإيصال مبقتش مكافآت تتفتح، لأن الورق بقى تلقائي بنسبة هدفك.
+            - **التذكارات:** التذكارات بقت في مكان واحد بدل ما تكون فوق كل الصفحات.
           files: app/build/outputs/apk/debug/app-debug.apk

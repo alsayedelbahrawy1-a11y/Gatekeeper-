@@ -2,6 +2,10 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.9 - 2027-01-01
+- The last tab is now Ledger instead of Passport, and the lifetime trophies moved out of the fixed header into it.
+- Receipt paper colours are no longer unlockables, since the paper is chosen automatically from your goal now.
+- Trophies are drawn as monuments in one place instead of being pinned above every page.
 ## 7.6.8 - 2027-01-01
 - The receipt paper now picks itself from how much of your daily goal you finished: five stocks, no manual toggle, and the paper button is gone.
 - The day's best stamp prints small and slightly tilted on the receipt, and its postmark is clamped inside the paper instead of running over the edge.

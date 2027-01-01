@@ -78,10 +78,10 @@ data class DraftSketch(
 )
 
 enum class TrustRank(val label: String, val summary: String, val perk: String) {
-    PROBATION("Probation", "Building follow-through record", "Standard strict Gatekeeper coaching"),
-    STEADY("Steady", "Consistent honest check-ins", "Unlocks Weekly Dossier insight badge"),
-    TRUSTED("Trusted", "Strong 30d follow-through", "Unlocks Celestial Indigo archive accent"),
-    MASTER("Master", "Rare sustained mastery", "Unlocks Obsidian Gold & Secret mastery path")
+    PROBATION("Observing", "Building follow-through record", "Neutral record of gatekeeper check-ins"),
+    STEADY("Steady", "Consistent honest check-ins", "Consistent 30d check-in follow-through"),
+    TRUSTED("Trusted", "Strong 30d follow-through", "Strong sustained follow-through"),
+    MASTER("Master", "Rare sustained mastery", "Long-term sustained discipline")
 }
 
 data class PassportStamp(

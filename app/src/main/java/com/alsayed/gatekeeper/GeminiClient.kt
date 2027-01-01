@@ -630,8 +630,15 @@ object GeminiClient {
             0
         }
         val replyMatch = Regex("REPLY\\s*:?\\s*(.+)", RegexOption.DOT_MATCHES_ALL).find(answer)
-        val reply = replyMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        val rawReply = replyMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: answer.trim()
+        val reply = rawReply
+            .replace(Regex("^```[a-zA-Z]*\\s*"), "")
+            .replace(Regex("\\s*```$"), "")
+            .replace(Regex("^\\*\\*+\\s*"), "")
+            .replace(Regex("\\s*\\*\\*+$"), "")
+            .trim()
+            .ifEmpty { rawReply }
         return Verdict(decision, minutes, reply, answer.trim(), rawPartsJson)
     }
 }

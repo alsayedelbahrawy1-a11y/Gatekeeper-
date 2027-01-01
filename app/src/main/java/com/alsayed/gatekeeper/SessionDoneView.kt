@@ -35,6 +35,7 @@ class SessionDoneView(
 
     private val backdrop: BreakCalmCanvasView
     private val markView: MeridianMarkView
+    private val dispatchBannerHost: LinearLayout
 
     private val isLandscape: Boolean =
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -440,6 +441,12 @@ class SessionDoneView(
             buildSecondaryButton(activity, "+5m focus", sageTint = true) { onExtendFocus() }
         } else null
         val skipBtn = buildSecondaryButton(activity, "Skip break", sageTint = false) { onSkip() }
+        dispatchBannerHost = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+            setPadding(0, 0, 0, Ui.dp(activity, 10))
+        }
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -478,6 +485,7 @@ class SessionDoneView(
             }
             midScroll.addView(midBody)
             root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            root.addView(dispatchBannerHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
             val bottomRow = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -515,6 +523,7 @@ class SessionDoneView(
             }
             midScroll.addView(midBody)
             root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            root.addView(dispatchBannerHost, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             root.addView(
                 startBtn,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 54)).apply {
@@ -545,5 +554,23 @@ class SessionDoneView(
         addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         Ui.applyStatusBarInset(root)
         Ui.applyImeBottomPadding(root)
+    }
+
+    fun setDispatchBanner(banner: View?) {
+        dispatchBannerHost.removeAllViews()
+        if (banner == null) {
+            dispatchBannerHost.visibility = View.GONE
+            return
+        }
+        dispatchBannerHost.visibility = View.VISIBLE
+        dispatchBannerHost.addView(
+            banner,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        )
     }
 }

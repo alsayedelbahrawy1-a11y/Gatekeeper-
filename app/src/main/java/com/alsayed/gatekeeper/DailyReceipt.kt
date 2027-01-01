@@ -888,6 +888,11 @@ object DailyReceipt {
         var loadedWeeklyAnchor: String? = null
         var weeklyLoading = false
         var weeklyToken = 0
+        var sealCardRef: View? = null
+
+        fun refreshSealVisibility() {
+            sealCardRef?.visibility = if (!showingWeekly && currentDate == todayKey) View.VISIBLE else View.GONE
+        }
         var exportBtnRef: View? = null
         var exportDialog: Dialog? = null
 
@@ -972,6 +977,14 @@ object DailyReceipt {
         }
 
         fun updateNavLabels() {
+            if (showingWeekly) {
+                prevDayBtn.visibility = View.INVISIBLE
+                nextDayBtn.visibility = View.INVISIBLE
+                dateChipTv.text = loadedWeeklyModel?.displayRange ?: "Loading week\u2026"
+                return
+            }
+            prevDayBtn.visibility = View.VISIBLE
+            nextDayBtn.visibility = View.VISIBLE
             val isToday = currentDate >= todayKey
             nextDayBtn.isEnabled = !isToday
             nextDayBtn.alpha = if (isToday) 0.35f else 1f
@@ -1027,6 +1040,7 @@ object DailyReceipt {
             loadedModel = null
             dailyLoading = true
             updateNavLabels()
+            refreshSealVisibility()
             refreshActionAvailability()
             val token = ++renderToken
             Thread {
@@ -1216,6 +1230,7 @@ object DailyReceipt {
             toggles.visibility = View.VISIBLE
             priorityCard.visibility = View.VISIBLE
             updateNavLabels()
+            refreshSealVisibility()
             refreshActionAvailability()
             if (loadedModel != null) rerender() else loadDate(currentDate, slideDir = 0)
         }
@@ -1227,18 +1242,21 @@ object DailyReceipt {
             renderToken++
             styleDwSeg()
             titleTv.text = "Weekly Digest"
-            dateNavRow.visibility = View.GONE
+            dateNavRow.visibility = View.VISIBLE
             toggles.visibility = View.GONE
             priorityCard.visibility = View.GONE
+            refreshSealVisibility()
             refreshActionAvailability()
             val anchor = currentDate
             if (loadedWeeklyModel != null && loadedWeeklyAnchor == anchor) {
+                updateNavLabels()
                 renderWeekly()
             } else {
                 loadedWeeklyModel = null
                 loadedWeeklyAnchor = null
                 weeklyLoading = true
                 val myWeeklyToken = ++weeklyToken
+                updateNavLabels()
                 refreshActionAvailability()
                 Thread {
                     val wm = try {
@@ -1256,6 +1274,7 @@ object DailyReceipt {
                             Toast.makeText(activity, "Could not load weekly digest", Toast.LENGTH_SHORT).show()
                         }
                         if (dialog.isShowing) {
+                            updateNavLabels()
                             refreshActionAvailability()
                             if (showingWeekly && loadedWeeklyModel != null) renderWeekly()
                         }
@@ -1380,7 +1399,7 @@ object DailyReceipt {
         val sealedAlready = ArchiveStore.isDaySealed(activity, todayKey)
         val sealHintTv = TextView(activity).apply {
             text = if (sealedAlready) {
-                "Day sealed"
+                "Today sealed"
             } else {
                 "Tap to seal today\u2019s ledger"
             }
@@ -1396,7 +1415,7 @@ object DailyReceipt {
             isClickable = !sealedAlready
             addView(sealHintTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             val sealBtn = Ui.noBreak(TextView(activity).apply {
-                text = if (sealedAlready) "SEALED \u2713" else "Seal Day"
+                text = if (sealedAlready) "SEALED \u2713" else "Seal today"
                 typeface = Ui.MONO
                 textSize = 10.5f
                 setTextColor(if (sealedAlready) Ui.GOLD else Ui.CTA_FG)
@@ -1412,12 +1431,14 @@ object DailyReceipt {
                 sealBtn.text = "SEALED \u2713"
                 sealBtn.setTextColor(Ui.GOLD)
                 sealBtn.background = null
-                sealHintTv.text = "Day sealed"
+                sealHintTv.text = "Today sealed"
                 sealHintTv.setTextColor(Ui.GOLD)
                 background = Ui.cardBg(activity, Ui.GOLD_SOFT, 16, Ui.GOLD_BORDER)
                 isClickable = false
             }
         }
+        sealCardRef = sealCard
+        refreshSealVisibility()
         card.addView(sealCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(activity, 10)
         })

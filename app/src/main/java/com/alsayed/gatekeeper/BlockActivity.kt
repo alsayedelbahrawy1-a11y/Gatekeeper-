@@ -444,6 +444,7 @@ class BlockActivity : Activity() {
             }
             Prefs.isAnySessionLive(this) ||
                 Prefs.isBreakActive(this) ||
+                Prefs.pendingBreakPlan(this) != null ||
                 getHoldUntil(targetPkg) > System.currentTimeMillis() ||
                 (passMinutes > 0 && !pendingPassGranted && pendingPassOfferedAtMs > 0L &&
                     System.currentTimeMillis() - pendingPassOfferedAtMs > UNTORN_PASS_TTL_MS) -> buildScreen()
@@ -588,6 +589,11 @@ class BlockActivity : Activity() {
 
         if (Prefs.isBreakActive(this)) {
             buildBreakLockScreen()
+            return
+        }
+
+        if (Prefs.pendingBreakPlan(this) != null) {
+            buildPendingBreakLockScreen()
             return
         }
 
@@ -1234,6 +1240,87 @@ class BlockActivity : Activity() {
         handler.post(breakTick)
     }
 
+    private fun buildPendingBreakLockScreen() {
+        val dark = lockScreenIsDark()
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = if (dark) {
+                SessionBackdropDrawable()
+            } else {
+                AmbientBackgroundDrawable(Color.parseColor("#DBE5D0"), Color.parseColor("#E9EEE2"), 0.36f)
+            }
+            setPadding(
+                Ui.dp(this@BlockActivity, 24),
+                Ui.dp(this@BlockActivity, if (isLand) 14 else 24),
+                Ui.dp(this@BlockActivity, 24),
+                Ui.dp(this@BlockActivity, if (isLand) 14 else 26)
+            )
+        }
+
+        val titleCol = if (dark) Ui.CREAM else Color.parseColor("#16180F")
+        val subCol = if (dark) Color.parseColor("#C7D0BF") else Color.parseColor("#52584B")
+        val sageCol = if (dark) Color.parseColor("#C6D5B0") else Color.parseColor("#446437")
+        val markMode = if (dark) MeridianColorMode.DARK else MeridianColorMode.LIGHT
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
+        val centerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val markSizeDp = if (isLand) 48 else 64
+        val icoSizeDp = if (isLand) 36 else 44
+        centerCol.addView(
+            MeridianMarkView(this, MeridianState.COMPLETE, 1f, colorMode = markMode),
+            LinearLayout.LayoutParams(Ui.dp(this, markSizeDp), Ui.dp(this, markSizeDp)).apply {
+                bottomMargin = Ui.dp(this@BlockActivity, if (isLand) 8 else 14)
+            }
+        )
+        centerCol.addView(ImageView(this).apply {
+            setImageDrawable(Ui.safeAppIcon(this@BlockActivity, targetPkg))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(Ui.dp(this, icoSizeDp), Ui.dp(this, icoSizeDp)).apply {
+            bottomMargin = Ui.dp(this@BlockActivity, if (isLand) 8 else 14)
+        })
+        centerCol.addView(Ui.capsLabel(this, "Session Complete", sageCol))
+        centerCol.addView(TextView(this).apply {
+            text = "Break waiting"
+            typeface = Ui.SERIF
+            textSize = if (isLand) 30f else 36f
+            setTextColor(titleCol)
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 8))
+        })
+        centerCol.addView(TextView(this).apply {
+            text = "$appLabel stays locked until you start or skip your break."
+            typeface = Ui.SANS
+            textSize = 13.5f
+            setTextColor(subCol)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 14))
+        })
+        scroll.addView(centerCol)
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(Ui.sageButton(this, "Open Session") {
+            val openSession = Intent(this@BlockActivity, SessionActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startActivity(openSession)
+            finish()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)))
+        root.addView(buildLockHomeButton(dark), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)).apply {
+            topMargin = Ui.dp(this@BlockActivity, 8)
+        })
+
+        setContentView(root)
+        applyBarsForContent(dark)
+        Ui.applyStatusBarInset(root)
+    }
+
     private fun buildInputScreen() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1794,7 +1881,7 @@ class BlockActivity : Activity() {
         fun finishTearAndLaunch() {
             if (tearCompleted) return
             completeExpiredSessionIfNeeded()
-            if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
+            if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || Prefs.pendingBreakPlan(this) != null) {
                 buildScreen()
                 return
             }
@@ -2098,7 +2185,7 @@ class BlockActivity : Activity() {
             setPadding(0, 0, 0, Ui.dp(this@BlockActivity, 10))
         }))
 
-        val canPivotToFocus = !Prefs.isAnySessionLive(this) && !Prefs.isBreakActive(this)
+        val canPivotToFocus = !Prefs.isAnySessionLive(this) && !Prefs.isBreakActive(this) && Prefs.pendingBreakPlan(this) == null
         val focusInsteadBtn = if (canPivotToFocus) {
             Ui.noBreak(TextView(this).apply {
                 text = "Focus instead"
@@ -2160,7 +2247,7 @@ class BlockActivity : Activity() {
 
         list.addView(
             Ui.ghostButton(this, "Urgent need? Emergency unlock ($EMERGENCY_PASS_MIN min)", Ui.DIM) {
-                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || Prefs.pendingBreakPlan(this) != null) {
                     buildScreen()
                     return@ghostButton
                 }
@@ -2170,7 +2257,7 @@ class BlockActivity : Activity() {
                     onPassed = {
                         if (isFinishing || isDestroyed) return@request
                         completeExpiredSessionIfNeeded()
-                        if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
+                        if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || Prefs.pendingBreakPlan(this) != null) {
                             buildScreen()
                             return@request
                         }
@@ -2302,7 +2389,7 @@ class BlockActivity : Activity() {
                 isSending = false
 
                 completeExpiredSessionIfNeeded()
-                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) {
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || Prefs.pendingBreakPlan(this) != null) {
                     buildScreen()
                     return@runOnUiThread
                 }
@@ -2363,7 +2450,7 @@ class BlockActivity : Activity() {
 
     private fun launchUnlockedApp() {
         // التصريح ممكن يكون خلص، أو جلسة تركيز بدأت وإحنا في نص التمزيق: مش بنفتح التطبيق ساعتها.
-        if (Prefs.getExpiry(this, targetPkg) <= System.currentTimeMillis() || Prefs.isAnySessionLive(this)) {
+        if (Prefs.getExpiry(this, targetPkg) <= System.currentTimeMillis() || Prefs.isAnySessionLive(this) || Prefs.pendingBreakPlan(this) != null) {
             buildScreen()
             return
         }

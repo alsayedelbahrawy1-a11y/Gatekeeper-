@@ -68,7 +68,7 @@ object WeeklyDigest {
     private fun paletteFor(darkTicket: Boolean, paperStyle: String = "standard"): DigestPalette {
         if (paperStyle == "ash") {
             return DigestPalette(
-                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                desk = Color.parseColor("#0B0D0A"),
                 paper = Color.parseColor("#E2E0D8"),
                 border = Color.parseColor("#C5C2B8"),
                 ink = Color.parseColor("#343730"),
@@ -88,7 +88,7 @@ object WeeklyDigest {
         }
         return when (paperStyle) {
             "indigo" -> DigestPalette(
-                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                desk = Color.parseColor("#0B0D0A"),
                 paper = Color.parseColor("#101829"),
                 border = Color.argb(90, 148, 180, 204),
                 ink = Color.parseColor("#EEF1F7"),
@@ -106,7 +106,7 @@ object WeeklyDigest {
                 terra = Color.parseColor("#EA897F")
             )
             "obsidian_gold" -> DigestPalette(
-                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                desk = Color.parseColor("#0B0D0A"),
                 paper = Color.parseColor("#16140E"),
                 border = Color.argb(128, 226, 190, 120),
                 ink = Color.parseColor("#F5E2B2"),
@@ -124,7 +124,7 @@ object WeeklyDigest {
                 terra = Color.parseColor("#EA897F")
             )
             "parchment" -> DigestPalette(
-                desk = if (darkTicket) Color.parseColor("#E2DDD0") else Color.parseColor("#0B0D0A"),
+                desk = Color.parseColor("#0B0D0A"),
                 paper = Color.parseColor("#EFE2C2"),
                 border = Color.parseColor("#BFA97A"),
                 ink = Color.parseColor("#2A2114"),
@@ -141,45 +141,24 @@ object WeeklyDigest {
                 quiet = Color.parseColor("#4A677D"),
                 terra = Color.parseColor("#B5443A")
             )
-            else -> if (darkTicket) {
-                DigestPalette(
-                    desk = Color.parseColor("#E2DDD0"),
-                    paper = Color.parseColor("#191D16"),
-                    border = Color.argb(42, 242, 241, 232),
-                    ink = Color.parseColor("#F3EFE2"),
-                    muted = Color.parseColor("#A9AFA2"),
-                    dash = Color.parseColor("#4D5347"),
-                    div = Color.parseColor("#353B30"),
-                    foot = Color.parseColor("#7E8577"),
-                    boxBg = Color.argb(26, 243, 239, 226),
-                    boxTxt = Color.parseColor("#D5D2C6"),
-                    barEmpty = Color.parseColor("#2E342A"),
-                    green = Color.parseColor("#9AD47E"),
-                    gold = Color.parseColor("#E2BE78"),
-                    steady = Color.parseColor("#E8BF6E"),
-                    quiet = Color.parseColor("#94B4CC"),
-                    terra = Color.parseColor("#EA897F")
-                )
-            } else {
-                DigestPalette(
-                    desk = Color.parseColor("#0B0D0A"),
-                    paper = Color.parseColor("#F3EFE2"),
-                    border = Color.parseColor("#D9D2BE"),
-                    ink = Color.parseColor("#16180F"),
-                    muted = Color.parseColor("#6E6856"),
-                    dash = Color.parseColor("#C2BAA4"),
-                    div = Color.parseColor("#D9D2BE"),
-                    foot = Color.parseColor("#847D6A"),
-                    boxBg = Color.argb(15, 22, 24, 15),
-                    boxTxt = Color.parseColor("#544F42"),
-                    barEmpty = Color.parseColor("#DDD6C2"),
-                    green = Color.parseColor("#2F6B28"),
-                    gold = Color.parseColor("#C99D3E"),
-                    steady = Color.parseColor("#9A6B1A"),
-                    quiet = Color.parseColor("#4A677D"),
-                    terra = Color.parseColor("#B5443A")
-                )
-            }
+            else -> DigestPalette(
+                desk = Color.parseColor("#0B0D0A"),
+                paper = Color.parseColor("#F3EFE2"),
+                border = Color.parseColor("#D9D2BE"),
+                ink = Color.parseColor("#16180F"),
+                muted = Color.parseColor("#6E6856"),
+                dash = Color.parseColor("#C2BAA4"),
+                div = Color.parseColor("#D9D2BE"),
+                foot = Color.parseColor("#847D6A"),
+                boxBg = Color.argb(15, 22, 24, 15),
+                boxTxt = Color.parseColor("#544F42"),
+                barEmpty = Color.parseColor("#DDD6C2"),
+                green = Color.parseColor("#2F6B28"),
+                gold = Color.parseColor("#C99D3E"),
+                steady = Color.parseColor("#9A6B1A"),
+                quiet = Color.parseColor("#4A677D"),
+                terra = Color.parseColor("#B5443A")
+            )
         }
     }
 

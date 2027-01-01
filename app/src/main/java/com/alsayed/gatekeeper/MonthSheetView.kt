@@ -60,25 +60,30 @@ class MonthSheetView(context: Context) : View(context) {
         val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
         val dates = HashSet<String>(days)
         for (d in 1..days) dates.add(String.format(Locale.US, "%s-%02d", monthKey, d))
+        val prevCal = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+        val checkDates = HashSet<String>(dates.size + 1).apply {
+            addAll(dates)
+            add(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(prevCal.time))
+        }
         val sessions = try {
             HistoryStore.sessionsForDates(context, dates)
         } catch (_: Throwable) {
             return emptyList()
         }
         if (sessions.isEmpty()) return emptyList()
+        val allChecks = try {
+            HistoryStore.checkInsForDates(context, checkDates)
+        } catch (_: Throwable) {
+            emptyList()
+        }
         val out = ArrayList<Mark>(sessions.size)
         for (s in sessions) {
             if (s.minutes <= 0) continue
             val endMs = s.timestamp
             val startMs = endMs - s.minutes * 60_000L
-            val checks = try {
-                HistoryStore.checkInsForDate(context, s.date)
-            } catch (_: Throwable) {
-                emptyList()
-            }
             var holds = 0
             var passes = 0
-            for (c in checks) {
+            for (c in allChecks) {
                 if (c.timestamp < startMs || c.timestamp > endMs) continue
                 if (c.decision == "YES") passes++ else holds++
             }

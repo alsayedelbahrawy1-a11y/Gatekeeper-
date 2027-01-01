@@ -96,7 +96,7 @@ class DispatchActivity : Activity() {
                 setPadding(0, Ui.dp(this@DispatchActivity, 12), 0, 0)
             })
             addView(TextView(this@DispatchActivity).apply {
-                text = "Complete a 20m+ focus session or earn 5 clean deflections on a blocked app."
+                text = "Complete a 20m+ focus session to earn a sealed stamp dispatch."
                 typeface = Ui.SANS
                 textSize = 12.5f
                 setTextColor(Ui.MUTED)
@@ -151,15 +151,6 @@ class DispatchActivity : Activity() {
         }
         midBody.addView(tearView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 206)))
 
-        // مش لازم يفتح الظرف بإيده: لو ما لمسهوش، الطابع بيتركّب لوحده بعد ٣ ثواني.
-        root.postDelayed({
-            if (!torn && !isFinishing && !isDestroyed) {
-                torn = true
-                val auto = ArchiveStore.tearDispatch(this, dispatch.id)
-                if (auto != null) renderRevealScreen(auto) else showNextOrEmpty()
-            }
-        }, 3000L)
-
         midBody.addView(TextView(this).apply {
             text = "Drag right past 72% to print and mount your stamp"
             typeface = Ui.SANS
@@ -167,6 +158,25 @@ class DispatchActivity : Activity() {
             setTextColor(Ui.DIM)
             gravity = Gravity.CENTER
             setPadding(0, Ui.dp(this@DispatchActivity, 14), 0, 0)
+        })
+        midBody.addView(Ui.ghostButton(this, "Mount now", Ui.GOLD) {
+            if (!torn && !isFinishing && !isDestroyed) {
+                torn = true
+                val res = ArchiveStore.tearDispatch(this, dispatch.id)
+                if (res != null) {
+                    if ((res.spec?.grade ?: 0) >= 5) {
+                        ArchiveAudio.playBrassChime(this)
+                    } else {
+                        ArchiveAudio.playStampThud(this)
+                    }
+                    renderRevealScreen(res)
+                } else {
+                    showNextOrEmpty()
+                }
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = Ui.dp(this@DispatchActivity, 6)
         })
         midScroll.addView(midBody)
         root.addView(midScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -176,7 +186,9 @@ class DispatchActivity : Activity() {
     }
 
     private fun renderRevealScreen(result: TearResult) {
-        val accent = result.rarity.accentColor()
+        val spec = result.spec
+        val isImperf = spec != null && (spec.isImperforate || (spec.minutes >= 150 && spec.passes.isEmpty()))
+        val accent = if (isImperf) Ui.GOLD else result.rarity.accentColor()
         val remaining = ArchiveStore.pendingCount(this)
 
         val scroll = ScrollView(this).apply {
@@ -190,8 +202,7 @@ class DispatchActivity : Activity() {
             setPadding(Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 26))
         }
 
-        val spec = result.spec
-        val badgeText = if (spec != null) "G${spec.grade}" else "MOUNTED"
+        val badgeText = if (isImperf) "IMPERFORATE" else if (spec != null) "G${spec.grade}" else "MOUNTED"
         root.addView(buildHeader("Stamp Mounted", badgeText))
 
         val card = LinearLayout(this).apply {
@@ -218,7 +229,7 @@ class DispatchActivity : Activity() {
                 contentDescription = spec.task
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, stampH))
             card.addView(TextView(this).apply {
-                text = StampSpecs.gradeLabel(spec.grade)
+                text = if (isImperf) "IMPERFORATE PROOF \u00B7 ${StampSpecs.gradeLabel(spec.grade)}" else StampSpecs.gradeLabel(spec.grade)
                 typeface = Ui.MONO
                 textSize = 10f
                 setTextColor(accent)

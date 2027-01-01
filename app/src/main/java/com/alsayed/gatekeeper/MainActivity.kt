@@ -1235,6 +1235,10 @@ class MainActivity : Activity() {
                     Prefs.isFlowPaused(this),
                     Prefs.isBreakActive(this),
                     Prefs.pendingBreakPlan(this) != null,
+                    Prefs.dailyGoalMinutes(this),
+                    Prefs.focusMinutesToday(this),
+                    Prefs.sessionSound(this),
+                    Prefs.soundCustomName(this),
                     Prefs.continueTask(this),
                     Prefs.tomorrowPriority(this),
                     tplSig,
@@ -1271,6 +1275,9 @@ class MainActivity : Activity() {
                 today,
                 themeKey,
                 selectedPackages.sorted().joinToString(","),
+                Prefs.blocksToday(this),
+                Prefs.passesToday(this),
+                Prefs.passMinutesToday(this),
                 appsFilter
             ).joinToString("|")
             else -> {

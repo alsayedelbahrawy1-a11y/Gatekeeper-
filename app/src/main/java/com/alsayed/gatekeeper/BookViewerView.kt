@@ -76,12 +76,16 @@ object BookPageLoader {
 
     fun motifLabel(nb: Int): String = notebookMotifLabel(nb)
 
-    fun load(context: Context, summary: BookSummary): List<BookPage> {
+    fun load(
+        context: Context,
+        summary: BookSummary,
+        preloadedSpecs: List<StampSpec>? = null
+    ): List<BookPage> {
         val pages = ArrayList<BookPage>()
         pages.add(BookPage.ClothCover)
         pages.add(BookPage.Frontispiece)
 
-        val monthSpecs = StampSpecs.monthSpecs(context, summary.monthKey)
+        val monthSpecs = preloadedSpecs ?: StampSpecs.monthSpecs(context, summary.monthKey)
         if (monthSpecs.isEmpty()) return pages
 
         // Index prior completed sessions by exact trimmed task for honest Personal Echo lines.
@@ -183,7 +187,8 @@ class BookViewerView(
     private val onCloseBook: () -> Unit
 ) : LinearLayout(context) {
 
-    private val pages: List<BookPage> = BookPageLoader.load(context, summary)
+    private val monthSpecs: List<StampSpec> = StampSpecs.monthSpecs(context, summary.monthKey)
+    private val pages: List<BookPage> = BookPageLoader.load(context, summary, monthSpecs)
     private var pageIdx: Int = initialPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
 
     private val flipHost: BookFlipHost
@@ -473,7 +478,7 @@ class BookViewerView(
             bottomMargin = Ui.dp(context, 16)
         })
 
-        val bookPlates = MonthlyPlates.load(context, summary.monthKey)
+        val bookPlates = MonthlyPlates.loadWithSpecs(context, summary.monthKey, monthSpecs)
         col.addView(Ui.capsLabel(context, "The 5 Monthly Stamps", if (bookPlates.hasExLibris) Ui.GOLD else Ui.SAGE, 9f))
         val platesRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -508,7 +513,7 @@ class BookViewerView(
         }
 
         val keptIds = ArchiveStore.keptForMonth(context, summary.monthKey)
-        val keptSpecsAll = StampSpecs.monthSpecs(context, summary.monthKey)
+        val keptSpecsAll = monthSpecs
         val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
         val closedMonth = summary.monthKey < currentMonthKey
         if (!(closedMonth && keptIds.isEmpty())) {

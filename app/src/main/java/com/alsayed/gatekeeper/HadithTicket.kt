@@ -412,16 +412,6 @@ object HadithTicket {
             )
         }
         refreshFavStyle(Prefs.isFavoriteHadith(activity, activeEntry.id))
-        favBtn.setOnClickListener {
-            IconAnim.tapBounce(favBtn)
-            val nowSaved = Prefs.toggleFavoriteHadith(activity, activeEntry.id)
-            refreshFavStyle(nowSaved)
-            Toast.makeText(
-                activity,
-                if (nowSaved) "Saved to Favorites (shown on Hold screens)" else "Removed from Favorites",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
         val modeRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
 
         val headerRow = LinearLayout(activity).apply {

@@ -1398,11 +1398,13 @@ class SessionActivity : Activity() {
         handler.removeCallbacks(flowTick)
         SessionAlarm.cancelPauseNudge(this)
         SessionCountdownNotifier.cancelPauseNudge(this)
+        DndSync.restoreIfNeeded(this)
         val plan = Prefs.finishFlowSessionPendingBreak(this)
         flowSceneRef?.stopAnimating()
         flowSceneRef = null
         sceneView = null
         if (plan == null) {
+            SessionCountdownNotifier.cancel(this)
             Toast.makeText(this, "Nothing to log yet", Toast.LENGTH_SHORT).show()
             returnToFocusTab()
         } else {
@@ -1913,15 +1915,22 @@ class SessionActivity : Activity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        val banner = buildDispatchMomentBanner()
+        if (banner != null) {
+            view.setDispatchBanner(banner)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                host.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            } else {
+                host.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            }
+        }
         setContentView(host)
-        Ui.applyStatusBarInset(host)
-        showDispatchMoment(host)
     }
 
-    private fun showDispatchMoment(host: FrameLayout) {
+    private fun buildDispatchMomentBanner(): View? {
         val pending = ArchiveStore.pendingCount(this)
         val (lastAt, lastLabel) = ArchiveStore.lastEarnedSummary(this)
-        if (pending <= 0 || System.currentTimeMillis() - lastAt > 180_000L) return
+        if (pending <= 0 || System.currentTimeMillis() - lastAt > 180_000L) return null
         val dark = sessionIsDark()
         val chip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1957,20 +1966,10 @@ class SessionActivity : Activity() {
                 }))
             })
         }
-        host.addView(
-            chip,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = Ui.dp(this@SessionActivity, 12)
-            }
-        )
         chip.alpha = 0f
-        chip.translationY = -Ui.dpf(this@SessionActivity, 10f)
+        chip.translationY = Ui.dpf(this@SessionActivity, 8f)
         chip.animate().alpha(1f).translationY(0f).setDuration(300L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            host.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-        } else {
-            host.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        }
+        return chip
     }
 
     private fun showBreakScreen() {

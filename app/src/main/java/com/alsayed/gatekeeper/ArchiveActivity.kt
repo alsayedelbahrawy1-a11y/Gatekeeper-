@@ -33,6 +33,7 @@ class ArchiveActivity : Activity() {
     private var openBookPage = 0
     private var sheetPick: String? = null
     private var lastSig = ""
+    private var savedShelfScrollX = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +44,7 @@ class ArchiveActivity : Activity() {
         if (selectedBookKey.isBlank()) selectedBookKey = selectedMonthKey
         openBookKey = savedInstanceState?.getString(STATE_OPEN_BOOK_KEY)
         openBookPage = savedInstanceState?.getInt(STATE_OPEN_BOOK_PAGE, 0) ?: 0
+        savedShelfScrollX = savedInstanceState?.getInt(STATE_SHELF_SCROLL_X, -1) ?: -1
         render()
     }
 
@@ -52,6 +54,7 @@ class ArchiveActivity : Activity() {
         outState.putString(STATE_BOOK_KEY, selectedBookKey)
         outState.putString(STATE_OPEN_BOOK_KEY, openBookKey)
         outState.putInt(STATE_OPEN_BOOK_PAGE, openBookPage)
+        outState.putInt(STATE_SHELF_SCROLL_X, savedShelfScrollX)
     }
 
     @Deprecated("Deprecated in Java")
@@ -224,21 +227,26 @@ class ArchiveActivity : Activity() {
             ?: BookShelfStore.loadSummary(this, selectedMonthKey)
 
         // Realistic standing hardcover bookcase (horizontally scrollable if > 4 volumes)
+        lateinit var shelfScroll: HorizontalScrollView
         val shelfView = BookShelfView(this).apply {
             setData(shelfBooks, selectedBook.monthKey)
             onSelectBook = { key ->
                 if (selectedBookKey != key) {
+                    savedShelfScrollX = shelfScroll.scrollX
                     selectedBookKey = key
                     selectedMonthKey = key
                     render()
                 }
             }
         }
-        val shelfScroll = HorizontalScrollView(this).apply {
+        shelfScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
             addView(shelfView)
-            post { fullScroll(View.FOCUS_RIGHT) }
+            setOnScrollChangeListener { _, scrollX, _, _, _ -> savedShelfScrollX = scrollX }
+            post {
+                if (savedShelfScrollX >= 0) scrollTo(savedShelfScrollX, 0) else fullScroll(View.FOCUS_RIGHT)
+            }
         }
         val shelfFrame = FrameLayout(this).apply {
             background = Ui.roundRect(0xFF0A0908.toInt(), Ui.dpf(this@ArchiveActivity, 14f), Ui.LINE, hairline())
@@ -353,7 +361,6 @@ class ArchiveActivity : Activity() {
             bottomMargin = Ui.dp(this@ArchiveActivity, 12)
         })
 
-        // Temporary direct link to recent specimens until Batch 3 wires inside-book browsing
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -364,7 +371,7 @@ class ArchiveActivity : Activity() {
                 startActivity(Intent(this@ArchiveActivity, StampSpecimenActivity::class.java))
             }
             addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
-                text = "Recent Specimen Sheet (last 12 sessions)"
+                text = "All Recent Specimens (last 12)"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12f
                 setTextColor(Ui.TEXT)
@@ -706,5 +713,6 @@ class ArchiveActivity : Activity() {
         private const val STATE_BOOK_KEY = "archive_book_key"
         private const val STATE_OPEN_BOOK_KEY = "archive_open_book_key"
         private const val STATE_OPEN_BOOK_PAGE = "archive_open_book_page"
+        private const val STATE_SHELF_SCROLL_X = "archive_shelf_scroll_x"
     }
 }

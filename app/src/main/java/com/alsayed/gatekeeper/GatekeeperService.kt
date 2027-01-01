@@ -208,7 +208,7 @@ class GatekeeperService : AccessibilityService() {
         handler.post(syncRunnable)
         val now = System.currentTimeMillis()
         val anyActive = Prefs.getBlockedPackages(this).any { Prefs.getExpiry(this, it) > now }
-        if (anyActive || Prefs.sessionAlertWatch(this)) {
+        if (anyActive || Prefs.sessionAlertWatch(this) || Prefs.isFlowActive(this)) {
             tickerRunning = true
             handler.post(tickerRunnable)
         }

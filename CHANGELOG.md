@@ -2,6 +2,16 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.19 - 2027-01-01
+- The app ticker keeps running during a Flow session, so a granted app's countdown does not freeze at zero.
+- When a session has finished and the break has not started, a blocked app now opens a lock screen that says Break waiting, with Open Session and Home, instead of letting the app through.
+- The new-stamp chip is a fixed banner in the session done screen rather than an overlay floating over the content.
+- The archive shelf keeps its scroll position across a re-render or a rotation, and the specimen link reads All Recent Specimens (last 12).
+- The dispatch envelope no longer mounts by itself after three seconds: a Mount now button mounts it and plays the sound, and imperforate proofs get their own badge and label.
+- The weekly digest always prints on the dark desk, and the receipt's weekly view keeps its date row, hides the seal card, and says Today sealed and Seal today.
+- A session that crosses midnight is judged clean against both days, and the month sheet counts check-ins across the month boundary.
+- Today refreshes when the daily goal, the session sound, or the day's blocks and passes change.
+- Small fixes: month stamp specs load once and are reused, markdown fences and bold are stripped from the gatekeeper's reply, the duplicate favourite listener is gone, and every month of the year gets a shelf slot even when empty.
 ## 7.6.18 - 2027-01-01
 - The app rotates: Today, the Archive, the specimen sheet and the trophy inspector are free to turn, while onboarding, the block screen and the dispatch screen stay portrait on purpose.
 - Sizes come from three dimens files (default, landscape, sw600dp), so horizontal padding, the shelf height, the session clock and the session mark follow the screen instead of a fixed number.

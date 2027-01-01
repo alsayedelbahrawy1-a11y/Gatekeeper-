@@ -1772,9 +1772,10 @@ object Prefs {
     /** هل الجلسة دي عدّت من غير أي محاولة فتح لتطبيق محجوب؟ */
     private fun sessionWasClean(c: Context, endAt: Long, minutes: Int): Boolean {
         val from = endAt - minutes.coerceAtLeast(1) * 60_000L
-        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(endAt))
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dates = setOf(fmt.format(Date(from)), fmt.format(Date(endAt)))
         return try {
-            HistoryStore.checkInsForDate(c, date).none { it.timestamp in from..endAt }
+            HistoryStore.checkInsForDates(c, dates).none { it.timestamp in from..endAt }
         } catch (_: Throwable) {
             true
         }

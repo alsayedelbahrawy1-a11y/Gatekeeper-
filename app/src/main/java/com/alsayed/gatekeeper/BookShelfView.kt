@@ -169,9 +169,7 @@ object BookShelfStore {
         for (m in 1..12) {
             val key = String.format(Locale.US, "%04d-%02d", year, m)
             val existing = byKey[key]
-            if (existing != null && existing.stampCount > 0) {
-                out.add(existing)
-            } else if (existing != null) {
+            if (existing != null) {
                 out.add(existing)
             } else {
                 val probe = loadSummary(context, key)

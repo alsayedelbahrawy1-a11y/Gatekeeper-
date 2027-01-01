@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.10 - 2027-01-01
+- Today is lighter: the Archive card, the morning briefing card, the contract card and the unlabelled contour picture are gone from it. The library card now lives in Stats.
+- The ring speaks plainly: faded with your goal when nothing is logged yet, the real fraction while you work, "Goal reached" when you get there.
+- The pace line compares you with the same time of day last week rather than the whole of last week, and when it cannot compare it just states last week's number.
+- The week tag shows the seven-day total when the selected day is empty.
+- The check-ins card collapses to a single line when nothing happened, with the streak line inside it.
+- The start button on Today now opens the Focus tab when no session is running, instead of starting an empty one.
+- The daily hadith is still the last card on Today, unchanged.
 ## 7.6.9 - 2027-01-01
 - The last tab is now Ledger instead of Passport, and the lifetime trophies moved out of the fixed header into it.
 - Receipt paper colours are no longer unlockables, since the paper is chosen automatically from your goal now.

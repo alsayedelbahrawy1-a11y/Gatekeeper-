@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='72' versionName='7.6.9'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='73' versionName='7.6.10'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -124,7 +124,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "The Obsidian Archive" "Sealed Dispatch" "Shield Bounty" "Draft" "catalog.json" "Seal Day" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "Insights" "+5m focus" "Receipts" "Weekly Digest" "WEEKLY DIGEST" "Sealed Dispatch" "Shield Bounty" "Draft" "catalog.json" "Seal Day" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,11 +157,15 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.9
-          name: Awareness 7.6.9 Ledger
+          tag_name: v7.6.10
+          name: Awareness 7.6.10 Today
           body: |
-            نسخة 7.6.9: آخر تبويب بقى Ledger.
-            - **Ledger:** تبويب Passport بقى Ledger، وجواه التذكارات الحقيقية: ميداليات، مش كروت.
-            - **بلا أقفال ورق:** ألوان ورق الإيصال مبقتش مكافآت تتفتح، لأن الورق بقى تلقائي بنسبة هدفك.
-            - **التذكارات:** التذكارات بقت في مكان واحد بدل ما تكون فوق كل الصفحات.
+            نسخة 7.6.10: شاشة اليوم اتظبطت.
+            - **شيلنا اللي مش محتاجه:** كارت الأرشيف، و«صباح الخير» بالصدى، وكارت عقد الصبح، والصورة اللي كانت تحت كارت الأرشيف. كلهم اتشالوا من شاشة اليوم.
+            - **الحلقة بقت تتكلم:** لو لسه مفيش تركيز، بتظهر باهتة ومكتوب «هدفك». لو في تركيز، بتقول «X من Y». ولو وصلت الهدف، «الهدف اتحقق».
+            - **إيقاعك:** بقى يقارنك بنفس الوقت من الأسبوع اللي فات، مش باليوم كله. لو مفيش مقارنة، بيقولك رقم الأسبوع اللي فات وبس.
+            - **الأسبوع:** تاج الأسبوع بقى يقول إجمالي السبعة أيام بدل يوم واحد فاضي.
+            - **العدادات:** كارت التسجيل بقى سطر واحد لما مفيش حاجة، وسطر السلسلة بقى جوه نفس الكارت.
+            - **زر البدء:** لو مفيش جلسة شغالة، بياخدك لتاب Focus بدل ما يفتح جلسة فاضية.
+            - **المكتبة:** كارت المكتبة انتقل لتاب Stats. والحديث اليومي فضل آخر كارت في شاشة اليوم زي ما هو.
           files: app/build/outputs/apk/debug/app-debug.apk

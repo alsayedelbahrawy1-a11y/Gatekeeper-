@@ -93,20 +93,13 @@ data class PassportStamp(
     val unlockedAtMs: Long
 )
 
-data class MorningContract(
-    val date: String,
-    val title: String,
-    val progress: Int,
-    val target: Int,
-    val completed: Boolean,
-    val claimed: Boolean
-)
-
 data class GhostPace(
     val todayMinutes: Int,
     val lastWeekMinutes: Int,
     val deltaMinutes: Int,
-    val lastWeekLabel: String
+    val lastWeekLabel: String,
+    val lastWeekFullDayMinutes: Int = lastWeekMinutes,
+    val hasSameTimeBaseline: Boolean = false
 )
 
 data class TearResult(
@@ -156,7 +149,6 @@ object ArchiveStore {
         var lastEarnedLabel: String = "",
         var legacySkyMigrated: Boolean = false,
         var welcomeGranted: Boolean = false,
-        val contractClaimedDates: MutableSet<String> = HashSet(),
         val sealedDates: MutableSet<String> = HashSet(),
         val mountedStamps: MutableMap<String, Long> = LinkedHashMap(),
         val keptSpecimens: MutableMap<String, MutableList<String>> = LinkedHashMap(),
@@ -233,7 +225,7 @@ object ArchiveStore {
         rollDailyCounters(st)
         val today = todayKey()
         val keptSig = st.keptSpecimens.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value.joinToString(".")}" }
-        "${st.unlocked.size}|${st.dispatches.size}|${st.mountedStamps.size}|${st.stampedGrades.size}|${st.closedMonthTiers.size}|$keptSig|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
+        "${st.unlocked.size}|${st.dispatches.size}|${st.mountedStamps.size}|${st.stampedGrades.size}|${st.closedMonthTiers.size}|$keptSig|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.sealedDates}"
     }
 
     fun pendingDispatches(context: Context): List<PendingDispatch> = synchronized(lock) {
@@ -335,38 +327,6 @@ object ArchiveStore {
         }
     }
 
-    fun morningContract(context: Context): MorningContract {
-        val today = todayKey()
-        val claimed = synchronized(lock) { today in loadLocked(context).contractClaimedDates }
-        val kind = kotlin.math.abs(today.hashCode()) % 3
-        val focusToday = Prefs.focusMinutesToday(context)
-        val goalHalf = (Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it } / 2).coerceAtLeast(30)
-        return when (kind) {
-            0 -> {
-                val target = 45
-                MorningContract(today, "Focus 45m today", focusToday.coerceAtMost(target), target, focusToday >= target, claimed)
-            }
-            1 -> {
-                val defs = deflectionsToday(context)
-                val target = 3
-                MorningContract(today, "3 clean holds on Block screen", defs.coerceAtMost(target), target, defs >= target, claimed)
-            }
-            else -> MorningContract(today, "Reach ${Ui.formatDuration(goalHalf)} focus", focusToday.coerceAtMost(goalHalf), goalHalf, focusToday >= goalHalf, claimed)
-        }
-    }
-
-    fun claimMorningContract(context: Context): PendingDispatch? {
-        val contract = morningContract(context)
-        if (!contract.completed || contract.claimed) return null
-        synchronized(lock) {
-            val st = loadLocked(context)
-            if (st.contractClaimedDates.add(contract.date)) {
-                saveLocked(context, st)
-            }
-        }
-        return null
-    }
-
     fun isDaySealed(context: Context, date: String): Boolean = synchronized(lock) {
         date in loadLocked(context).sealedDates
     }
@@ -382,16 +342,52 @@ object ArchiveStore {
     }
 
     fun ghostPaceToday(context: Context): GhostPace {
-        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -7) }
-        val prevKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
-        val prevLbl = SimpleDateFormat("EEE", Locale.US).format(cal.time)
+        val now = Calendar.getInstance()
+        val prevDay = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -7) }
+        val prevKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(prevDay.time)
+        val prevLbl = SimpleDateFormat("EEE", Locale.US).format(prevDay.time)
         val todayMin = Prefs.focusMinutesToday(context)
-        val prevMin = try {
+        val prevFullMin = try {
             HistoryStore.dayStatsForDate(context, prevKey).focusMinutes
         } catch (_: Throwable) {
             0
         }
-        return GhostPace(todayMin, prevMin, todayMin - prevMin, prevLbl)
+        val prevCutoffMs = prevDay.timeInMillis
+        val prevDayStartMs = (prevDay.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val prevSessions = try {
+            HistoryStore.sessionsForDate(context, prevKey)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val hasSessions = prevSessions.isNotEmpty()
+        val prevByNowMin = if (hasSessions) {
+            var sum = 0
+            for (s in prevSessions) {
+                val endMs = s.timestamp
+                val startMs = endMs - s.minutes * 60_000L
+                val overlapStart = maxOf(startMs, prevDayStartMs)
+                val overlapEnd = minOf(endMs, prevCutoffMs)
+                if (overlapEnd > overlapStart) {
+                    sum += ((overlapEnd - overlapStart) / 60_000L).toInt().coerceAtMost(s.minutes)
+                }
+            }
+            sum.coerceAtMost(if (prevFullMin > 0) prevFullMin else sum)
+        } else {
+            0
+        }
+        return GhostPace(
+            todayMinutes = todayMin,
+            lastWeekMinutes = if (hasSessions) prevByNowMin else 0,
+            deltaMinutes = if (hasSessions) todayMin - prevByNowMin else 0,
+            lastWeekLabel = prevLbl,
+            lastWeekFullDayMinutes = prevFullMin,
+            hasSameTimeBaseline = hasSessions
+        )
     }
 
     fun recordDraftSketch(
@@ -1018,10 +1014,6 @@ object ArchiveStore {
         put("legacySkyMigrated", st.legacySkyMigrated)
         put("welcomeGranted", st.welcomeGranted)
 
-        val ccArr = JSONArray()
-        for (d in st.contractClaimedDates.toList().takeLast(60)) ccArr.put(d)
-        put("contractDates", ccArr)
-
         val sdArr = JSONArray()
         for (d in st.sealedDates.toList().takeLast(120)) sdArr.put(d)
         put("sealedDates", sdArr)
@@ -1114,12 +1106,6 @@ object ArchiveStore {
             legacySkyMigrated = obj.optBoolean("legacySkyMigrated", false),
             welcomeGranted = obj.optBoolean("welcomeGranted", (obj.optJSONArray("unlocked")?.length() ?: 0) > 0)
         )
-        obj.optJSONArray("contractDates")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val d = arr.optString(i, "")
-                if (d.isNotBlank()) st.contractClaimedDates.add(d)
-            }
-        }
         obj.optJSONArray("sealedDates")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val d = arr.optString(i, "")

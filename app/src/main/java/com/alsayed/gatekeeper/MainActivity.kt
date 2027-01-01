@@ -1056,9 +1056,12 @@ class MainActivity : Activity() {
             TODAY_TAB -> {
                 val (permsReady, permsTotal) = permissionsProgress()
                 val activeUnlocks = selectedPackages.count { Prefs.getExpiry(this, it) > now }
+                val cal = Calendar.getInstance()
+                val quarterBucket = cal.get(Calendar.HOUR_OF_DAY) * 4 + cal.get(Calendar.MINUTE) / 15
                 listOf(
                     TAB_LAYOUT_REV,
                     today,
+                    quarterBucket,
                     themeKey,
                     Prefs.focusMinutesToday(this),
                     Prefs.blocksToday(this),
@@ -1076,8 +1079,7 @@ class MainActivity : Activity() {
                     Prefs.isBreakActive(this),
                     Prefs.pendingBreakPlan(this) != null,
                     permsReady,
-                    permsTotal,
-                    ArchiveStore.signature(this)
+                    permsTotal
                 ).joinToString("|")
             }
             FOCUS_TAB -> listOf(
@@ -1314,6 +1316,7 @@ class MainActivity : Activity() {
         val ring = RingMeterView(act)
         ring.setProgress(ratio, animate = true)
         ringFrame.addView(ring, FrameLayout.LayoutParams(ringSize, ringSize))
+        val isZeroFocus = focusMin == 0
 
         val pctRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1322,7 +1325,8 @@ class MainActivity : Activity() {
                 text = pct.toString()
                 typeface = Ui.SERIF
                 textSize = 44f
-                setTextColor(Ui.TEXT)
+                setTextColor(if (isZeroFocus) Ui.MUTED else Ui.TEXT)
+                alpha = if (isZeroFocus) 0.62f else 1f
                 includeFontPadding = false
             })
             addView(pctNumberTv)
@@ -1331,7 +1335,8 @@ class MainActivity : Activity() {
                 text = "%"
                 typeface = Ui.SERIF
                 textSize = 20f
-                setTextColor(Ui.SAGE)
+                setTextColor(if (isZeroFocus) Ui.DIM else Ui.SAGE)
+                alpha = if (isZeroFocus) 0.62f else 1f
                 setPadding(Ui.dp(act, 2), Ui.dp(act, 5), 0, 0)
             }))
         }
@@ -1341,7 +1346,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             addView(pctRow)
             addView(Ui.noBreak(TextView(act).apply {
-                text = if (pct >= 100) "Goal reached" else "${Ui.formatDuration(focusMin)} of ${Ui.formatDuration(goalMin)}"
+                text = when {
+                    pct >= 100 -> "Goal reached"
+                    isZeroFocus -> "${Ui.formatDuration(goalMin)} goal"
+                    else -> "${Ui.formatDuration(focusMin)} of ${Ui.formatDuration(goalMin)}"
+                }
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11.5f
                 setTextColor(if (pct >= 100) Ui.GREEN else Ui.MUTED)
@@ -1355,33 +1364,41 @@ class MainActivity : Activity() {
         )
         pinnedTop.addView(ringFrame)
 
-        val splitRow = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            addView(Ui.dotLabel(act, Ui.SAGE, "${Ui.formatDuration(todayFocusFromWeek)} focused", Ui.TEXT, 12f))
-            addView(TextView(act).apply {
-                text = "\u00B7"
-                setTextColor(Ui.DIM)
-                setPadding(Ui.dp(act, 10), 0, Ui.dp(act, 10), 0)
-            })
-            addView(Ui.dotLabel(act, Ui.ALLOW, "${Ui.formatDuration(todayPassMinutes)} allowed", Ui.TEXT, 12f))
+        if (todayFocusFromWeek > 0 || todayPassMinutes > 0) {
+            val splitRow = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                if (todayFocusFromWeek > 0) {
+                    addView(Ui.dotLabel(act, Ui.SAGE, "${Ui.formatDuration(todayFocusFromWeek)} focused", Ui.TEXT, 12f))
+                    addView(TextView(act).apply {
+                        text = "\u00B7"
+                        setTextColor(Ui.DIM)
+                        setPadding(Ui.dp(act, 10), 0, Ui.dp(act, 10), 0)
+                    })
+                }
+                addView(Ui.dotLabel(act, Ui.ALLOW, "${Ui.formatDuration(todayPassMinutes)} allowed", Ui.TEXT, 12f))
+            }
+            pinnedTop.addView(splitRow, cardLp(6))
         }
-        pinnedTop.addView(splitRow, cardLp(6))
 
         val ghost = ArchiveStore.ghostPaceToday(act)
-        if (ghost.lastWeekMinutes > 0 || ghost.todayMinutes > 0) {
-            val ahead = ghost.deltaMinutes >= 0
-            val ghostTxt = when {
-                ghost.lastWeekMinutes == 0 -> "Setting pace vs last ${ghost.lastWeekLabel}"
-                ahead -> "\u25B2 +${Ui.formatDuration(ghost.deltaMinutes)} ahead of last ${ghost.lastWeekLabel}"
-                else -> "${Ui.formatDuration(-ghost.deltaMinutes)} behind last ${ghost.lastWeekLabel}"
+        val (ghostTxt, ghostCol) = when {
+            ghost.hasSameTimeBaseline && ghost.lastWeekMinutes > 0 && ghost.todayMinutes > 0 -> when {
+                ghost.deltaMinutes > 0 -> "\u25B2 +${Ui.formatDuration(ghost.deltaMinutes)} ahead of last ${ghost.lastWeekLabel} by now" to Ui.GOLD
+                ghost.deltaMinutes == 0 -> "On pace with last ${ghost.lastWeekLabel} by now" to Ui.SAGE
+                else -> "${Ui.formatDuration(-ghost.deltaMinutes)} behind last ${ghost.lastWeekLabel} by now" to Ui.MUTED
             }
+            ghost.lastWeekFullDayMinutes > 0 -> "Last ${ghost.lastWeekLabel} \u00B7 ${Ui.formatDuration(ghost.lastWeekFullDayMinutes)} total" to Ui.MUTED
+            ghost.todayMinutes > 0 -> "Setting pace vs last ${ghost.lastWeekLabel}" to Ui.MUTED
+            else -> "" to Ui.MUTED
+        }
+        if (ghostTxt.isNotEmpty()) {
             pinnedTop.addView(Ui.noBreak(TextView(act).apply {
                 text = ghostTxt
                 typeface = Ui.SANS_MEDIUM
                 textSize = 11f
                 gravity = Gravity.CENTER
-                setTextColor(if (ahead) Ui.GOLD else Ui.MUTED)
+                setTextColor(ghostCol)
             }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = Ui.dp(act, 8)
             })
@@ -1408,7 +1425,7 @@ class MainActivity : Activity() {
             }
         } else {
             Ui.creamButton(act, ctaLabel, IconKind.STOPWATCH) {
-                startActivity(Intent(act, SessionActivity::class.java))
+                selectTab(FOCUS_TAB, smooth = true)
             }
         }
         sessionCtaTextRef = sessionBtn.getChildAt(1) as? TextView
@@ -1604,10 +1621,11 @@ class MainActivity : Activity() {
                 setPadding(0, 0, 0, Ui.dp(act, 12))
                 addView(Ui.capsLabel(act, "This Week", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(Ui.noBreak(TextView(act).apply {
-                    text = if (hasAnyFocus && selDay != null) {
-                        "${Ui.dayNameLabel(selDay.date)}: ${Ui.formatDuration(selDay.focusMinutes)}"
-                    } else {
-                        "Just getting started"
+                    text = when {
+                        !hasAnyFocus || selDay == null -> "Just getting started"
+                        safeSel == week.lastIndex && selDay.focusMinutes == 0 ->
+                            "${Ui.formatDuration(week.sumOf { it.focusMinutes })} \u00B7 7d"
+                        else -> "${Ui.dayNameLabel(selDay.date)}: ${Ui.formatDuration(selDay.focusMinutes)}"
                     }
                     typeface = Ui.SANS_MEDIUM
                     textSize = 11.5f
@@ -1621,210 +1639,119 @@ class MainActivity : Activity() {
                 })
             }
         }
-        val mountedMonth = ArchiveStore.mountedThisMonth(act)
-        val pendingDispatches = ArchiveStore.pendingCount(act)
-        val deflectionsToday = ArchiveStore.deflectionsToday(act)
-        val currentRelief = ArchiveStore.getWeeklyRelief(act, 0)
-        val archiveCard = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(
-                act,
-                if (pendingDispatches > 0) Ui.GOLD_SOFT else Ui.SURFACE,
-                22,
-                if (pendingDispatches > 0) Ui.GOLD_BORDER else Ui.LINE
-            )
-            setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 14))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                IconAnim.tapBounce(this)
-                if (pendingDispatches > 0) {
-                    startActivity(Intent(this@MainActivity, DispatchActivity::class.java))
-                } else {
-                    startActivity(Intent(this@MainActivity, ArchiveActivity::class.java))
-                }
-            }
-        }
-        archiveCard.addView(LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(MeridianMarkView(act, if (pendingDispatches > 0) MeridianState.COMPLETE else MeridianState.IDLE, 0.8f), LinearLayout.LayoutParams(Ui.dp(act, 26), Ui.dp(act, 26)).apply {
-                marginEnd = Ui.dp(act, 10)
-            })
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(Ui.noBreak(TextView(act).apply {
-                    text = if (pendingDispatches > 0) "$pendingDispatches Sealed Dispatch${if (pendingDispatches == 1) "" else "es"}" else "The Obsidian Archive"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13.5f
-                    setTextColor(if (pendingDispatches > 0) Ui.GOLD else Ui.TEXT)
-                }))
-                addView(Ui.noBreak(TextView(act).apply {
-                    text = if (pendingDispatches > 0) {
-                        "Tap to mount \u00B7 $mountedMonth stamped this month"
-                    } else {
-                        "$mountedMonth stamped this month \u00B7 this week's contour is live"
-                    }
-                    typeface = Ui.SANS
-                    textSize = 11f
-                    setTextColor(Ui.MUTED)
-                }))
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, if (pendingDispatches > 0) Ui.GOLD else Ui.DIM, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)))
-        })
-        val liveContourBox = FrameLayout(act).apply {
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 12f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
-            clipToOutline = true
-        }
-        liveContourBox.addView(ReliefAtlasView(act).apply {
-            setRelief(currentRelief)
-        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 64)))
-        archiveCard.addView(liveContourBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 64)).apply {
-            topMargin = Ui.dp(act, 10)
-        })
-        body.addView(archiveCard, cardLp(14))
-        MorningBriefing.card(act) { e ->
-            startActivity(Intent(act, SessionActivity::class.java).apply {
-                putExtra(SessionActivity.EXTRA_START_TASK, e.task)
-            })
-        }?.let { body.addView(it, cardLp(14)) }
-
-        val contract = ArchiveStore.morningContract(act)
-        val contractCard = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(act, if (contract.completed && !contract.claimed) Ui.GOLD_SOFT else Ui.SURFACE, 20, if (contract.completed && !contract.claimed) Ui.GOLD_BORDER else Ui.LINE)
-            setPadding(Ui.dp(act, 16), Ui.dp(act, 13), Ui.dp(act, 16), Ui.dp(act, 13))
-            isClickable = contract.completed && !contract.claimed
-            setOnClickListener {
-                if (contract.completed && !contract.claimed) {
-                    ArchiveStore.claimMorningContract(act)
-                    refreshTab(TODAY_TAB)
-                }
-            }
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(Ui.capsLabel(act, "Today\u2019s Contract", if (contract.completed) Ui.GOLD else Ui.SAGE, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(act).apply {
-                    text = when {
-                        contract.claimed -> "DONE"
-                        contract.completed -> "MARK DONE"
-                        else -> "${contract.progress}/${contract.target}"
-                    }
-                    typeface = Ui.MONO
-                    textSize = 10f
-                    setTextColor(if (contract.completed) Ui.GOLD else Ui.MUTED)
-                }))
-            })
-            addView(TextView(act).apply {
-                text = contract.title
-                typeface = Ui.SANS_MEDIUM
-                textSize = 13.5f
-                setTextColor(Ui.TEXT)
-                setPadding(0, Ui.dp(act, 4), 0, 0)
-            })
-        }
-        body.addView(contractCard, cardLp(14))
 
         body.addView(weekCard, cardLp(14))
 
         val streak = Prefs.streakCount(act)
-        val attemptsCard = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(act, Ui.SURFACE, 22)
-            setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16))
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, Ui.dp(act, 12))
-                addView(Ui.capsLabel(act, "Check-Ins Today", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(act).apply {
-                    text = "${Ui.formatDuration(todayPassMinutes)} allowed"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 11.5f
-                    setTextColor(Ui.ALLOW)
-                }))
+        val blocksToday = Prefs.blocksToday(act)
+        val passesToday = Prefs.passesToday(act)
+        val streakSecured = focusMin >= Prefs.STREAK_MIN_MINUTES
+        val shieldLbl = if (Prefs.isRestShieldReady(act)) "Rest shield 1/1" else "Rest shield used"
+        val streakTitle = if (streak > 0) "$streak-day streak" else shieldLbl
+        val streakSub = when {
+            streakSecured -> "Active today (${Ui.formatDuration(focusMin)}) \u00B7 $shieldLbl"
+            streak > 0 && focusMin == 0 -> "${Prefs.STREAK_MIN_MINUTES}m active day \u00B7 $shieldLbl"
+            streak > 0 -> "$focusMin/${Prefs.STREAK_MIN_MINUTES}m today \u00B7 $shieldLbl"
+            focusMin == 0 -> "${Prefs.STREAK_MIN_MINUTES}m starts a run"
+            else -> "$focusMin/${Prefs.STREAK_MIN_MINUTES}m today"
+        }
+        val streakFooter = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                VectorIconView(act, IconKind.FLAME, if (streak > 0) Ui.AMBER else Ui.DIM, strokeDp = 1.9f),
+                LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)).apply {
+                    marginEnd = Ui.dp(act, 7)
+                }
+            )
+            val streakCol = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            streakCol.addView(Ui.singleLineEllipsize(TextView(act).apply {
+                text = streakTitle
+                typeface = Ui.SANS_MEDIUM
+                textSize = 13f
+                setTextColor(Ui.TEXT)
+            }))
+            streakCol.addView(Ui.singleLineEllipsize(TextView(act).apply {
+                text = streakSub
+                typeface = Ui.SANS
+                textSize = 11f
+                setTextColor(if (streakSecured) Ui.GREEN else Ui.MUTED)
+            }))
+            addView(streakCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(act, 8)
             })
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(LinearLayout(act).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(TextView(act).apply {
-                        text = Prefs.blocksToday(act).toString()
-                        typeface = Ui.SERIF
-                        textSize = 34f
-                        setTextColor(Ui.TEXT)
-                    })
-                    addView(Ui.dotLabel(act, Ui.RED, "Held back", Ui.MUTED, 12f))
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.noBreak(TextView(act).apply {
+                text = "See stats \u2192"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 12f
+                setTextColor(Ui.SAGE)
+                isClickable = true
+                setOnClickListener {
+                    resetStatsStack()
+                    selectTab(STATS_TAB, smooth = true)
+                }
+            }))
+        }
 
-                addView(View(act).apply {
-                    setBackgroundColor(Ui.LINE_STRONG)
-                }, LinearLayout.LayoutParams(Ui.dp(act, 1).coerceAtLeast(1), Ui.dp(act, 44)))
-
+        val attemptsCard = if (blocksToday > 0 || passesToday > 0) {
+            LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(act, Ui.SURFACE, 22)
+                setPadding(Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16))
                 addView(LinearLayout(act).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(Ui.dp(act, 18), 0, 0, 0)
-                    addView(TextView(act).apply {
-                        text = Prefs.passesToday(act).toString()
-                        typeface = Ui.SERIF
-                        textSize = 34f
-                        setTextColor(Ui.TEXT)
-                    })
-                    addView(Ui.dotLabel(act, Ui.SAGE, "Passes granted", Ui.MUTED, 12f))
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            })
-            addView(Ui.divider(act, 12))
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(
-                    VectorIconView(act, IconKind.FLAME, Ui.AMBER, strokeDp = 1.9f),
-                    LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)).apply {
-                        marginEnd = Ui.dp(act, 7)
-                    }
-                )
-                val streakSecured = focusMin >= Prefs.STREAK_MIN_MINUTES
-                val shieldLbl = if (Prefs.isRestShieldReady(act)) "Rest shield 1/1" else "Rest shield used"
-                val streakCol = LinearLayout(act).apply {
-                    orientation = LinearLayout.VERTICAL
-                }
-                val streakTitleTv = TextView(act).apply {
-                    text = "$streak-day streak"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 13f
-                    setTextColor(Ui.TEXT)
-                }
-                Ui.singleLineEllipsize(streakTitleTv)
-                val streakSubTv = TextView(act).apply {
-                    text = if (streakSecured) {
-                        "Secured today (${focusMin}m) \u00B7 $shieldLbl"
-                    } else {
-                        "$focusMin/${Prefs.STREAK_MIN_MINUTES}m to keep streak \u00B7 $shieldLbl"
-                    }
-                    typeface = Ui.SANS
-                    textSize = 11f
-                    setTextColor(if (streakSecured) Ui.GREEN else Ui.MUTED)
-                }
-                Ui.singleLineEllipsize(streakSubTv)
-                streakCol.addView(streakTitleTv)
-                streakCol.addView(streakSubTv)
-                addView(streakCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = Ui.dp(act, 8)
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, 0, 0, Ui.dp(act, 12))
+                    addView(Ui.capsLabel(act, "Check-Ins Today", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.noBreak(TextView(act).apply {
+                        text = "${Ui.formatDuration(todayPassMinutes)} allowed"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 11.5f
+                        setTextColor(Ui.ALLOW)
+                    }))
                 })
-                addView(Ui.noBreak(TextView(act).apply {
-                    text = "See stats \u2192"
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 12f
-                    setTextColor(Ui.SAGE)
-                    isClickable = true
-                    setOnClickListener {
-                        resetStatsStack()
-                        selectTab(STATS_TAB, smooth = true)
-                    }
-                }))
-            })
+                addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(LinearLayout(act).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(TextView(act).apply {
+                            text = blocksToday.toString()
+                            typeface = Ui.SERIF
+                            textSize = 34f
+                            setTextColor(Ui.TEXT)
+                        })
+                        addView(Ui.dotLabel(act, Ui.RED, "Held back", Ui.MUTED, 12f))
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+                    addView(View(act).apply {
+                        setBackgroundColor(Ui.LINE_STRONG)
+                    }, LinearLayout.LayoutParams(Ui.dp(act, 1).coerceAtLeast(1), Ui.dp(act, 44)))
+
+                    addView(LinearLayout(act).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(Ui.dp(act, 18), 0, 0, 0)
+                        addView(TextView(act).apply {
+                            text = passesToday.toString()
+                            typeface = Ui.SERIF
+                            textSize = 34f
+                            setTextColor(Ui.TEXT)
+                        })
+                        addView(Ui.dotLabel(act, Ui.SAGE, "Passes granted", Ui.MUTED, 12f))
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                })
+                addView(Ui.divider(act, 12))
+                addView(streakFooter)
+            }
+        } else {
+            LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(act, Ui.SURFACE, 18)
+                setPadding(Ui.dp(act, 16), Ui.dp(act, 13), Ui.dp(act, 16), Ui.dp(act, 13))
+                addView(streakFooter)
+            }
         }
         body.addView(attemptsCard, cardLp(12))
 
@@ -2248,50 +2175,61 @@ class MainActivity : Activity() {
             addView(lifetimeSubTv)
         }
 
-        val archiveTile = LinearLayout(act).apply {
+        val mountedMonth = ArchiveStore.mountedThisMonth(act)
+        val pendingDispatches = ArchiveStore.pendingCount(act)
+        val libraryCard = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(act, Ui.GOLD_SOFT, 18, Ui.GOLD_BORDER)
-            setPadding(Ui.dp(act, 12), Ui.dp(act, 13), Ui.dp(act, 12), Ui.dp(act, 13))
+            background = Ui.cardBg(
+                act,
+                if (pendingDispatches > 0) Ui.GOLD_SOFT else Ui.SURFACE,
+                22,
+                if (pendingDispatches > 0) Ui.GOLD_BORDER else Ui.LINE
+            )
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 14))
             isClickable = true
             isFocusable = true
             setOnClickListener {
                 IconAnim.tapBounce(this)
-                startActivity(Intent(this@MainActivity, ArchiveActivity::class.java))
+                if (pendingDispatches > 0) {
+                    startActivity(Intent(this@MainActivity, DispatchActivity::class.java))
+                } else {
+                    startActivity(Intent(this@MainActivity, ArchiveActivity::class.java))
+                }
             }
-            addView(LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, Ui.dp(act, 9))
-                addView(FrameLayout(act).apply {
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 10f), Ui.GOLD_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
-                    addView(MeridianMarkView(act, MeridianState.COMPLETE, 1f), FrameLayout.LayoutParams(Ui.dp(act, 17), Ui.dp(act, 17), Gravity.CENTER))
-                }, LinearLayout.LayoutParams(Ui.dp(act, 30), Ui.dp(act, 30)))
-                addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
-                addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, Ui.GOLD, strokeDp = 2.0f), LinearLayout.LayoutParams(Ui.dp(act, 14), Ui.dp(act, 14)))
-            })
-            addView(Ui.singleLineEllipsize(TextView(act).apply {
-                text = "Archive"
-                typeface = Ui.SANS_MEDIUM
-                textSize = 13f
-                setTextColor(Ui.TEXT)
-            }))
-            addView(Ui.singleLineEllipsize(TextView(act).apply {
-                text = "${ArchiveStore.mountedThisMonth(act)} stamped"
-                typeface = Ui.MONO
-                textSize = 10.5f
-                setTextColor(Ui.GOLD)
-                setPadding(0, Ui.dp(act, 1), 0, 0)
-            }))
         }
+        libraryCard.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(MeridianMarkView(act, if (pendingDispatches > 0) MeridianState.COMPLETE else MeridianState.IDLE, 0.8f), LinearLayout.LayoutParams(Ui.dp(act, 26), Ui.dp(act, 26)).apply {
+                marginEnd = Ui.dp(act, 10)
+            })
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = if (pendingDispatches > 0) "$pendingDispatches Sealed Dispatch${if (pendingDispatches == 1) "" else "es"}" else "Library"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13.5f
+                    setTextColor(if (pendingDispatches > 0) Ui.GOLD else Ui.TEXT)
+                }))
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = if (pendingDispatches > 0) {
+                        "Tap to mount \u00B7 $mountedMonth stamped this month"
+                    } else {
+                        "$mountedMonth stamped this month"
+                    }
+                    typeface = Ui.SANS
+                    textSize = 11f
+                    setTextColor(Ui.MUTED)
+                }))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(VectorIconView(act, IconKind.CHEVRON_RIGHT, if (pendingDispatches > 0) Ui.GOLD else Ui.DIM, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(act, 16), Ui.dp(act, 16)))
+        })
+        body.addView(libraryCard, cardLp(12))
 
         body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(archiveTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 4) })
-            addView(receiptsTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = Ui.dp(act, 2)
-                marginEnd = Ui.dp(act, 2)
-            })
-            addView(activityLogTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 4) })
+            addView(receiptsTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 5) })
+            addView(activityLogTile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(act, 5) })
         }, cardLp(12))
 
         // Zone 3: Patterns · 30d (visual first, minimal words)

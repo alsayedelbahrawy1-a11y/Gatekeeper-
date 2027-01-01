@@ -707,7 +707,7 @@ class ArchiveActivity : Activity() {
                 bottomMargin = Ui.dp(this@ArchiveActivity, 8)
             })
         }
-        card.addView(Ui.creamButton(this, "Done") { dlg.dismiss() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)).apply {
+        card.addView(Ui.creamButton(this@ArchiveActivity, "Done") { dlg.dismiss() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)).apply {
             topMargin = Ui.dp(this@ArchiveActivity, 4)
         })
 

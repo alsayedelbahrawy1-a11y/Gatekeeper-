@@ -999,6 +999,42 @@ class SessionActivity : Activity() {
         }
     }
 
+    private fun buildFlowMetadataRow(textSizeSp: Float): LinearLayout {
+        val blocked = Prefs.getBlockedPackages(this).toList()
+        val metaCol = flowSubColor()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Ui.noBreak(TextView(this@SessionActivity).apply {
+                text = "Free session \u00B7 "
+                typeface = Ui.SANS_MEDIUM
+                textSize = textSizeSp
+                setTextColor(metaCol)
+            }))
+        }
+        blocked.take(2).forEachIndexed { idx, pkg ->
+            val iv = ImageView(this).apply {
+                setImageDrawable(Ui.safeAppIcon(this@SessionActivity, pkg))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            row.addView(iv, LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)).apply {
+                marginStart = if (idx > 0) Ui.dp(this@SessionActivity, -4) else 0
+            })
+        }
+        row.addView(Ui.noBreak(TextView(this).apply {
+            text = when {
+                blocked.isEmpty() -> "No apps"
+                blocked.size == 1 -> "1 app"
+                else -> "${blocked.size} apps"
+            }
+            typeface = Ui.SANS_MEDIUM
+            textSize = textSizeSp
+            setTextColor(metaCol)
+            setPadding(if (blocked.isEmpty()) 0 else Ui.dp(this@SessionActivity, 5), 0, 0, 0)
+        }))
+        return row
+    }
+
     private fun buildFlowPortrait(scene: FlowSceneView): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1013,18 +1049,12 @@ class SessionActivity : Activity() {
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
-                    text = "FLOW \u00B7 FREE SESSION"
+                    text = "Flow"
                     typeface = Ui.SERIF
-                    textSize = 22f
+                    textSize = 29f
                     setTextColor(sessionFgText())
                 }))
-                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
-                    text = "counting up \u00B7 apps locked"
-                    typeface = Ui.SANS
-                    textSize = 11.5f
-                    setTextColor(flowSubColor())
-                    setPadding(0, Ui.dp(this@SessionActivity, 2), 0, 0)
-                }))
+                addView(buildFlowMetadataRow(12f))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 10)
             })
@@ -1106,17 +1136,12 @@ class SessionActivity : Activity() {
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
-                    text = "FLOW \u00B7 FREE SESSION"
+                    text = "Flow"
                     typeface = Ui.SERIF
-                    textSize = 22f
+                    textSize = 24f
                     setTextColor(sessionFgText())
                 }))
-                addView(Ui.singleLineEllipsize(TextView(this@SessionActivity).apply {
-                    text = "counting up \u00B7 apps locked"
-                    typeface = Ui.SANS
-                    textSize = 11f
-                    setTextColor(flowSubColor())
-                }))
+                addView(buildFlowMetadataRow(11.5f))
             }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(LinearLayout(this@SessionActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1198,8 +1223,13 @@ class SessionActivity : Activity() {
         contentRoot = content
         content.isClickable = true
         content.setOnClickListener {
-            setChromeVisible(visible = true, animate = true)
-            scheduleAutoHide()
+            if (isSessionCurrentlyPaused() || controlsHidden) {
+                setChromeVisible(visible = true, animate = true)
+                scheduleAutoHide()
+            } else {
+                handler.removeCallbacks(autoHideRunnable)
+                setChromeVisible(visible = false, animate = true)
+            }
         }
         val host = FrameLayout(this)
         host.addView(
@@ -1275,8 +1305,13 @@ class SessionActivity : Activity() {
         contentRoot = content
         content.isClickable = true
         content.setOnClickListener {
-            setChromeVisible(visible = true, animate = true)
-            scheduleAutoHide()
+            if (isSessionCurrentlyPaused() || controlsHidden) {
+                setChromeVisible(visible = true, animate = true)
+                scheduleAutoHide()
+            } else {
+                handler.removeCallbacks(autoHideRunnable)
+                setChromeVisible(visible = false, animate = true)
+            }
         }
         val host = FrameLayout(this)
         host.addView(

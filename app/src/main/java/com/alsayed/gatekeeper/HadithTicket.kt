@@ -19,6 +19,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -375,6 +376,8 @@ object HadithTicket {
         if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
         var darkTicket = Ui.isLight
+        var activeEntry = entry
+        var showingSavedList = false
         var shownBitmap: Bitmap? = null
         var renderToken = 0
 
@@ -408,10 +411,10 @@ object HadithTicket {
                 Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1)
             )
         }
-        refreshFavStyle(Prefs.isFavoriteHadith(activity, entry.id))
+        refreshFavStyle(Prefs.isFavoriteHadith(activity, activeEntry.id))
         favBtn.setOnClickListener {
             IconAnim.tapBounce(favBtn)
-            val nowSaved = Prefs.toggleFavoriteHadith(activity, entry.id)
+            val nowSaved = Prefs.toggleFavoriteHadith(activity, activeEntry.id)
             refreshFavStyle(nowSaved)
             Toast.makeText(
                 activity,
@@ -419,6 +422,7 @@ object HadithTicket {
                 Toast.LENGTH_SHORT
             ).show()
         }
+        val modeRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
 
         val headerRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -464,7 +468,7 @@ object HadithTicket {
             )
             Thread {
                 val bmp = try {
-                    renderBitmap(appCtx, entry, dk, forExport = false)
+                    renderBitmap(appCtx, activeEntry, dk, forExport = false)
                 } catch (_: Throwable) {
                     null
                 } ?: return@Thread
@@ -504,6 +508,152 @@ object HadithTicket {
             }
         })
 
+        val savedScroll = ScrollView(activity).apply {
+            isVerticalScrollBarEnabled = false
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (activity.resources.displayMetrics.heightPixels * 0.56f).roundToInt()
+            ).apply {
+                topMargin = Ui.dp(activity, 12)
+            }
+        }
+        val savedListBody = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        savedScroll.addView(savedListBody)
+
+        val tabCurrentBtn = Ui.noBreak(TextView(activity).apply {
+            text = "Reading"
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setPadding(Ui.dp(activity, 12), Ui.dp(activity, 5), Ui.dp(activity, 12), Ui.dp(activity, 5))
+            isClickable = true
+            isFocusable = true
+        })
+        val tabSavedBtn = Ui.noBreak(TextView(activity).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            setPadding(Ui.dp(activity, 12), Ui.dp(activity, 5), Ui.dp(activity, 12), Ui.dp(activity, 5))
+            isClickable = true
+            isFocusable = true
+        })
+
+        val actionRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, Ui.dp(activity, 12), 0, 0)
+        }
+
+        fun refreshBookmarkTabs() {
+            val favIds = Prefs.favoriteHadithIds(activity)
+            tabSavedBtn.text = "Saved (${favIds.size})"
+            modeRow.visibility = if (favIds.isNotEmpty() || showingSavedList) View.VISIBLE else View.GONE
+            tabCurrentBtn.background = if (!showingSavedList) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f)) else null
+            tabCurrentBtn.setTextColor(if (!showingSavedList) Ui.TEXT else Ui.MUTED)
+            tabSavedBtn.background = if (showingSavedList) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f)) else null
+            tabSavedBtn.setTextColor(if (showingSavedList) Ui.TEXT else Ui.MUTED)
+            scroller.visibility = if (showingSavedList) View.GONE else View.VISIBLE
+            savedScroll.visibility = if (showingSavedList) View.VISIBLE else View.GONE
+            paperBtn.visibility = if (showingSavedList) View.GONE else View.VISIBLE
+            favBtn.visibility = if (showingSavedList) View.GONE else View.VISIBLE
+            actionRow.visibility = if (showingSavedList) View.GONE else View.VISIBLE
+        }
+
+        fun populateSavedList() {
+            savedListBody.removeAllViews()
+            val favIds = Prefs.favoriteHadithIds(activity)
+            val items = Hadith.entries(appCtx).filter { it.id in favIds }
+            if (items.isEmpty()) {
+                savedListBody.addView(TextView(activity).apply {
+                    text = "No saved hadiths."
+                    typeface = Ui.SANS
+                    textSize = 13f
+                    setTextColor(Ui.DIM)
+                    gravity = Gravity.CENTER
+                    setPadding(0, Ui.dp(activity, 24), 0, Ui.dp(activity, 24))
+                })
+                return
+            }
+            for (item in items) {
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = Ui.cardBg(activity, Ui.SURFACE, 14, Ui.LINE)
+                    setPadding(Ui.dp(activity, 13), Ui.dp(activity, 11), Ui.dp(activity, 13), Ui.dp(activity, 10))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        activeEntry = item
+                        showingSavedList = false
+                        refreshFavStyle(Prefs.isFavoriteHadith(activity, activeEntry.id))
+                        refreshBookmarkTabs()
+                        rerender()
+                    }
+                    addView(TextView(activity).apply {
+                        text = if (item.arabic.isNotBlank()) "\u00AB${item.arabic.trim()}\u00BB" else item.display
+                        typeface = Ui.ARABIC_SERIF
+                        textSize = 14.5f
+                        setTextColor(Ui.TEXT)
+                        textDirection = View.TEXT_DIRECTION_RTL
+                        gravity = Gravity.END
+                        maxLines = 3
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    addView(LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, Ui.dp(activity, 6), 0, 0)
+                        addView(Ui.noBreak(TextView(activity).apply {
+                            text = "Remove"
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 11f
+                            setTextColor(Ui.MUTED)
+                            isClickable = true
+                            setOnClickListener {
+                                Prefs.toggleFavoriteHadith(activity, item.id)
+                                refreshFavStyle(Prefs.isFavoriteHadith(activity, activeEntry.id))
+                                populateSavedList()
+                                refreshBookmarkTabs()
+                            }
+                        }))
+                        addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+                        addView(Ui.noBreak(TextView(activity).apply {
+                            text = item.attribution.ifBlank { "Hadith" }
+                            typeface = Ui.ARABIC_SERIF
+                            textSize = 11f
+                            setTextColor(Ui.SAGE)
+                            textDirection = View.TEXT_DIRECTION_RTL
+                        }))
+                    })
+                }
+                savedListBody.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = Ui.dp(activity, 8)
+                })
+            }
+        }
+
+        favBtn.setOnClickListener {
+            IconAnim.tapBounce(favBtn)
+            val nowSaved = Prefs.toggleFavoriteHadith(activity, activeEntry.id)
+            refreshFavStyle(nowSaved)
+            refreshBookmarkTabs()
+            Toast.makeText(
+                activity,
+                if (nowSaved) "Saved to Favorites (shown on Hold screens)" else "Removed from Favorites",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        tabCurrentBtn.setOnClickListener { showingSavedList = false; refreshBookmarkTabs() }
+        tabSavedBtn.setOnClickListener { showingSavedList = true; populateSavedList(); refreshBookmarkTabs() }
+        val segBg = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1))
+            setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
+            addView(tabCurrentBtn)
+            addView(tabSavedBtn)
+        }
+        modeRow.setPadding(0, Ui.dp(activity, 8), 0, 0)
+        modeRow.addView(segBg)
+
         headerRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         headerRow.addView(paperBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = Ui.dp(activity, 6)
@@ -513,19 +663,18 @@ object HadithTicket {
         })
         headerRow.addView(Ui.circleIconButton(activity, IconKind.CLOSE, 34, 15) { dialog.dismiss() })
         card.addView(headerRow)
+        card.addView(modeRow)
         card.addView(scroller)
+        card.addView(savedScroll)
 
-        val actionRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, Ui.dp(activity, 12), 0, 0)
-        }
         actionRow.addView(Ui.pillAction(activity, "Save PNG", Ui.CTA_BG, Ui.CTA_FG, null) {
-            onRequestSave(entry, darkTicket)
+            onRequestSave(activeEntry, darkTicket)
         }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f).apply { marginEnd = Ui.dp(activity, 8) })
         actionRow.addView(Ui.pillAction(activity, "Share", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
-            shareCard(activity, entry, darkTicket)
+            shareCard(activity, activeEntry, darkTicket)
         }, LinearLayout.LayoutParams(0, Ui.dp(activity, 46), 1f))
         card.addView(actionRow)
+        refreshBookmarkTabs()
 
         val frame = FrameLayout(activity).apply {
             setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 14), 0)

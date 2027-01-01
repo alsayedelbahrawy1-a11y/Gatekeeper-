@@ -146,6 +146,7 @@ class MainActivity : Activity() {
     private var appsEmptyViewRef: TextView? = null
     private var appsRecyclerRef: RecyclerView? = null
     private var focusEndsRef: TextView? = null
+    private var focusLiveClockRef: TextView? = null
 
     private val liveTick = object : Runnable {
         override fun run() {
@@ -160,12 +161,34 @@ class MainActivity : Activity() {
                 }
                 FOCUS_TAB -> {
                     val now = System.currentTimeMillis()
-                    if (!focusModeFlow && selectedCountdownPresetId != null) {
-                        focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
+                    val expired = Prefs.getSessionEnd(this@MainActivity) in 1L..now ||
+                        Prefs.getBreakEnd(this@MainActivity) in 1L..now
+                    if (expired) {
+                        if (Prefs.getSessionEnd(this@MainActivity) in 1L..now) SessionEndDispatch.alertIfDue(this@MainActivity)
+                        if (Prefs.getBreakEnd(this@MainActivity) in 1L..now) SessionEndDispatch.alertBreakIfDue(this@MainActivity)
+                        rebuildPage(FOCUS_TAB)
+                        return
                     }
-                    val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
-                    tickerActive = true
-                    handler.postDelayed(this, delay)
+                    val clockRef = focusLiveClockRef
+                    if (clockRef != null) {
+                        clockRef.text = when {
+                            Prefs.isBreakActive(this@MainActivity) -> Ui.formatClock(Prefs.breakLeftMs(this@MainActivity))
+                            Prefs.isFlowActive(this@MainActivity) || Prefs.isFlowPaused(this@MainActivity) ->
+                                Ui.formatClock(Prefs.flowElapsedMs(this@MainActivity), countUp = true)
+                            Prefs.isSessionActive(this@MainActivity) -> Ui.formatClock(Prefs.sessionLeftMs(this@MainActivity))
+                            Prefs.isSessionPaused(this@MainActivity) -> Ui.formatClock(Prefs.pausedLeftMs(this@MainActivity))
+                            else -> clockRef.text
+                        }
+                        tickerActive = true
+                        handler.postDelayed(this, 1000L)
+                    } else {
+                        if (!focusModeFlow && selectedCountdownPresetId != null) {
+                            focusEndsRef?.text = "Ends around ${Ui.formatEndTime(focusDurationMin * 60_000L)}"
+                        }
+                        val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
+                        tickerActive = true
+                        handler.postDelayed(this, delay)
+                    }
                 }
                 APPS_TAB -> {
                     updateAppsLiveTimers()
@@ -387,6 +410,7 @@ class MainActivity : Activity() {
 
     private fun openReceiptPreview(date: String) {
         val safeTarget = if (Ui.isValidDateKey(date)) date else SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        var priorityDirty = false
         trackDialog(
             DailyReceipt.showPreviewDialog(
                 this,
@@ -404,6 +428,16 @@ class MainActivity : Activity() {
                         startActivityForResult(intent, REQ_SAVE_WEEKLY_RECEIPT)
                     } catch (_: Throwable) {
                         Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onPriorityChanged = {
+                    priorityDirty = true
+                    invalidatePage(TODAY_TAB)
+                    invalidatePage(FOCUS_TAB)
+                },
+                onDismissed = {
+                    if (priorityDirty && currentTab == TODAY_TAB && !isFinishing && !isDestroyed) {
+                        rebuildPage(TODAY_TAB)
                     }
                 }
             ) { model, showStamps, darkTicket ->
@@ -700,8 +734,12 @@ class MainActivity : Activity() {
                 handler.postDelayed(liveTick, 1000L)
             }
             FOCUS_TAB -> {
-                val now = System.currentTimeMillis()
-                val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
+                val delay = if (focusLiveClockRef != null && (Prefs.isSessionActive(this) || Prefs.isBreakActive(this) || Prefs.isFlowActive(this))) {
+                    1000L
+                } else {
+                    val now = System.currentTimeMillis()
+                    (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
+                }
                 tickerActive = true
                 handler.postDelayed(liveTick, delay)
             }
@@ -1244,6 +1282,7 @@ class MainActivity : Activity() {
             FOCUS_TAB -> {
                 focusLoadToken++
                 focusEndsRef = null
+                focusLiveClockRef = null
                 renderFocusTab()
             }
             SETTINGS_TAB -> {
@@ -1715,9 +1754,13 @@ class MainActivity : Activity() {
         val blocksToday = Prefs.blocksToday(act)
         val passesToday = Prefs.passesToday(act)
         val streakSecured = focusMin >= Prefs.STREAK_MIN_MINUTES
+        val todayKeyForShield = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val shieldProtectedToday = streak > 0 && Prefs.restShieldUsedDate(act) == todayKeyForShield
         val shieldLbl = if (Prefs.isRestShieldReady(act)) "Rest shield 1/1" else "Rest shield used"
         val streakTitle = if (streak > 0) "$streak-day streak" else shieldLbl
         val streakSub = when {
+            shieldProtectedToday && streakSecured -> "Rest shield protected your run \u00B7 ${Ui.formatDuration(focusMin)} today"
+            shieldProtectedToday -> "Rest shield protected your run"
             streakSecured -> "Active today (${Ui.formatDuration(focusMin)}) \u00B7 $shieldLbl"
             streak > 0 && focusMin == 0 -> "${Prefs.STREAK_MIN_MINUTES}m active day \u00B7 $shieldLbl"
             streak > 0 -> "$focusMin/${Prefs.STREAK_MIN_MINUTES}m today \u00B7 $shieldLbl"
@@ -1746,7 +1789,11 @@ class MainActivity : Activity() {
                 text = streakSub
                 typeface = Ui.SANS
                 textSize = 11f
-                setTextColor(if (streakSecured) Ui.GREEN else Ui.MUTED)
+                setTextColor(when {
+                    shieldProtectedToday -> Ui.GOLD
+                    streakSecured -> Ui.GREEN
+                    else -> Ui.MUTED
+                })
             }))
             addView(streakCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = Ui.dp(act, 8)
@@ -2163,19 +2210,33 @@ class MainActivity : Activity() {
                             })
                         }
                     }
-                    addView(titleHolder, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    val leftCol = LinearLayout(act).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(titleHolder)
+                        addView(Ui.singleLineEllipsize(TextView(act).apply {
+                            text = "${Ui.formatDuration(selDay.focusMinutes)} focused \u00B7 ${Ui.formatDuration(selDay.passMinutes)} allowed"
+                            typeface = Ui.SANS_MEDIUM
+                            textSize = 11f
+                            setTextColor(if (isSelBest) Ui.GOLD else Ui.MUTED)
+                            setPadding(0, Ui.dp(act, 2), 0, 0)
+                        }))
+                    }
+                    addView(leftCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = Ui.dp(act, 8)
+                    })
                     addView(Ui.noBreak(TextView(act).apply {
-                        text = "${Ui.formatDuration(selDay.focusMinutes)} focused"
+                        text = "Receipt \u203A"
                         typeface = Ui.SANS_MEDIUM
                         textSize = 11f
-                        setTextColor(if (isSelBest) Ui.GOLD else Ui.SAGE)
-                        setPadding(0, 0, Ui.dp(act, 10), 0)
-                    }))
-                    addView(Ui.noBreak(TextView(act).apply {
-                        text = "${Ui.formatDuration(selDay.passMinutes)} allowed"
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 11f
-                        setTextColor(Ui.ALLOW)
+                        setTextColor(Ui.SAGE)
+                        background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(act, 99f), Ui.SAGE_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
+                        setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 10), Ui.dp(act, 4))
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            IconAnim.tapBounce(this)
+                            openReceiptPreview(selDay.date)
+                        }
                     }))
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = Ui.dp(act, 9)
@@ -3369,6 +3430,7 @@ class MainActivity : Activity() {
         body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(modeWrap)
+            if (sessionLive) visibility = View.GONE
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(act, 16)
         })
@@ -3581,7 +3643,26 @@ class MainActivity : Activity() {
         })
 
         lateinit var refreshFocusUi: () -> Unit
-        refreshFocusUi = {
+        refreshFocusUi = focusUi@ {
+            if (sessionLive) {
+                heroCard.background = Ui.cardBg(act, if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182319"), 24, Ui.SAGE_BORDER)
+                val liveStatus = when {
+                    pendingBreak -> Triple("SESSION COMPLETE", "Done", "Ready for your break")
+                    breakLive -> Triple(if (Prefs.isLongBreak(act)) "LONG BREAK" else "BREAK", Ui.formatClock(Prefs.breakLeftMs(act)), "Apps stay locked during break")
+                    Prefs.isFlowActive(act) -> Triple("FLOW ACTIVE", Ui.formatClock(Prefs.flowElapsedMs(act), countUp = true), "Counting up \u00B7 apps locked")
+                    Prefs.isFlowPaused(act) -> Triple("FLOW PAUSED", Ui.formatClock(Prefs.flowElapsedMs(act), countUp = true), "Paused \u00B7 tap below to open")
+                    Prefs.isSessionActive(act) -> Triple("SESSION ACTIVE", Ui.formatClock(Prefs.sessionLeftMs(act)), "${Ui.formatDuration(Prefs.getSessionMinutes(act))} focus \u00B7 apps locked")
+                    else -> Triple("SESSION PAUSED", Ui.formatClock(Prefs.pausedLeftMs(act)), "${Ui.formatDuration(Prefs.getSessionMinutes(act))} focus \u00B7 paused")
+                }
+                heroCaps.text = liveStatus.first
+                heroTv.text = liveStatus.second
+                endsTv.text = liveStatus.third
+                pillsRow.visibility = View.GONE
+                focusEndsRef = null
+                focusLiveClockRef = if (pendingBreak) null else heroTv
+                return@focusUi
+            }
+            focusLiveClockRef = null
             val flow = focusModeFlow
             val activeBg = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 99f))
             countSeg.background = if (!flow) activeBg else null
@@ -4520,6 +4601,37 @@ class MainActivity : Activity() {
                 onToggle = { accGeminiOpen = it }
             ) { apiBody ->
                 if (!editingApiKey && hasKey) {
+                    val testResTv = TextView(act).apply {
+                        typeface = Ui.MONO
+                        textSize = 10.5f
+                        visibility = View.GONE
+                        setPadding(0, Ui.dp(act, 8), 0, 0)
+                    }
+                    val testBtn = Ui.pillAction(act, "Test key", Ui.SAGE_SOFT, Ui.SAGE, Ui.SAGE_BORDER) {}
+                    testBtn.setOnClickListener {
+                        IconAnim.tapBounce(testBtn)
+                        val btnTv = testBtn.getChildAt(0) as? TextView
+                        testBtn.isEnabled = false
+                        btnTv?.text = "Testing\u2026"
+                        testResTv.visibility = View.GONE
+                        Thread {
+                            val res = GeminiClient.testConnection(currentKey)
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                testBtn.isEnabled = true
+                                btnTv?.text = "Test key"
+                                res.onSuccess { info ->
+                                    testResTv.setTextColor(Ui.GREEN)
+                                    testResTv.text = "Connected \u00B7 $info"
+                                    testResTv.visibility = View.VISIBLE
+                                }.onFailure { err ->
+                                    testResTv.setTextColor(Ui.RED)
+                                    testResTv.text = err.message ?: "Connection failed"
+                                    testResTv.visibility = View.VISIBLE
+                                }
+                            }
+                        }.start()
+                    }
                     apiBody.addView(LinearLayout(act).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -4532,12 +4644,16 @@ class MainActivity : Activity() {
                             letterSpacing = 0.08f
                             setTextColor(Ui.TEXT)
                         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                        addView(testBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = Ui.dp(act, 6)
+                        })
                         addView(Ui.pillAction(act, "Change") {
                             editingApiKey = true
                             accGeminiOpen = true
                             renderSettingsTab()
                         })
                     })
+                    apiBody.addView(testResTv)
                 } else {
                     val keyInput = EditText(act).apply {
                         hint = "Paste Gemini API key..."

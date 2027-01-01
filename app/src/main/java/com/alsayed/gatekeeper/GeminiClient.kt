@@ -36,6 +36,7 @@ object GeminiClient {
     private const val CONNECT_TIMEOUT_MS = 4000
     private const val READ_TIMEOUT_MINIMAL_MS = 6000
     private const val READ_TIMEOUT_LOW_MS = 8000
+    private const val TOTAL_TIMEOUT_MS = 16_000L
     private const val DEAD_MODEL_COOLDOWN_MS = 30L * 60_000L
     private val deadModelUntil = ConcurrentHashMap<String, Long>()
 
@@ -55,7 +56,9 @@ object GeminiClient {
         val unfinishedTask: String = "",
         val seasonNote: String = "",
         val isLateNight: Boolean = false,
-        val trustRankLabel: String = ""
+        val trustRankLabel: String = "",
+        val openAppsNow: List<String> = emptyList(),
+        val todayFocusTasks: List<String> = emptyList()
     )
 
     private data class ModelReply(val text: String, val rawPartsJson: String)
@@ -106,6 +109,7 @@ object GeminiClient {
         val safeMessages = if (messages.isEmpty()) listOf(Turn(true, "")) else messages
         val contents = buildContents(appLabel, safeMessages, contextInfo, allowClarify)
         val now = System.currentTimeMillis()
+        val deadlineMs = now + TOTAL_TIMEOUT_MS
         val activeModels = MODELS.filter { (deadModelUntil[it.id] ?: 0L) <= now }
             .ifEmpty { MODELS }
         var lastError = "No response from any model"
@@ -113,8 +117,13 @@ object GeminiClient {
             if (cancelled?.invoke() == true) {
                 return Result.failure(IllegalStateException("Cancelled"))
             }
+            val remainingMs = deadlineMs - System.currentTimeMillis()
+            if (remainingMs <= 500L) {
+                lastError = "Timed out after ${TOTAL_TIMEOUT_MS / 1000L}s"
+                break
+            }
             try {
-                val modelReply = call(model, apiKey, contents)
+                val modelReply = call(model, apiKey, contents, remainingMs)
                 deadModelUntil.remove(model.id)
                 val quickPasses1h = contextInfo?.memory?.quickPasses1h ?: 0
                 val rewardEligible = contextInfo != null &&
@@ -145,6 +154,50 @@ object GeminiClient {
         return Result.failure(
             IllegalStateException("All Gemini models failed (${activeModels.size}). Last error: $lastError")
         )
+    }
+
+    /** Lightweight key & model check via GET models/{id} (0 output tokens). */
+    fun testConnection(apiKey: String): Result<String> {
+        if (apiKey.isBlank()) {
+            return Result.failure(IllegalStateException("No API key saved."))
+        }
+        var lastError = "Could not reach any model"
+        for (model in MODELS) {
+            val t0 = System.currentTimeMillis()
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL("$BASE/${model.id}")
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    setRequestProperty("x-goog-api-key", apiKey)
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = if (stream != null) {
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                } else ""
+                if (code in 200..299) {
+                    deadModelUntil.remove(model.id)
+                    val ms = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    return Result.success("${model.id} (${ms}ms)")
+                }
+                val err = apiError(code, text)
+                lastError = err.readable()
+                if (code == 401 || code == 403 || isInvalidKeyError(err)) {
+                    return Result.failure(IllegalStateException("Key rejected: $lastError"))
+                }
+                if (code == 404 || isModelMissingError(err)) {
+                    deadModelUntil[model.id] = System.currentTimeMillis() + DEAD_MODEL_COOLDOWN_MS
+                }
+            } catch (e: Exception) {
+                lastError = e.message ?: e.javaClass.simpleName
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return Result.failure(IllegalStateException(lastError))
     }
 
     private fun isInvalidKeyError(e: ApiError): Boolean {
@@ -299,6 +352,12 @@ object GeminiClient {
             if (contextInfo.unfinishedTask.isNotBlank()) {
                 append("- Unfinished focus task: \"").append(cleanSnippet(contextInfo.unfinishedTask, 80)).append("\"\n")
             }
+            if (contextInfo.todayFocusTasks.isNotEmpty()) {
+                append("- Focus work logged today: ").append(contextInfo.todayFocusTasks.joinToString(", ")).append('\n')
+            }
+            if (contextInfo.openAppsNow.isNotEmpty()) {
+                append("- Other blocked app(s) currently unlocked right now: ").append(contextInfo.openAppsNow.joinToString(", ")).append('\n')
+            }
             if (contextInfo.seasonNote.isNotBlank()) {
                 append("- User's current season note: \"").append(cleanSnippet(contextInfo.seasonNote, 200)).append("\"\n")
             }
@@ -423,7 +482,7 @@ object GeminiClient {
         }
     }
 
-    private fun call(model: Model, apiKey: String, contents: JSONArray): ModelReply {
+    private fun call(model: Model, apiKey: String, contents: JSONArray, remainingMs: Long): ModelReply {
         val maxTokens = if (model.thinkingLevel == "LOW") 1536 else 1024
         val body = JSONObject().apply {
             put("contents", contents)
@@ -447,8 +506,9 @@ object GeminiClient {
         conn.requestMethod = "POST"
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         conn.setRequestProperty("x-goog-api-key", apiKey)
-        conn.connectTimeout = CONNECT_TIMEOUT_MS
-        conn.readTimeout = if (model.thinkingLevel == "LOW") READ_TIMEOUT_LOW_MS else READ_TIMEOUT_MINIMAL_MS
+        val baseReadMs = if (model.thinkingLevel == "LOW") READ_TIMEOUT_LOW_MS else READ_TIMEOUT_MINIMAL_MS
+        conn.connectTimeout = minOf(CONNECT_TIMEOUT_MS.toLong(), remainingMs).toInt().coerceAtLeast(500)
+        conn.readTimeout = minOf(baseReadMs.toLong(), remainingMs).toInt().coerceAtLeast(500)
         conn.doOutput = true
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }

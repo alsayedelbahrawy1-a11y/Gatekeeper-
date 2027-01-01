@@ -46,6 +46,7 @@ class BlockActivity : Activity() {
     private var appLabel = "App"
     private var requestToken = 0
     private var isSending = false
+    private var sendCancelled = false
     private var sendBtnActiveState: Boolean? = null
     private var passMinutes = 0
     private var passReply: String? = null
@@ -495,6 +496,7 @@ class BlockActivity : Activity() {
         needsRebuildOnResume = false
         needsFinishOnResume = false
         isSending = false
+        sendCancelled = false
         passMinutes = 0
         passReply = null
         passIsEmergency = false
@@ -1246,7 +1248,7 @@ class BlockActivity : Activity() {
         if (isSending) {
             list.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.START
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
                 addView(LinearLayout(this@BlockActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -1260,6 +1262,25 @@ class BlockActivity : Activity() {
                         textSize = 13.5f
                         setTextColor(Ui.MUTED)
                     })
+                })
+                addView(Ui.noBreak(TextView(this@BlockActivity).apply {
+                    text = "Cancel"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 11.5f
+                    setTextColor(Ui.TEXT)
+                    background = Ui.rippleRect(this@BlockActivity, Ui.SURFACE_2, 99f, Ui.LINE_STRONG, hairlinePx())
+                    setPadding(Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 12), Ui.dp(this@BlockActivity, 6))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        sendCancelled = true
+                        requestToken++
+                        isSending = false
+                        lastError = "Cancelled \u2014 edit or send again."
+                        buildInputScreen()
+                    }
+                }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = Ui.dp(this@BlockActivity, 8)
                 })
             })
         }
@@ -2142,6 +2163,7 @@ class BlockActivity : Activity() {
 
     private fun submitReason(reason: String) {
         isSending = true
+        sendCancelled = false
         draftReason = reason
         lastError = null
         val apiKey = Prefs.getApiKey(this)
@@ -2158,6 +2180,23 @@ class BlockActivity : Activity() {
         Thread {
             val appToday = HistoryStore.appTodayStats(appCtx, pkg)
             val memory = HistoryStore.appMemoryStats(appCtx, pkg, reason)
+            val nowMs = System.currentTimeMillis()
+            val openNow = Prefs.getBlockedPackages(appCtx)
+                .filter { it != pkg && Prefs.getExpiry(appCtx, it) > nowMs }
+                .sortedBy { Prefs.getExpiry(appCtx, it) }
+                .take(3)
+                .map { p ->
+                    val minsLeft = ((Prefs.getExpiry(appCtx, p) - nowMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                    "${Ui.safeAppLabel(appCtx, p)} (${minsLeft}m left)"
+                }
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+            val todayTasks = try {
+                HistoryStore.groupedTasksForDate(appCtx, todayKey)
+                    .take(4)
+                    .map { t -> "\"${t.task.take(40)}\" (${Ui.formatDuration(t.totalMinutes)}${if (t.done) ", DONE" else ""})" }
+            } catch (_: Throwable) {
+                emptyList()
+            }
             val timeLabel = SimpleDateFormat("HH:mm (EEE)", Locale.US).format(Date())
             val ctxInfo = GeminiClient.ContextInfo(
                 timeLabel = timeLabel,
@@ -2174,11 +2213,13 @@ class BlockActivity : Activity() {
                 unfinishedTask = Prefs.continueTask(appCtx),
                 seasonNote = Prefs.seasonNote(appCtx),
                 isLateNight = isLateNightNow(),
-                trustRankLabel = ArchiveStore.trustRank(appCtx).label
+                trustRankLabel = ArchiveStore.trustRank(appCtx).label,
+                openAppsNow = openNow,
+                todayFocusTasks = todayTasks
             )
             val res = GeminiClient.ask(
                 apiKey, label, sentTurns, ctxInfo, allowClarify,
-                cancelled = { isFinishing || isDestroyed }
+                cancelled = { sendCancelled || isFinishing || isDestroyed }
             )
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != requestToken) return@runOnUiThread

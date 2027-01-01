@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='77' versionName='7.6.14'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='78' versionName='7.6.15'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,14 +157,17 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.14
-          name: Awareness 7.6.14 Session
+          tag_name: v7.6.15
+          name: Awareness 7.6.15 Session
           body: |
-            نسخة 7.6.14: مهمة تالية، ومساء، وسد ثغرة التصاريح.
-            - **مهمة تالية:** لما تعلّم المهمة Done في شاشة الإتمام، تقدر تكتب مهمة الجلسة الجاية قبل ما تقوم.
-            - **آخر ٣ مهام:** تحت خانة المهمة في Focus، آخر ٣ مهام كتبتها بضغطة واحدة.
-            - **المساء:** شريط بعد الساعة ٨ بيفتح إيصال اليوم ويحط أول مهمة لبكرة.
-            - **سد الثغرة:** التصاريح القصيرة والطويلة بقت بتتحسب مع بعض، فمفيش لفّ حوالين الحارس بطلب ٤ أو ٥ دقايق. الطوارئ لسه شغالة وبتتكتب بإيدك.
-            - **بلا لغة مكافآت:** شيلنا كلام Bounty والجوائز من شاشات الحجب، والمقاومة بتتسجل كمان لما تخرج بزر Home.
-            - **API key:** لو المفتاح ناقص، بيظهر تنبيه واضح في شاشة الحجب قبل أي انتظار.
+            نسخة 7.6.15: حارس أذكى، وخريطة بتتلمس، وحديث محفوظ بيتقرا.
+            - **الحارس بيفهم أكتر:** بيشوف التطبيقات المفتوحة دلوقتي ومهام اليوم اللي اتسجلت، وبيستنى ١٦ ثانية بالكتير لكل المحاولات. لو طالت، زر إلغاء بيرجعك تكتب من تاني.
+            - **إيصال اليوم:** العربي بيتقسم صح بدل ما يتقطع، وظل الورقة بقى مناسب للورق الغامق، وأولوية بكرة بتتحدّث على Today أول ما تقفل الإيصال.
+            - **لمسة واحدة:** لمسة على شاشة الجلسة أو Flow بتخفي الكنترولات وتظهرها فورًا، وهيدر Flow بقى "Flow" وبعده عدد التطبيقات المربوطة.
+            - **تاب Focus:** وقت وجود جلسة أو بريك حيّ، مبدّل الوضع بيختفي والكارت بيعرض العدّاد الحقيقي اللي بيعدّي كل ثانية.
+            - **خريطة ٩٠ يوم:** بقت بتتلمس، تختار اليوم وتشوف تفاصيله وتفتح الإيصال من نفس المكان. الأيام اللي مفيهاش جلسات مبتفتحش إيصال فاضي.
+            - **آخر ٧ أيام:** زر Receipt على اليوم المختار، وسجل التحقق بيبدأ بأول ٤٠ سجل وزر Show all لو عايز تشوف الباقي.
+            - **درع الراحة:** الرسالة بقت بتقول إنه حمى الستريك، وبتظهر في اليوم اللي اشتغل فيه فعلًا.
+            - **Test key:** زر في الإعدادات بيختبر مفتاح Gemini من غير ما يبعت أي رسالة ولا يصرف توكنز.
+            - **الحديث:** مبدّل Reading | Saved جوّه نافذة الحديث، تقرا المحفوظات وتشيل اللي مش عايزه، من غير أي عدّاد مكافآت.
           files: app/build/outputs/apk/debug/app-debug.apk

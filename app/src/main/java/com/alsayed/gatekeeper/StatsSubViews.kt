@@ -10,7 +10,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -18,6 +21,7 @@ import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -26,10 +30,18 @@ import kotlin.math.roundToInt
 class ActivityHeatmapView(
     context: Context,
     private val days: List<DayStats>,
-    private val goalMinutes: Int
+    private val goalMinutes: Int,
+    private val onSelectDay: ((DayStats) -> Unit)? = null
 ) : View(context) {
 
     private val cols = 15
+    private var selectedIndex = days.lastIndex.coerceAtLeast(0)
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var lastCell = 0f
+    private var lastGap = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val todayStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -53,6 +65,8 @@ class ActivityHeatmapView(
         if (w <= 0f || days.isEmpty()) return
         val gap = Ui.dpf(context, 4f)
         val cell = ((w - gap * (cols - 1)) / cols).coerceAtLeast(4f)
+        lastCell = cell
+        lastGap = gap
         val rad = cell * 0.24f
         val safeGoal = goalMinutes.coerceAtLeast(30).toFloat()
 
@@ -84,11 +98,52 @@ class ActivityHeatmapView(
                 }
             }
             canvas.drawRoundRect(rect, rad, rad, paint)
-            if (i == days.lastIndex) {
+            if (i == selectedIndex) {
+                todayStroke.strokeWidth = Ui.dpf(context, 1.6f)
+                canvas.drawRoundRect(rect, rad, rad, todayStroke)
+            } else if (i == days.lastIndex) {
+                todayStroke.strokeWidth = Ui.dpf(context, 0.9f)
                 canvas.drawRoundRect(rect, rad, rad, todayStroke)
             }
         }
     }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (onSelectDay == null || days.isEmpty() || lastCell <= 0f) return super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                moved = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!moved && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) {
+                    moved = true
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved) {
+                    val step = lastCell + lastGap
+                    val col = (event.x / step).toInt()
+                    val row = (event.y / step).toInt()
+                    val idx = row * cols + col
+                    if (col in 0 until cols && row >= 0 && idx in days.indices) {
+                        selectedIndex = idx
+                        invalidate()
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        performClick()
+                        onSelectDay.invoke(days[idx])
+                    }
+                }
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 }
 
 object StatsSubViews {
@@ -254,8 +309,54 @@ object StatsSubViews {
                     setTextColor(Ui.DIM)
                 }))
             })
-            addView(ActivityHeatmapView(ctx, gridDays, goalMinutes),
+            var selectedDay = gridDays.lastOrNull()
+            val hmInfoTv = Ui.singleLineEllipsize(TextView(ctx).apply {
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11.5f
+                setTextColor(Ui.MUTED)
+            })
+            val hmReceiptBtn = Ui.noBreak(TextView(ctx).apply {
+                text = "Receipt \u203A"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11f
+                setTextColor(Ui.SAGE)
+                background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(ctx, 99f), Ui.SAGE_BORDER, Ui.dp(ctx, 1).coerceAtLeast(1))
+                setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 4), Ui.dp(ctx, 10), Ui.dp(ctx, 4))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val d = selectedDay ?: return@setOnClickListener
+                    IconAnim.tapBounce(this)
+                    onOpenReceipt(d.date)
+                }
+            })
+            fun bindSelectedDay(d: DayStats?) {
+                selectedDay = d
+                val hasData = d != null && (d.focusMinutes > 0 || d.passMinutes > 0 || d.blocks > 0 || d.passes > 0)
+                if (d == null) {
+                    hmInfoTv.text = "No days recorded yet."
+                    hmReceiptBtn.visibility = View.GONE
+                } else if (!hasData) {
+                    hmInfoTv.text = "${formatDateNice(d.date)} \u00B7 no sessions"
+                    hmReceiptBtn.visibility = View.GONE
+                } else {
+                    hmInfoTv.text = "${formatDateNice(d.date)} \u00B7 ${Ui.formatDuration(d.focusMinutes)} \u00B7 ${d.blocks} held \u00B7 ${Ui.formatDuration(d.passMinutes)} allowed"
+                    hmReceiptBtn.visibility = View.VISIBLE
+                }
+            }
+            bindSelectedDay(selectedDay)
+            addView(ActivityHeatmapView(ctx, gridDays, goalMinutes) { day -> bindSelectedDay(day) },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(ctx, 12f))
+                setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 8), Ui.dp(ctx, 10), Ui.dp(ctx, 8))
+                addView(hmInfoTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(ctx, 8) })
+                addView(hmReceiptBtn)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(ctx, 10)
+            })
         }, cardLp(ctx, 14))
 
         // سجل المهام والجلسات مجمّع حسب اليوم.
@@ -599,6 +700,21 @@ object StatsSubViews {
                 setPadding(0, 0, 0, Ui.dp(ctx, 8))
             })
         }
+        val logRowsHolder = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val initialCap = 40
+        var expandedAll = false
+        val showAllBtn = Ui.noBreak(TextView(ctx).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(Ui.SAGE)
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(ctx, 99f), Ui.LINE_STRONG, Ui.dp(ctx, 1).coerceAtLeast(1))
+            setPadding(Ui.dp(ctx, 14), Ui.dp(ctx, 8), Ui.dp(ctx, 14), Ui.dp(ctx, 8))
+            isClickable = true
+            isFocusable = true
+        })
 
         if (checkIns.isEmpty()) {
             logCard.addView(TextView(ctx).apply {
@@ -609,8 +725,11 @@ object StatsSubViews {
                 setPadding(0, Ui.dp(ctx, 10), 0, Ui.dp(ctx, 8))
             })
         } else {
-            checkIns.forEachIndexed { idx, entry ->
-                if (idx > 0) logCard.addView(Ui.divider(ctx, 12))
+            fun renderLogRows() {
+                logRowsHolder.removeAllViews()
+                val slice = if (expandedAll || checkIns.size <= initialCap) checkIns else checkIns.take(initialCap)
+                slice.forEachIndexed { idx, entry ->
+                if (idx > 0) logRowsHolder.addView(Ui.divider(ctx, 12))
                 val isYes = entry.decision == "YES"
                 val badgeText = when {
                     entry.emergency -> "Emergency \u00B7 ${entry.minutes}m"
@@ -628,7 +747,7 @@ object StatsSubViews {
                     else -> Ui.ERROR_BG
                 }
 
-                logCard.addView(LinearLayout(ctx).apply {
+                logRowsHolder.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     addView(Ui.noBreak(TextView(ctx).apply {
@@ -665,7 +784,7 @@ object StatsSubViews {
                 })
 
                 if (entry.reason.isNotBlank()) {
-                    logCard.addView(TextView(ctx).apply {
+                    logRowsHolder.addView(TextView(ctx).apply {
                         text = entry.reason
                         typeface = Ui.SANS_MEDIUM
                         textSize = 13.5f
@@ -675,7 +794,7 @@ object StatsSubViews {
                     })
                 }
                 if (entry.reply.isNotBlank()) {
-                    logCard.addView(TextView(ctx).apply {
+                    logRowsHolder.addView(TextView(ctx).apply {
                         text = entry.reply
                         typeface = Ui.SANS
                         textSize = 12.5f
@@ -685,7 +804,24 @@ object StatsSubViews {
                         Ui.applySmartDirection(this, entry.reply)
                     })
                 }
+                }
+                if (checkIns.size > initialCap) {
+                    showAllBtn.visibility = View.VISIBLE
+                    showAllBtn.text = if (expandedAll) "Show recent $initialCap" else "Show all ${checkIns.size} entries"
+                } else {
+                    showAllBtn.visibility = View.GONE
+                }
             }
+            showAllBtn.setOnClickListener {
+                IconAnim.tapBounce(showAllBtn)
+                expandedAll = !expandedAll
+                renderLogRows()
+            }
+            logCard.addView(logRowsHolder)
+            logCard.addView(showAllBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(ctx, 12)
+            })
+            renderLogRows()
         }
         body.addView(logCard, cardLp(ctx, 12))
         return scroll

@@ -229,7 +229,7 @@ object DailyReceipt {
             timeline.add(TimelineEvent("FOCUS", startMin, endMin.coerceAtLeast(startMin + 1)))
 
             val task = s.task.trim()
-            val label = if (task.isNotEmpty()) "FOCUS \u00B7 ${task.take(20)}" else "FOCUS SESSION"
+            val label = if (task.isNotEmpty()) "FOCUS \u00B7 $task" else "FOCUS SESSION"
             val sub = buildString {
                 append(if (s.partial) "PARTIAL" else "UNBROKEN")
                 if (s.taskDone) append(" \u00B7 DONE")
@@ -604,9 +604,10 @@ object DailyReceipt {
             close()
         }
 
+        val isDarkPaper = model.paperKey == "indigo" || model.paperKey == "gilt"
         val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.paper
-            setShadowLayer(8f * scale, 0f, 3f * scale, Color.argb(if (darkTicket) 46 else 90, 0, 0, 0))
+            setShadowLayer(8f * scale, 0f, 3f * scale, Color.argb(if (isDarkPaper) 115 else 90, 0, 0, 0))
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pal.border
@@ -663,11 +664,17 @@ object DailyReceipt {
                 textPaint.color = pal.muted
                 canvas.drawText(item.timeText, contentLeft, y, textPaint)
 
-                textPaint.textSize = 11f * scale
-                textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
+                val hasArabicLabel = Ui.containsArabic(item.label)
+                textPaint.textSize = (if (hasArabicLabel) 11.5f else 11f) * scale
+                textPaint.typeface = if (hasArabicLabel) Ui.ARABIC_SERIF else Typeface.create(Ui.MONO, Typeface.BOLD)
                 textPaint.color = pal.ink
                 val maxLabelW = (contentRight - labelLeft - 62f * scale).coerceAtLeast(40f)
-                canvas.drawText(ellipsize(item.label, textPaint, maxLabelW), labelLeft, y, textPaint)
+                val drawLabel = if (hasArabicLabel && item.label.startsWith("FOCUS \u00B7 ")) {
+                    item.label.removePrefix("FOCUS \u00B7 ")
+                } else {
+                    item.label
+                }
+                canvas.drawText(ellipsize(drawLabel, textPaint, maxLabelW), labelLeft, y, textPaint)
 
                 textPaint.textAlign = Paint.Align.RIGHT
                 textPaint.color = when (item.kind) {
@@ -862,6 +869,8 @@ object DailyReceipt {
         activity: Activity,
         date: String,
         onRequestSaveWeekly: ((WeeklyDigestModel, Boolean) -> Unit)? = null,
+        onPriorityChanged: (() -> Unit)? = null,
+        onDismissed: (() -> Unit)? = null,
         onRequestSave: (ReceiptModel, Boolean, Boolean) -> Unit
     ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
@@ -1146,6 +1155,7 @@ object DailyReceipt {
                         val v = s?.toString() ?: ""
                         Prefs.setTomorrowPriority(activity, v)
                         statusTv.text = if (v.trim().isNotEmpty()) "Saved" else "Auto-fills Focus"
+                        onPriorityChanged?.invoke()
                     }
                     override fun afterTextChanged(s: Editable?) {}
                 })
@@ -1405,6 +1415,7 @@ object DailyReceipt {
             val old = shownBitmap
             shownBitmap = null
             if (old != null && !old.isRecycled) old.recycle()
+            onDismissed?.invoke()
         }
         dialog.show()
 

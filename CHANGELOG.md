@@ -2,6 +2,16 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.15 - 2027-01-01
+- The gatekeeper now sees which other apps are open and what you have logged focus on today, and the whole review has a 16 second ceiling across every model. If it runs out, a Cancel button puts your words back in the field.
+- The daily receipt stops cutting Arabic task names, picks its paper shadow from the paper colour, and the Today tab picks up a changed tomorrow priority as soon as the receipt closes.
+- One tap on a live session or Flow screen hides the controls, and another brings them back. The Flow header reads Flow with the number of locked apps beside it.
+- The Focus tab no longer contradicts itself while a session is live: the mode switch is hidden and the hero card shows the real running clock, ticking every second.
+- The 90 day heatmap takes a tap. It selects the day, shows that day's focus and allowed time, and offers its receipt. A day with nothing recorded shows no receipt.
+- Last 7 Days has a Receipt button on the selected day, and the check-in log opens with the newest 40 entries plus a Show all button.
+- The rest shield line says the shield protected the run, in gold, on the day it actually did.
+- Settings has a Test key button that asks Google for the model list with no prompt, so it costs no tokens, and reports the model and latency or the real error.
+- The hadith ticket has a Reading and Saved switch. Saved hadiths are listed, can be opened in the ticket, and are only removed when you press Remove.
 ## 7.6.14 - 2027-01-01
 - Marking a task done at the end of a session now offers a Next task field, so the session that follows does not print a blank stamp.
 - The Focus tab remembers your last three tasks under the task field, one tap to fill it in.

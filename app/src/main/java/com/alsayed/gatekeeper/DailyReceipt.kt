@@ -1114,7 +1114,7 @@ object DailyReceipt {
                 IconAnim.tapBounce(this)
                 darkTicket = !darkTicket
                 text = if (darkTicket) "Obsidian \u25D0" else "Cream \u25D0"
-                scroller.background = Ui.roundRect(paletteFor(darkTicket).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
+                scroller.background = Ui.roundRect(paletteFor(darkTicket, ArchiveStore.paperStyle(appCtx)).desk, Ui.dpf(activity, 16f), Ui.LINE, strokePx)
                 if (showingWeekly) renderWeekly() else rerender()
             }
         })

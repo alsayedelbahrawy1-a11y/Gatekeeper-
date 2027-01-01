@@ -1690,9 +1690,8 @@ class MainActivity : Activity() {
             isClickable = contract.completed && !contract.claimed
             setOnClickListener {
                 if (contract.completed && !contract.claimed) {
-                    if (ArchiveStore.claimMorningContract(act) != null) {
-                        startActivity(Intent(this@MainActivity, DispatchActivity::class.java))
-                    }
+                    ArchiveStore.claimMorningContract(act)
+                    refreshTab(TODAY_TAB)
                 }
             }
             addView(LinearLayout(act).apply {
@@ -1701,8 +1700,8 @@ class MainActivity : Activity() {
                 addView(Ui.capsLabel(act, "Today\u2019s Contract", if (contract.completed) Ui.GOLD else Ui.SAGE, 10f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(Ui.noBreak(TextView(act).apply {
                     text = when {
-                        contract.claimed -> "CLAIMED"
-                        contract.completed -> "CLAIM 2X GILDED \u2192"
+                        contract.claimed -> "DONE"
+                        contract.completed -> "MARK DONE"
                         else -> "${contract.progress}/${contract.target}"
                     }
                     typeface = Ui.MONO

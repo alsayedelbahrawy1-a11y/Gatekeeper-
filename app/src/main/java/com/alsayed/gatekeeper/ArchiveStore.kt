@@ -8,7 +8,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.random.Random
 
 data class MonthlyStamp(
     val id: String,
@@ -127,7 +126,6 @@ object ArchiveStore {
     const val BRASS_SESSION_MINUTES = 45
     const val GILDED_SESSION_MINUTES = 90
     const val DEFLECTIONS_FOR_SEAL = 5
-    private const val DUPES_TO_UPGRADE = 2
     private const val MAX_DRAFTS = 60
     private const val MAX_PENDING = 24
     private const val FILE_NAME = "awareness_archive.json"
@@ -205,23 +203,6 @@ object ArchiveStore {
     private fun maybeGrantWelcomeDispatchLocked(context: Context, state: State) {
         if (state.welcomeGranted) return
         state.welcomeGranted = true
-        if (state.unlocked.isEmpty() && state.dispatches.isEmpty()) {
-            val id = "welcome_archive_01"
-            if (state.awardedSessionIds.add(id)) {
-                state.dispatches.add(
-                    PendingDispatch(
-                        id = id,
-                        kind = "WELCOME",
-                        earnedAtMs = System.currentTimeMillis(),
-                        sessionMinutes = 25,
-                        cleanSession = true,
-                        minRarity = ArchiveRarity.SAGE
-                    )
-                )
-                state.lastEarnedAtMs = System.currentTimeMillis()
-                state.lastEarnedLabel = "Welcome Dispatch ready"
-            }
-        }
         saveLocked(context, state)
     }
 
@@ -249,7 +230,8 @@ object ArchiveStore {
         val st = loadLocked(context)
         rollDailyCounters(st)
         val today = todayKey()
-        "${st.unlocked.size}|${st.dispatches.size}|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
+        val keptSig = st.keptSpecimens.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value.joinToString(".")}" }
+        "${st.unlocked.size}|${st.dispatches.size}|${st.mountedStamps.size}|$keptSig|${st.stamps.size}|${st.deflectionCount}|${st.dailyCount}|${st.paperStyle}|${st.drafts.size}|${today in st.contractClaimedDates}|${today in st.sealedDates}"
     }
 
     fun pendingDispatches(context: Context): List<PendingDispatch> = synchronized(lock) {
@@ -374,24 +356,13 @@ object ArchiveStore {
     fun claimMorningContract(context: Context): PendingDispatch? {
         val contract = morningContract(context)
         if (!contract.completed || contract.claimed) return null
-        return synchronized(lock) {
+        synchronized(lock) {
             val st = loadLocked(context)
-            if (!st.contractClaimedDates.add(contract.date)) return@synchronized null
-            val id = "contract_${contract.date}"
-            val dispatch = PendingDispatch(
-                id = id,
-                kind = "CONTRACT",
-                earnedAtMs = System.currentTimeMillis(),
-                sessionMinutes = contract.target,
-                cleanSession = true,
-                minRarity = ArchiveRarity.GILDED
-            )
-            st.dispatches.add(dispatch)
-            st.lastEarnedAtMs = System.currentTimeMillis()
-            st.lastEarnedLabel = "Contract 2x Gilded Dispatch"
-            saveLocked(context, st)
-            dispatch
+            if (st.contractClaimedDates.add(contract.date)) {
+                saveLocked(context, st)
+            }
         }
+        return null
     }
 
     fun isDaySealed(context: Context, date: String): Boolean = synchronized(lock) {
@@ -517,22 +488,9 @@ object ArchiveStore {
             if (st.deflectionCount >= DEFLECTIONS_FOR_SEAL && st.deflectionSealDate != st.deflectionDate) {
                 st.deflectionSealDate = st.deflectionDate
                 st.stamps[STAMP_IRON_WALL] = now
-                val bountyId = "bounty_${st.deflectionSealDate}"
-                if (st.awardedSessionIds.add(bountyId)) {
-                    st.dispatches.add(
-                        PendingDispatch(
-                            id = bountyId,
-                            kind = "BOUNTY",
-                            earnedAtMs = now,
-                            sessionMinutes = 0,
-                            cleanSession = true,
-                            minRarity = ArchiveRarity.BRASS
-                        )
-                    )
-                    st.lastEarnedAtMs = now
-                    st.lastEarnedLabel = "Brass Shield Seal earned"
-                    sealEarned = true
-                }
+                st.lastEarnedAtMs = now
+                st.lastEarnedLabel = "Iron Wall seal earned"
+                sealEarned = true
             }
             saveLocked(context, st)
             sealEarned
@@ -542,22 +500,44 @@ object ArchiveStore {
     fun tearDispatch(context: Context, dispatchId: String? = null): TearResult? = synchronized(lock) {
         val st = loadLocked(context)
         if (st.dispatches.isEmpty()) return@synchronized null
-        val idx = if (dispatchId.isNullOrBlank()) 0 else st.dispatches.indexOfFirst { it.id == dispatchId }
-        if (idx < 0) return@synchronized null
-        val dispatch = st.dispatches.removeAt(idx)
+        var droppedLegacy = false
+        var dispatch: PendingDispatch? = null
+        var spec: StampSpec? = null
+        while (st.dispatches.isNotEmpty()) {
+            val idx = if (dispatchId.isNullOrBlank()) 0 else st.dispatches.indexOfFirst { it.id == dispatchId }
+            if (idx < 0) break
+            val candidate = st.dispatches.removeAt(idx)
+            val candidateSpec = StampSpecs.forDispatch(context, candidate)
+            if (candidateSpec != null) {
+                dispatch = candidate
+                spec = candidateSpec
+                break
+            }
+            droppedLegacy = true
+            if (!dispatchId.isNullOrBlank()) break
+        }
+        if (dispatch == null || spec == null) {
+            if (droppedLegacy) saveLocked(context, st)
+            return@synchronized null
+        }
         val now = System.currentTimeMillis()
-        val spec = StampSpecs.forDispatch(context, dispatch)
         st.mountedStamps[dispatch.id] = now
         while (st.mountedStamps.size > 4000) {
             val first = st.mountedStamps.keys.firstOrNull() ?: break
             st.mountedStamps.remove(first)
         }
         saveLocked(context, st)
+        val mappedRarity = when (spec.grade) {
+            5 -> ArchiveRarity.GILDED
+            4 -> ArchiveRarity.BRASS
+            2, 3 -> ArchiveRarity.SAGE
+            else -> ArchiveRarity.INK
+        }
         TearResult(
             dispatch = dispatch,
             itemId = dispatch.id,
             isHadith = false,
-            rarity = ArchiveRarity.INK,
+            rarity = mappedRarity,
             isNew = true,
             upgradedFrom = null,
             copies = 1,
@@ -630,17 +610,18 @@ object ArchiveStore {
         var latestDawnDate = ""
         val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
 
+        val startCal = Calendar.getInstance()
         for (s in sessions) {
             if (!s.partial && s.minutes > maxDepth) {
                 maxDepth = s.minutes
                 maxDepthDate = s.date
             }
-            // s.timestamp هو وقت نهاية الجلسة مش بدايتها، فالساعة دي هي ساعة الخلوص.
-            cal.timeInMillis = s.timestamp
-            val hr = cal.get(Calendar.HOUR_OF_DAY)
-            if (hr in 4..6 && s.minutes >= 30) {
+            val startMs = s.timestamp - s.minutes * 60_000L
+            startCal.timeInMillis = startMs
+            val hr = startCal.get(Calendar.HOUR_OF_DAY)
+            if (hr in 4..6 && !s.partial && s.minutes >= 30) {
                 dawnSessions++
-                latestDawnTime = timeFmt.format(Date(s.timestamp))
+                latestDawnTime = timeFmt.format(Date(startMs))
                 latestDawnDate = s.date
             }
         }
@@ -788,8 +769,7 @@ object ArchiveStore {
             val prevKey = fmt.format(prevCal.time)
             val prevFocus = dayStats[prevKey]?.focusMinutes
                 ?: try { HistoryStore.dayStatsForDate(context, prevKey).focusMinutes } catch (_: Throwable) { 0 }
-            val shielded = prevKey in shieldDates
-            if (prevFocus < goalMin || shielded) out.add(dateStr)
+            if (prevFocus < goalMin) out.add(dateStr)
         }
         return out
     }

@@ -2,6 +2,13 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.3 - 2027-01-01
+- The envelope no longer advertises odds. "GILDED ODDS" and "BRASS POOL" are gone; the ticket now reads CLEAN or SEALED, which is what the session actually was.
+- Opening an envelope now shows the stamp you just printed, at its real size, with its grade and its issue, instead of a hadith card that no longer existed. The reveal header says Stamp Mounted with the grade, and the card opens the Specimen Sheet.
+- The hint line says print and mount your stamp rather than reveal your reward, and the button says Specimen Sheet rather than Inspect Foil.
+- The morning contract reads MARK DONE instead of CLAIM 2X GILDED, and claiming it no longer opens an envelope that was never real.
+- Fixes behind the scenes: the weekly issue rotation was off by one week, grade IV now requires a full session rather than a partial one, sessions that cross midnight now collect their check-ins from both days, dawn is counted by the time a session started, a goal-met day is no longer counted as a rebound, the ledger signature includes mounted stamps and kept specimens so the Archive refreshes, and the receipt desk keeps its paper style.
+- No new UI. Nothing is stored differently: the same saved file, read and written the same way.
 ## 7.6.2 - 2027-01-01
 - The pity counter is gone from the envelope screen. It was a number that could no longer move, and a number that can never move again is a lie on screen. Nothing else changed.
 ## 7.6.1 - 2027-01-01

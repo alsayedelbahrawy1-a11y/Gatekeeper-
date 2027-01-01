@@ -127,11 +127,7 @@ class DispatchTearView(
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
             addView(Ui.noBreak(TextView(context).apply {
-                text = when {
-                    isGoldSeal -> "GILDED ODDS"
-                    isBrassSeal -> "BRASS POOL"
-                    else -> "SEALED"
-                }
+                text = if (dispatch.cleanSession) "CLEAN" else "SEALED"
                 typeface = Ui.MONO
                 textSize = 9.5f
                 setTextColor(if (isGoldSeal) Ui.GOLD else sealFill)
@@ -253,10 +249,12 @@ class DispatchTearView(
             revealPanel.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(100L).setDuration(260L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
             postDelayed({
                 val res = onTearComplete()
-                if (res != null && res.rarity.rank >= ArchiveRarity.BRASS.rank) {
-                    ArchiveAudio.playBrassChime(context)
-                } else {
-                    ArchiveAudio.playStampThud(context)
+                if (res != null) {
+                    if ((res.spec?.grade ?: 0) >= 5) {
+                        ArchiveAudio.playBrassChime(context)
+                    } else {
+                        ArchiveAudio.playStampThud(context)
+                    }
                 }
             }, 440L)
         }

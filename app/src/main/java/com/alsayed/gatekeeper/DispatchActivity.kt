@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -125,9 +126,9 @@ class DispatchActivity : Activity() {
         val tearView = DispatchTearView(this, dispatch) {
             torn = true
             val result = ArchiveStore.tearDispatch(this, dispatch.id)
-            if (result != null) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) renderRevealScreen(result)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (result != null) renderRevealScreen(result) else showNextOrEmpty()
                 }
             }
             result
@@ -139,12 +140,12 @@ class DispatchActivity : Activity() {
             if (!torn && !isFinishing && !isDestroyed) {
                 torn = true
                 val auto = ArchiveStore.tearDispatch(this, dispatch.id)
-                if (auto != null) renderRevealScreen(auto)
+                if (auto != null) renderRevealScreen(auto) else showNextOrEmpty()
             }
         }, 3000L)
 
         root.addView(TextView(this).apply {
-            text = "Drag right past 72% to reveal your reward"
+            text = "Drag right past 72% to print and mount your stamp"
             typeface = Ui.SANS
             textSize = 11.5f
             setTextColor(Ui.DIM)
@@ -159,7 +160,6 @@ class DispatchActivity : Activity() {
 
     private fun renderRevealScreen(result: TearResult) {
         val accent = result.rarity.accentColor()
-        val softBg = result.rarity.softBgColor()
         val remaining = ArchiveStore.pendingCount(this)
 
         val scroll = ScrollView(this).apply {
@@ -173,12 +173,9 @@ class DispatchActivity : Activity() {
             setPadding(Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 20), Ui.dp(this@DispatchActivity, 26))
         }
 
-        val statusLabel = when {
-            result.upgradedFrom != null -> "Upgraded \u00B7 ${result.upgradedFrom.label} \u2192 ${result.rarity.label}"
-            result.isNew -> "New Edition"
-            else -> "Duplicate +1 (${result.copies}/2)"
-        }
-        root.addView(buildHeader(statusLabel, result.rarity.key))
+        val spec = result.spec
+        val badgeText = if (spec != null) "G${spec.grade}" else "MOUNTED"
+        root.addView(buildHeader("Stamp Mounted", badgeText))
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -186,56 +183,47 @@ class DispatchActivity : Activity() {
             setPadding(Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 14), Ui.dp(this@DispatchActivity, 16))
             isClickable = true
             setOnClickListener {
-                startActivity(Intent(this@DispatchActivity, ArchiveInspectActivity::class.java).apply {
-                    putExtra(ArchiveInspectActivity.EXTRA_ITEM_ID, result.itemId)
-                })
+                startActivity(Intent(this@DispatchActivity, StampSpecimenActivity::class.java))
             }
         }
 
-        val hid = ArchiveCatalog.parseHadithId(result.itemId)
-        val entry = Hadith.entries(this).firstOrNull { it.id == hid }
-        val artBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = Ui.roundRect(softBg, Ui.dpf(this@DispatchActivity, 16f), accent, hairline())
-            setPadding(Ui.dp(this@DispatchActivity, 18), Ui.dp(this@DispatchActivity, 24), Ui.dp(this@DispatchActivity, 18), Ui.dp(this@DispatchActivity, 24))
-            addView(MeridianMarkView(this@DispatchActivity, MeridianState.COMPLETE, 1f), LinearLayout.LayoutParams(Ui.dp(this@DispatchActivity, 44), Ui.dp(this@DispatchActivity, 44)))
-            addView(TextView(this@DispatchActivity).apply {
-                text = if (entry != null && entry.arabic.isNotBlank()) "\u00AB${entry.arabic.trim()}\u00BB \uFDFA" else entry?.display ?: "Daily Hadith"
-                typeface = Ui.ARABIC_SERIF
+        if (spec != null) {
+            val stampW = (resources.displayMetrics.widthPixels - Ui.dp(this, 68)).coerceAtLeast(1)
+            val stampH = (stampW * SessionStamp.aspect(spec.format)).toInt().coerceAtLeast(1)
+            val bmp = try {
+                SessionStamp.bitmap(spec, stampW, stampH)
+            } catch (_: Throwable) {
+                null
+            }
+            card.addView(ImageView(this).apply {
+                setImageBitmap(bmp)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = spec.task
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, stampH))
+            card.addView(TextView(this).apply {
+                text = StampSpecs.gradeLabel(spec.grade)
+                typeface = Ui.MONO
+                textSize = 10f
+                setTextColor(accent)
+                setPadding(0, Ui.dp(this@DispatchActivity, 12), 0, 0)
+            })
+            card.addView(TextView(this).apply {
+                text = StampSpecs.issueLabel(spec.issue)
+                typeface = Ui.SERIF
+                textSize = 17f
+                setTextColor(Ui.TEXT)
+                setPadding(0, Ui.dp(this@DispatchActivity, 2), 0, 0)
+            })
+        } else {
+            card.addView(TextView(this).apply {
+                text = "Stamp mounted to your Archive."
+                typeface = Ui.SERIF
                 textSize = 18f
                 setTextColor(Ui.TEXT)
                 gravity = Gravity.CENTER
-                textDirection = View.TEXT_DIRECTION_RTL
-                setLineSpacing(Ui.dpf(this@DispatchActivity, 5f), 1.35f)
-                setPadding(0, Ui.dp(this@DispatchActivity, 14), 0, Ui.dp(this@DispatchActivity, 10))
+                setPadding(0, Ui.dp(this@DispatchActivity, 24), 0, Ui.dp(this@DispatchActivity, 24))
             })
-            if (entry != null) {
-                addView(TextView(this@DispatchActivity).apply {
-                    text = Hadith.sourceLine(entry)
-                    typeface = Ui.ARABIC_SERIF
-                    textSize = 12f
-                    setTextColor(Ui.MUTED)
-                    gravity = Gravity.CENTER
-                    textDirection = View.TEXT_DIRECTION_RTL
-                })
-            }
         }
-        card.addView(artBox)
-        card.addView(TextView(this).apply {
-            text = "HADITH 100 \u00B7 NO. ${(hid ?: 0).toString().padStart(3, '0')}"
-            typeface = Ui.MONO
-            textSize = 10f
-            setTextColor(accent)
-            setPadding(0, Ui.dp(this@DispatchActivity, 12), 0, 0)
-        })
-        card.addView(TextView(this).apply {
-            text = entry?.theme?.ifBlank { "Curated Hadith" } ?: "Curated Hadith"
-            typeface = Ui.SERIF
-            textSize = 20f
-            setTextColor(Ui.TEXT)
-            setPadding(0, Ui.dp(this@DispatchActivity, 2), 0, 0)
-        })
 
         card.alpha = 0f
         card.scaleX = 0.88f
@@ -270,10 +258,8 @@ class DispatchActivity : Activity() {
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, Ui.dp(this@DispatchActivity, 16), 0, 0)
-            addView(Ui.pillAction(this@DispatchActivity, "Inspect Foil", Ui.GOLD_SOFT, Ui.GOLD, Ui.GOLD_BORDER) {
-                startActivity(Intent(this@DispatchActivity, ArchiveInspectActivity::class.java).apply {
-                    putExtra(ArchiveInspectActivity.EXTRA_ITEM_ID, result.itemId)
-                })
+            addView(Ui.pillAction(this@DispatchActivity, "Specimen Sheet", Ui.GOLD_SOFT, Ui.GOLD, Ui.GOLD_BORDER) {
+                startActivity(Intent(this@DispatchActivity, StampSpecimenActivity::class.java))
             }, LinearLayout.LayoutParams(0, Ui.dp(this@DispatchActivity, 46), 1f).apply { marginEnd = Ui.dp(this@DispatchActivity, 8) })
             addView(Ui.pillAction(this@DispatchActivity, "Open Archive", Ui.SURFACE_2, Ui.TEXT, Ui.LINE_STRONG) {
                 startActivity(Intent(this@DispatchActivity, ArchiveActivity::class.java))

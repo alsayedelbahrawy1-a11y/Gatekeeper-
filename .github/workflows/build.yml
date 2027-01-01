@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='65' versionName='7.6.2'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='66' versionName='7.6.3'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -157,10 +157,13 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.2
-          name: Awareness 7.6.2 Quiet
+          tag_name: v7.6.3
+          name: Awareness 7.6.3 Quiet
           body: |
-            نسخة 7.6.2: شيلنا عدّاد الرحمة من شاشة الظرف.
-            - الرقم ده مكانش بيتحرك خلاص بعد ما دورة المكافآت القديمة اتشالت، فبقى كلام على الشاشة بلا معنى. اتشال.
-            - مفيش أي تغيير تاني: الطوابع والأرشيف والحديث اليومي زي ما هم.
+            نسخة 7.6.3: إصلاحات، مفيش واجهة جديدة.
+            - **الظرف بقى يقول الحقيقة:** شيلنا «GILDED ODDS» و«BRASS POOL». الظرف دلوقتي مكتوب عليه CLEAN أو SEALED، على حسب الجلسة نفسها.
+            - **بعد الفتح بتشوف طابعك:** شاشة الفتح بقت تعرض الطابع المطبوع بدرجته وإصداره، بدل كارت حديث.
+            - **العدادت:** مفيش عدّاد حظ ولا كروت. الظرف اللي بيتفتح بيركّب طابع حقيقي بس.
+            - **العقد الصباحي:** بقى «MARK DONE» بدل «CLAIM 2X GILDED»، ومش بيفتح ظرف وهمي.
+            - **تصحيحات:** ترقيم الإصدار الأسبوعي بقى صح، ودرجة الرابعة بقت تحتاج جلسة كاملة، والجلسات اللي بتعدي نص الليل بقت بتجمع محاولاتها صح.
           files: app/build/outputs/apk/debug/app-debug.apk

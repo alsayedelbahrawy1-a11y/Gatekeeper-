@@ -319,18 +319,22 @@ object SessionStamp {
                 }
             }
             StampIssue.ARCH -> {
-                paint.alpha = if (dark) 10 else 20
-                var x = 2f
-                var row = 0
-                while (x < W) {
-                    val y = 6f + (row % 3) * 6f
-                    canvas.drawLine(x, y, x + 5f, y, paint)
-                    x += 15f
-                    if (x > W - 6f) {
-                        x = 2f
-                        row++
-                        if (row > 60) break
+                val base = if (dark) 10 else 20
+                var ty = 0f
+                while (ty < H) {
+                    var tx = 0f
+                    while (tx < W) {
+                        paint.alpha = base
+                        paint.strokeWidth = 0.6f
+                        canvas.drawLine(tx + 2f, ty + 6f, tx + 7f, ty + 6f, paint)
+                        paint.alpha = (base * 0.8f).roundToInt()
+                        canvas.drawLine(tx + 17f, ty + 18f, tx + 21f, ty + 18f, paint)
+                        paint.alpha = (base * 0.75f).roundToInt()
+                        paint.strokeWidth = 1.0f
+                        canvas.drawLine(tx + 10f, ty + 23f, tx + 11.2f, ty + 23f, paint)
+                        tx += 28f
                     }
+                    ty += 28f
                 }
             }
         }
@@ -780,16 +784,23 @@ object SessionStamp {
             canvas.drawLine(cx - 58f, y - 9f, cx - 36f, y - 9f, line)
             canvas.drawLine(cx + 36f, y - 9f, cx + 58f, y - 9f, line)
         }
-        canvas.drawText(minutes.toString(), cx - 8f, y, p)
+        val numText = minutes.toString()
+        val unitText = "MIN"
         val unit = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink
             alpha = 209
             typeface = Typeface.create(Ui.SANS_MEDIUM, Typeface.NORMAL)
             textSize = if (issue == StampIssue.BOTANICAL) 8.8f else 9.5f
             letterSpacing = 0.24f
+            textAlign = Paint.Align.LEFT
         }
-        val numWidth = p.measureText(minutes.toString())
-        canvas.drawText("MIN", cx - 8f + numWidth / 2f + 4f, y, unit)
+        val numWidth = p.measureText(numText)
+        val unitWidth = unit.measureText(unitText)
+        val gap = 4.5f
+        val startX = cx - (numWidth + gap + unitWidth) * 0.5f
+        p.textAlign = Paint.Align.LEFT
+        canvas.drawText(numText, startX, y, p)
+        canvas.drawText(unitText, startX + numWidth + gap, y, unit)
 
         val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ruleCol

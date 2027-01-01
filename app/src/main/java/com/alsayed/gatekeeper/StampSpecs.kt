@@ -31,7 +31,7 @@ object StampSpecs {
         }
         if (parsed != null) cal.time = parsed
         val week = cal.get(Calendar.WEEK_OF_YEAR)
-        return when (((week % 3) + 3) % 3) {
+        return when ((((week - 1) % 3) + 3) % 3) {
             0 -> StampIssue.ARCH
             1 -> StampIssue.BOTANICAL
             else -> StampIssue.ASTRO
@@ -67,23 +67,34 @@ object StampSpecs {
         startMinuteOfDay: Int,
         goalDaysLast10: Int
     ): Int {
-        val dawnOrNight = startMinuteOfDay < 7 * 60 || startMinuteOfDay >= 23 * 60 || startMinuteOfDay < 3 * 60
+        val dawnOrNight = startMinuteOfDay < 7 * 60 || startMinuteOfDay >= 23 * 60
         val clean = passes == 0
         return when {
             minutes >= 90 && !partial && clean && holds >= 2 && goalDaysLast10 >= 7 -> 5
-            minutes >= 60 && clean && (holds >= 1 || dawnOrNight) -> 4
+            minutes >= 60 && !partial && clean && (holds >= 1 || dawnOrNight) -> 4
             minutes >= 45 && !partial && clean -> 3
             minutes >= 30 && !partial && clean -> 2
             else -> 1
         }
     }
 
-    /** طابع الظرف اللي اتفتح: بيتحسب من بيانات الجلسة اللي جواه. */
-    fun forDispatch(context: Context, d: PendingDispatch): StampSpec {
+    private fun checkInsInWindow(context: Context, startDateKey: String, endDateKey: String) =
+        try {
+            HistoryStore.checkInsForDates(context, setOf(startDateKey, endDateKey))
+        } catch (_: Throwable) {
+            emptyList()
+        }
+
+    /** Returns null for non-session/legacy dispatches or durations below MIN_SESSION_MINUTES. */
+    fun forDispatch(context: Context, d: PendingDispatch): StampSpec? {
+        if (d.sessionMinutes < ArchiveStore.MIN_SESSION_MINUTES ||
+            d.kind == "BOUNTY" || d.kind == "WELCOME" || d.kind == "CONTRACT"
+        ) return null
         val endMs = if (d.earnedAtMs > 0L) d.earnedAtMs else System.currentTimeMillis()
-        val minutes = if (d.sessionMinutes > 0) d.sessionMinutes else 20
+        val minutes = d.sessionMinutes
         val startMs = endMs - minutes * 60_000L
         val dateKey = dateFmt.format(Date(endMs))
+        val startDateKey = dateFmt.format(Date(startMs))
         val cal = Calendar.getInstance().apply { timeInMillis = startMs }
         val startMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val task = try {
@@ -91,11 +102,7 @@ object StampSpecs {
         } catch (_: Throwable) {
             ""
         }
-        val checks = try {
-            HistoryStore.checkInsForDate(context, dateKey)
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        val checks = checkInsInWindow(context, startDateKey, dateKey)
         val holds = ArrayList<Int>()
         val passes = ArrayList<Int>()
         for (c in checks) {
@@ -134,14 +141,12 @@ object StampSpecs {
         val out = ArrayList<StampSpec>(limit)
         for (s in sessions.sortedByDescending { it.timestamp }) {
             if (out.size >= limit) break
-            if (s.minutes <= 0 || s.partial) continue
+            if (s.minutes < ArchiveStore.MIN_SESSION_MINUTES || s.partial) continue
             val endMs = s.timestamp
             val startMs = endMs - s.minutes * 60_000L
-            val checks = try {
-                HistoryStore.checkInsForDate(context, s.date)
-            } catch (_: Throwable) {
-                emptyList()
-            }
+            val startDateKey = dateFmt.format(Date(startMs))
+            val endDateKey = dateFmt.format(Date(endMs))
+            val checks = checkInsInWindow(context, startDateKey, endDateKey)
             val holds = ArrayList<Int>()
             val passes = ArrayList<Int>()
             for (c in checks) {
@@ -194,14 +199,12 @@ object StampSpecs {
         val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
         val out = ArrayList<StampSpec>(sessions.size)
         for (s in sessions.sortedByDescending { it.timestamp }) {
-            if (s.minutes <= 0) continue
+            if (s.minutes < ArchiveStore.MIN_SESSION_MINUTES || s.partial) continue
             val endMs = s.timestamp
             val startMs = endMs - s.minutes * 60_000L
-            val checks = try {
-                HistoryStore.checkInsForDate(context, s.date)
-            } catch (_: Throwable) {
-                emptyList()
-            }
+            val startDateKey = dateFmt.format(Date(startMs))
+            val endDateKey = dateFmt.format(Date(endMs))
+            val checks = checkInsInWindow(context, startDateKey, endDateKey)
             val holds = ArrayList<Int>()
             val passes = ArrayList<Int>()
             for (c in checks) {

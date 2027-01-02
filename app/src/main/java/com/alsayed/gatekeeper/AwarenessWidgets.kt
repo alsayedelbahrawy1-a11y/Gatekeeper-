@@ -30,8 +30,13 @@ object AwarenessWidgets {
     fun refreshAll(context: Context) {
         val app = context.applicationContext
         val mgr = try { AppWidgetManager.getInstance(app) } catch (_: Throwable) { null } ?: return
+        refreshNew(app, mgr)
+        AwarenessWidgetProvider.refreshAll(app)
+    }
+
+    /** Updates only the four new widgets; safe to call from the legacy provider without recursion. */
+    fun refreshNew(app: Context, mgr: AppWidgetManager) {
         listOf(
-            AwarenessWidgetProvider::class.java,
             WidgetPulseProvider::class.java,
             WidgetRingProvider::class.java,
             WidgetWeekProvider::class.java,
@@ -46,8 +51,7 @@ object AwarenessWidgets {
                             WidgetPulseProvider::class.java -> WidgetPulseProvider.update(app, mgr, id, opts)
                             WidgetRingProvider::class.java -> WidgetRingProvider.update(app, mgr, id, opts)
                             WidgetWeekProvider::class.java -> WidgetWeekProvider.update(app, mgr, id, opts)
-                            WidgetHadithProvider::class.java -> WidgetHadithProvider.update(app, mgr, id, opts)
-                            else -> AwarenessWidgetProvider.refreshAll(app)
+                            else -> WidgetHadithProvider.update(app, mgr, id, opts)
                         }
                     }
                 }

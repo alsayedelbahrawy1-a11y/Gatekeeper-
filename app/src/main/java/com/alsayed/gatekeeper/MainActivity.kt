@@ -3282,7 +3282,7 @@ class MainActivity : Activity() {
 
     private fun sceneLabelFor(isFlow: Boolean, sceneKey: String): String {
         return if (isFlow) {
-            FlowSceneStyle.values().firstOrNull { it.key == sceneKey }?.label ?: FlowSceneStyle.RIPPLES.label
+            FlowSceneStyle.values().firstOrNull { it.key == sceneKey }?.label ?: FlowSceneStyle.GUILLOCHE.label
         } else {
             SessionScenePrefs.fromKey(sceneKey).label
         }
@@ -3303,7 +3303,7 @@ class MainActivity : Activity() {
     private fun showPresetEditorDialog(existing: SessionTemplate?, isFlow: Boolean, onSaved: () -> Unit) {
         val act = this
         val hasCustom = Prefs.soundCustomUri(act).isNotBlank()
-        var draftScene = existing?.sceneStyle ?: if (isFlow) FlowSceneStyle.RIPPLES.key else SessionSceneStyle.MIST.key
+        var draftScene = existing?.sceneStyle ?: if (isFlow) FlowSceneStyle.GUILLOCHE.key else SessionSceneStyle.MIST.key
         var draftSound = existing?.soundKey ?: SessionSound.OFF
         var draftStrict = existing?.strictMode ?: false
         var draftHorizon = existing?.softHorizonMin ?: 0
@@ -3461,7 +3461,7 @@ class MainActivity : Activity() {
             setPadding(0, Ui.dp(act, 14), 0, Ui.dp(act, 6))
         })
         val sceneOptions = if (isFlow) {
-            listOf(FlowSceneStyle.RIPPLES.key to FlowSceneStyle.RIPPLES.label, FlowSceneStyle.RESONANCE.key to FlowSceneStyle.RESONANCE.label)
+            listOf(FlowSceneStyle.GUILLOCHE.key to FlowSceneStyle.GUILLOCHE.label, FlowSceneStyle.RESONANCE.key to FlowSceneStyle.RESONANCE.label)
         } else {
             listOf(
                 SessionSceneStyle.MIST.key to SessionSceneStyle.MIST.label,

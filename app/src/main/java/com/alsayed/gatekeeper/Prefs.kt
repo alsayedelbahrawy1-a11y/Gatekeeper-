@@ -1598,7 +1598,7 @@ object Prefs {
                 val name = obj.optString("name", "").trim()
                 val minutes = obj.optInt("min", 25).coerceIn(1, MAX_SESSION_MINUTES)
                 val isFlow = obj.optBoolean("flow", false)
-                val scene = obj.optString("scene", if (isFlow) "ripples" else "mist")
+                val scene = obj.optString("scene", if (isFlow) "guilloche" else "mist")
                 val sound = obj.optString("sound", "off")
                 val task = obj.optString("task", "")
                 val strict = obj.optBoolean("strict", false)

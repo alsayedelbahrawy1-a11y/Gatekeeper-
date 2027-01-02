@@ -88,6 +88,7 @@ class MainActivity : Activity() {
     private var accAdvancedOpen = false
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
+    private var statsNavDir = 0 // +1 push, -1 pop
     private var statsLoadToken = 0
     private var todayGhostToken = 0
     private var reliefOffsetWeeks = 0
@@ -1076,24 +1077,21 @@ class MainActivity : Activity() {
                 }
             }
         }
-        root.addView(
-            tabPager,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        )
-
-        val tabBarScrim = View(this).apply {
-            isClickable = false
-            isFocusable = false
-            background = GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Ui.BG, Color.TRANSPARENT)
+        val pagerAlphaWrap = FadeEdgeFrameLayout(this).apply {
+            topFadePx = 0f
+            bottomFadePx = Ui.dpf(this@MainActivity, 54f)
+            bottomClearPx = Ui.dpf(this@MainActivity, 14f)
+            addView(
+                tabPager,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             )
         }
         root.addView(
-            tabBarScrim,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 108), Gravity.BOTTOM)
+            pagerAlphaWrap,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
-        tabBarScrimRef = tabBarScrim
+        // Kept null/hidden: real DST_IN alpha mask replaces solid Ui.BG band over radial circadian glow.
+        tabBarScrimRef = null
 
         val tabBarWrap = FrameLayout(this).apply {
             setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14))
@@ -1255,12 +1253,14 @@ class MainActivity : Activity() {
     }
 
     private fun pushStatsScreen(screen: StatsScreen) {
+        statsNavDir = 1
         statsStack.add(screen)
         if (::tabPager.isInitialized) tabPager.swipeEnabled = false
         renderStatsCurrent()
     }
 
     private fun popStatsScreen() {
+        statsNavDir = -1
         if (statsStack.size > 1) {
             statsStack.removeAt(statsStack.lastIndex)
         }
@@ -1391,6 +1391,18 @@ class MainActivity : Activity() {
             view,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
+        if (tabIdx == STATS_TAB && statsNavDir != 0) {
+            val dir = statsNavDir
+            statsNavDir = 0
+            view.alpha = 0f
+            view.translationX = dir * Ui.dpf(this, 20f)
+            view.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(240L)
+                .setInterpolator(Ui.SMOOTH_INTERPOLATOR)
+                .start()
+        }
     }
 
     private fun ensurePageBuilt(tabIdx: Int) {
@@ -1920,7 +1932,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, 0, 0, Ui.dp(act, 12))
                 addView(Ui.capsLabel(act, "This Week", Ui.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(act).apply {
+                val weekCapTv = Ui.noBreak(TextView(act).apply {
                     text = when {
                         !hasAnyFocus || selDay == null -> "Just getting started"
                         safeSel == week.lastIndex && selDay.focusMinutes == 0 ->
@@ -1930,12 +1942,22 @@ class MainActivity : Activity() {
                     typeface = Ui.SANS_MEDIUM
                     textSize = 11.5f
                     setTextColor(if (hasAnyFocus) Ui.SAGE else Ui.DIM)
-                }))
+                })
+                addView(weekCapTv)
+                tag = weekCapTv
             })
             if (week.isNotEmpty()) {
+                val capTvRef = (getChildAt(0).tag as? TextView)
                 addView(MiniWeekBarsView(act, week, goalMin, safeSel) { idx ->
                     selectedDayIdx = idx
-                    renderTodayTab()
+                    val picked = week.getOrNull(idx)
+                    if (capTvRef != null && picked != null) {
+                        capTvRef.animate().alpha(0.35f).setDuration(80L).withEndAction {
+                            capTvRef.text = if (!hasAnyFocus) "Just getting started"
+                            else "${Ui.dayNameLabel(picked.date)}: ${Ui.formatDuration(picked.focusMinutes)}"
+                            capTvRef.animate().alpha(1f).setDuration(140L).start()
+                        }.start()
+                    }
                 })
             }
         }
@@ -2012,14 +2034,26 @@ class MainActivity : Activity() {
                 addView(LinearLayout(act).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    val heldCountTv = TextView(act).apply {
+                        text = (blocksToday - passesToday).coerceAtLeast(0).toString()
+                        typeface = Ui.SERIF
+                        textSize = 34f
+                        setTextColor(Ui.TEXT)
+                    }
+                    Thread {
+                        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        val realDenials = try {
+                            HistoryStore.checkInsForDate(applicationContext, todayStr).count { it.decision == "NO" }
+                        } catch (_: Throwable) {
+                            (blocksToday - passesToday).coerceAtLeast(0)
+                        }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) heldCountTv.text = realDenials.toString()
+                        }
+                    }.start()
                     addView(LinearLayout(act).apply {
                         orientation = LinearLayout.VERTICAL
-                        addView(TextView(act).apply {
-                            text = blocksToday.toString()
-                            typeface = Ui.SERIF
-                            textSize = 34f
-                            setTextColor(Ui.TEXT)
-                        })
+                        addView(heldCountTv)
                         addView(Ui.dotLabel(act, Ui.SAGE, "Held back", Ui.MUTED, 12f))
                     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -2066,6 +2100,9 @@ class MainActivity : Activity() {
                 hint = hintTxt; setHintTextColor(Ui.DIM); setTextColor(Ui.TEXT)
                 typeface = Ui.SANS; textSize = 12.5f; isSingleLine = true
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                setOnFocusChangeListener { _, hasFocus ->
+                    if (hasFocus) scroll.postDelayed({ scroll.fullScroll(View.FOCUS_DOWN) }, 180L)
+                }
                 setText(initial); setSelection(text.length); Ui.applySmartDirection(this, initial)
                 background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 10f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
                 setPadding(Ui.dp(act, 12), Ui.dp(act, 8), Ui.dp(act, 12), Ui.dp(act, 8))
@@ -2157,16 +2194,17 @@ class MainActivity : Activity() {
         }
 
         scroll.addView(body)
-        scrollFrame.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        val fadeStrip = View(act).apply {
-            isClickable = false
-            isFocusable = false
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Ui.BG, Color.TRANSPARENT)
-            )
+        val todayAlphaMask = FadeEdgeFrameLayout(act).apply {
+            val maxTop = Ui.dpf(act, 21f)
+            val rampPx = Ui.dpf(act, 24f)
+            topFadePx = 0f
+            bottomFadePx = 0f
+            addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                topFadePx = ((scrollY / rampPx).coerceIn(0f, 1f)) * maxTop
+            }
         }
-        scrollFrame.addView(fadeStrip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 18), Gravity.TOP))
+        scrollFrame.addView(todayAlphaMask, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         outer.addView(scrollFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setPageView(TODAY_TAB, outer)
@@ -2932,33 +2970,36 @@ class MainActivity : Activity() {
                 statsStack.add(StatsScreen.AppDetail(bound.pkg, bound.label))
                 selectTab(STATS_TAB, smooth = true, preserveStatsStack = true)
             }
-            holder.toggleHost.removeAllViews()
-            holder.toggleHost.addView(Ui.toggleSwitch(act, item.isProtected) { checked ->
-                val bound = holder.boundItem ?: return@toggleSwitch
-                if (checked) {
-                    selectedPackages.add(bound.pkg)
-                    persistBlockedApps()
-                    populateAppsList()
-                } else {
-                    UnblockChallenge.request(
-                        act,
-                        bound.label,
-                        onPassed = {
-                            selectedPackages.remove(bound.pkg)
-                            persistBlockedApps()
-                            populateAppsList()
-                        },
-                        onClosed = {
-                            val idx = holder.bindingAdapterPosition
-                            if (idx != RecyclerView.NO_POSITION) {
-                                notifyItemChanged(idx)
-                            } else {
+            val toggleCb: (Boolean) -> Unit = { checked ->
+                val bound = holder.boundItem
+                if (bound != null) {
+                    if (checked) {
+                        selectedPackages.add(bound.pkg)
+                        persistBlockedApps()
+                        populateAppsList()
+                    } else {
+                        UnblockChallenge.request(
+                            act,
+                            bound.label,
+                            onPassed = {
+                                selectedPackages.remove(bound.pkg)
+                                persistBlockedApps()
                                 populateAppsList()
+                            },
+                            onClosed = {
+                                val idx = holder.bindingAdapterPosition
+                                if (idx != RecyclerView.NO_POSITION) notifyItemChanged(idx) else populateAppsList()
                             }
-                        }
-                    )
+                        )
+                    }
                 }
-            })
+            }
+            val existingToggle = holder.toggleHost.getChildAt(0) as? PillToggleView
+            if (existingToggle != null) {
+                existingToggle.bind(item.isProtected, toggleCb)
+            } else {
+                holder.toggleHost.addView(Ui.toggleSwitch(act, item.isProtected, toggleCb))
+            }
         }
     }
 
@@ -3088,7 +3129,20 @@ class MainActivity : Activity() {
         }
         appsAdapterRef = adapter
         appsRecyclerRef = recycler
-        root.addView(recycler, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val appsAlphaMask = FadeEdgeFrameLayout(act).apply {
+            val maxTop = Ui.dpf(act, 21f)
+            val rampPx = Ui.dpf(act, 24f)
+            topFadePx = 0f
+            bottomFadePx = 0f
+            addView(recycler, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    val off = rv.computeVerticalScrollOffset()
+                    topFadePx = ((off / rampPx).coerceIn(0f, 1f)) * maxTop
+                }
+            })
+        }
+        root.addView(appsAlphaMask, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         populateAppsList()
         preloadAppIcons(allApps.map { it.second })
@@ -3620,6 +3674,7 @@ class MainActivity : Activity() {
         dialog.show()
         trackDialog(dialog)
         Ui.applyDialogSafeArea(act, dialog, frame, scroller, 14, 12)
+        Ui.animateDialogIn(card)
     }
 
     private fun focusEndLabel(minutes: Int): String {
@@ -4108,14 +4163,22 @@ class MainActivity : Activity() {
         }
 
         countSeg.setOnClickListener {
+            if (!focusModeFlow) return@setOnClickListener
             IconAnim.tapBounce(it)
             focusModeFlow = false
-            refreshFocusUi()
+            heroCard.animate().alpha(0.35f).setDuration(80L).withEndAction {
+                refreshFocusUi()
+                heroCard.animate().alpha(1f).setDuration(170L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+            }.start()
         }
         flowSeg.setOnClickListener {
+            if (focusModeFlow) return@setOnClickListener
             IconAnim.tapBounce(it)
             focusModeFlow = true
-            refreshFocusUi()
+            heroCard.animate().alpha(0.35f).setDuration(80L).withEndAction {
+                refreshFocusUi()
+                heroCard.animate().alpha(1f).setDuration(170L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+            }.start()
         }
         refreshFocusUi()
 

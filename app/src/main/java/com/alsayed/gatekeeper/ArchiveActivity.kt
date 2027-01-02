@@ -34,6 +34,11 @@ class ArchiveActivity : Activity() {
     private var sheetPick: String? = null
     private var lastSig = ""
     private var savedShelfScrollX = -1
+    private var contentHostRef: FrameLayout? = null
+    private var shelfViewRef: BookShelfView? = null
+    private var tabLabelViews: List<TextView> = emptyList()
+    private var pulledHostRef: FrameLayout? = null
+    private var slipHostRef: FrameLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +50,9 @@ class ArchiveActivity : Activity() {
         openBookKey = savedInstanceState?.getString(STATE_OPEN_BOOK_KEY)
         openBookPage = savedInstanceState?.getInt(STATE_OPEN_BOOK_PAGE, 0) ?: 0
         savedShelfScrollX = savedInstanceState?.getInt(STATE_SHELF_SCROLL_X, -1) ?: -1
+        Thread {
+            try { ArchiveStore.backfillStampedGrades(applicationContext) } catch (_: Throwable) {}
+        }.start()
         render()
     }
 
@@ -80,10 +88,6 @@ class ArchiveActivity : Activity() {
     private fun hairline(): Int = Ui.dpf(this, 0.75f).roundToInt().coerceAtLeast(1)
 
     private fun render() {
-        try {
-            ArchiveStore.backfillStampedGrades(this)
-        } catch (_: Throwable) {
-        }
         lastSig = ArchiveStore.signature(this)
         val mountedThisMonth = ArchiveStore.mountedThisMonth(this)
         val pending = ArchiveStore.pendingCount(this)
@@ -239,6 +243,7 @@ class ArchiveActivity : Activity() {
                 }
             }
         }
+        shelfViewRef = shelfView
         shelfScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
@@ -760,6 +765,7 @@ class ArchiveActivity : Activity() {
         dlg.setContentView(wrap)
         dlg.show()
         Ui.applyDialogSafeArea(this, dlg, wrap, scroller, 16, 12)
+        Ui.animateDialogIn(card)
     }
 
     companion object {

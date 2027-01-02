@@ -948,6 +948,7 @@ class BookViewerView(
         } else {
             dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+        Ui.animateDialogIn(card)
     }
 
     /** Side-by-side Se-tenant Pair scaled to fit row width with one shared rouletted perforation seam. */

@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.27 - 2027-01-01
+- Real alpha edge fades on Today, Apps and the block screen: a DST_IN mask up to 21dp that grows with the scroll and costs nothing at rest, replacing the solid background rectangle that left a visible seam over the radial glow.
+- The tab bar scrim is a soft alpha fade instead of a solid band.
+- Motion: screens open and close, dialogs animate in, Stats slides sideways, the tool button is calmer, the block screen's breath runs at 60fps, and the session states crossfade.
+- Archive and Today rebuild less often, so switching tabs is lighter.
+- Hairlines are one value across the app.
+- Fixes: the weekly digest arrows step correctly, the Held back number on Today is right, the evening plan field lifts the page when the keyboard opens, and the grade backfill moved off the main thread so opening the Archive does not stall.
+- Dead code removed: the rarity upgrade chain, the collectibles count, the plate bitmap stub, the pity and dispatch counters, and the paper style accessors. Nothing called them, and the build's method list was updated in the same commit.
 ## 7.6.26 - 2027-01-01
 - First run offers a starter preset pack (Study, Calm, or start blank) and states the privacy and the consequence before anything starts.
 - Sage is the primary ink; gold stays reserved for rare marks.

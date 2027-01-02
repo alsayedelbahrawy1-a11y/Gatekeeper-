@@ -12,13 +12,6 @@ enum class ArchiveRarity(val key: String, val label: String, val rank: Int) {
     GILDED("GILDED", "Gilded", 3),
     SECRET("SECRET", "Secret", 4);
 
-    fun nextUpgrade(): ArchiveRarity? = when (this) {
-        INK -> SAGE
-        SAGE -> BRASS
-        BRASS -> GILDED
-        GILDED -> null
-        SECRET -> null
-    }
 
     fun accentColor(light: Boolean = Ui.isLight): Int = when (this) {
         INK -> if (light) Color.parseColor("#3E4438") else Color.parseColor("#CFD5C8")
@@ -74,8 +67,6 @@ object ArchiveCatalog {
     fun parseHadithId(itemId: String): Int? =
         if (isHadithItemId(itemId)) itemId.removePrefix(HADITH_PREFIX).toIntOrNull() else null
 
-    /** مفيش عدّ كروت في الاقتصاد: الأحاديث مخرجتش من ميزة الحديث اليومي وخلاص. */
-    fun totalCollectibles(context: Context): Int = 0
 
     fun loadCatalog(context: Context): ArchiveCatalogData {
         cachedCatalog?.let { return it }
@@ -101,7 +92,6 @@ object ArchiveCatalog {
         }
     }
 
-    fun loadPlateBitmap(context: Context, assetPath: String, maxDimensionPx: Int = 960): Bitmap? = null
 
     private fun parseCatalog(app: Context): ArchiveCatalogData {
         return try {

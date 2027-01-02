@@ -2289,7 +2289,9 @@ class SessionActivity : Activity() {
                 host.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
         }
+        host.alpha = 0f
         setContentView(host)
+        host.animate().alpha(1f).setDuration(260L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
     }
 
     private fun buildDispatchMomentBanner(): View? {
@@ -2404,7 +2406,9 @@ class SessionActivity : Activity() {
             )
         )
         breakOverlay = view
+        host.alpha = 0f
         setContentView(host)
+        host.animate().alpha(1f).setDuration(260L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
         view.setLeft(Prefs.breakLeftMs(this))
         handler.post(breakTick)
     }

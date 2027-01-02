@@ -51,14 +51,14 @@ enum class IconKind {
 
 object IconAnim {
     fun tapBounce(view: View) {
-        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         view.animate().cancel()
-        val sx = ObjectAnimator.ofFloat(view, View.SCALE_X, 0.85f, 1.07f, 1f)
-        val sy = ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.85f, 1.07f, 1f)
+        val sx = ObjectAnimator.ofFloat(view, View.SCALE_X, 1f, 0.965f, 1f)
+        val sy = ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f, 0.965f, 1f)
         AnimatorSet().apply {
             playTogether(sx, sy)
-            duration = 320L
-            interpolator = OvershootInterpolator(1.5f)
+            duration = 190L
+            interpolator = Ui.SMOOTH_INTERPOLATOR
             start()
         }
     }

@@ -641,8 +641,8 @@ class OnboardingActivity : Activity() {
             if (permsCount == 3) okChipBg else warnChipBg,
             if (permsCount == 3) okChipBorder else warnChipBorder,
             // التلاتة دول الأساسية بس؛ الإشعارات والمنبّهات الدقيقة بيطلبهم الشاشة الرئيسية بعد كده.
-            "Essential permissions",
-            if (permsCount == 3) "3 of 3 active \u00B7 notifications & alarms come next" else "$permsCount of 3 active"
+            "Core permissions",
+            if (permsCount == 3) "3 of 3 core active \u00B7 2 alert permissions requested on first session" else "$permsCount of 3 core active"
         )
         card.addView(Ui.divider(this, 8))
         summaryRow(

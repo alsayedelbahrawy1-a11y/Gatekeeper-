@@ -882,14 +882,15 @@ object DailyReceipt {
         }
 
         fun updateNavLabels() {
+            prevDayBtn.visibility = View.VISIBLE
+            nextDayBtn.visibility = View.VISIBLE
             if (showingWeekly) {
-                prevDayBtn.visibility = View.INVISIBLE
-                nextDayBtn.visibility = View.INVISIBLE
+                val isCurrentWk = currentDate >= todayKey
+                nextDayBtn.isEnabled = !isCurrentWk
+                nextDayBtn.alpha = if (isCurrentWk) 0.35f else 1f
                 dateChipTv.text = loadedWeeklyModel?.displayRange ?: "Loading week\u2026"
                 return
             }
-            prevDayBtn.visibility = View.VISIBLE
-            nextDayBtn.visibility = View.VISIBLE
             val isToday = currentDate >= todayKey
             nextDayBtn.isEnabled = !isToday
             nextDayBtn.alpha = if (isToday) 0.35f else 1f
@@ -970,14 +971,49 @@ object DailyReceipt {
             }.start()
         }
 
+        fun loadWeekAnchor(targetAnchor: String, slideDir: Int) {
+            val clamped = if (targetAnchor > todayKey) todayKey else targetAnchor
+            currentDate = clamped
+            loadedWeeklyModel = null
+            loadedWeeklyAnchor = null
+            weeklyLoading = true
+            val myWeeklyToken = ++weeklyToken
+            updateNavLabels()
+            refreshActionAvailability()
+            Thread {
+                val wm = try { WeeklyDigest.buildModel(appCtx, clamped) } catch (_: Throwable) { null }
+                activity.runOnUiThread {
+                    if (myWeeklyToken != weeklyToken) return@runOnUiThread
+                    weeklyLoading = false
+                    if (wm != null) {
+                        loadedWeeklyModel = wm
+                        loadedWeeklyAnchor = clamped
+                    }
+                    if (dialog.isShowing && showingWeekly) {
+                        updateNavLabels()
+                        refreshActionAvailability()
+                        if (wm != null) {
+                            previewImg.animate().cancel()
+                            previewImg.alpha = 0f
+                            previewImg.translationX = slideDir * Ui.dpf(activity, 24f)
+                            previewImg.animate().alpha(1f).translationX(0f).setDuration(220L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+                            renderWeekly()
+                        }
+                    }
+                }
+            }.start()
+        }
+
         prevDayBtn.setOnClickListener {
             IconAnim.tapBounce(prevDayBtn)
-            loadDate(shiftDateKey(currentDate, -1), slideDir = -1)
+            if (showingWeekly) loadWeekAnchor(shiftDateKey(currentDate, -7), slideDir = -1)
+            else loadDate(shiftDateKey(currentDate, -1), slideDir = -1)
         }
         nextDayBtn.setOnClickListener {
             if (currentDate >= todayKey) return@setOnClickListener
             IconAnim.tapBounce(nextDayBtn)
-            loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
+            if (showingWeekly) loadWeekAnchor(shiftDateKey(currentDate, 7), slideDir = 1)
+            else loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
         }
 
         fun renderWeekly() {
@@ -1363,6 +1399,7 @@ object DailyReceipt {
         }
         dialog.show()
         Ui.applyDialogSafeArea(activity, dialog, frame, dialogScroll, 14, 12)
+        Ui.animateDialogIn(card)
 
         loadDate(currentDate, slideDir = 0)
         return dialog

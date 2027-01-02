@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='89' versionName='7.6.26'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='90' versionName='7.6.27'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -102,7 +102,7 @@ jobs:
               echo "FAIL: $c missing from the dex"; exit 1
             fi
           done
-          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment todayEntry toggleFavoriteHadith isRestShieldReady playFiberTick playPaperRip renderBitmap savePngToUri shareReceipt shareCard startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak loadCatalog loadTrophies loadPlateBitmap recordSessionCompleted recordCleanDeflection tearDispatch trustRank unlockedPaperStyles setPaperStyle recordDraftSketch isDaySealed sealDay ghostPaceToday getWeeklyRelief drawStamp drawRelief gradeFor issueFor formatFor aspect gradeLabel issueLabel crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts extendSession extendCompletedSession fireBreakEnd tomorrowPriority consumeTomorrowPriorityIfDue checkInsForDates sessionsForDates shareDigest; do
+          for m in last7Days setDailyGoalMinutes dailyGoalMinutes addFocusMinutes noteBlock notePass applyStatusBarInset breakMinutesFor longBreakMinutesFor completeSession isBreakActive startBreak endBreak breakLeftMs completedSessionsToday keepScreenOn setLeft setStyle getStyle startAnimating stopAnimating setProgress setPaused alertedSessionEnd markSessionEndAlerted sessionEndAlertPending sessionAlertWatch ensureChannel createNotificationChannel requestPermissions sessionSound setSessionSound canScheduleExact setExactAndAllowWhileIdle setAndAllowWhileIdle alertIfDue rearm sceneBase notificationsState exactAlarmsState missingLabels permissionRecapShown setPermissionRecapShown maybeShowPermissionsRecap openAppSettingsSection openNotificationSettings openExactAlarmSettings areNotificationsEnabled canScheduleExactAlarms alertBreakIfDue scheduleBreak cancelBreak postBreakEnd addSessionMinutes endSessionEarlyAndRecord recordCheckIn recordBlockEvent recordSession groupedTasksForDate lifetimeStats appSummaries dndPolicyState openDndSettings isDndSyncEnabled soundVolume soundCustomUri isBreathPauseEnabled baseHoldMinutes recordDenialAndGetHoldMinutes exportToUri importFromUri updateCheckInOutcome appMemoryStats checkInsForDate dayStatsForDate setPendingVerdict getPendingVerdict clearPendingVerdict forMoment todayEntry toggleFavoriteHadith isRestShieldReady playFiberTick playPaperRip renderBitmap savePngToUri shareReceipt shareCard startFlowSession pauseFlowSession resumeFlowSession finishFlowSessionPendingBreak loadCatalog loadTrophies recordSessionCompleted recordCleanDeflection tearDispatch trustRank recordDraftSketch isDaySealed sealDay ghostPaceToday getWeeklyRelief drawStamp drawRelief gradeFor issueFor formatFor aspect gradeLabel issueLabel crossAppContext appTodayStatsMap themeMode setThemeMode seasonNote circadianGlowColor animateIntText updateFlow isFlowActive isFlowPaused isAnySessionLive isReceiptNotifEnabled receiptNotifHour receiptNotifMinute setReceiptNotifTime scheduleNext quickPasses1h followThrough30d initFonts extendSession extendCompletedSession fireBreakEnd tomorrowPriority consumeTomorrowPriorityIfDue checkInsForDates sessionsForDates shareDigest; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$m"; then
               echo "ok: $m"
             else
@@ -157,16 +157,14 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.26
-          name: Awareness 7.6.26 Session
+          tag_name: v7.6.27
+          name: Awareness 7.6.27 Session
           body: |
-            نسخة 7.6.26: جولة الصقل — إعدادات أولى أذكى، لغة أوضح، ونبرة للجيتكيبر.
-            - **أول تشغيل:** اختيار بريستات جاهزة (Study / Calm / ابدأ فاضي)، وسطور توضح الخصوصية والنتيجة قبل ما تبدأ.
-            - **الحبر الأساسي:** Sage هو اللون الأساسي، والذهبي محجوز للأوسمة النادرة بس.
-            - **بداية الأسبوع:** السبت افتراضيًا، وتقدر تغيّرها لـ الاثنين أو الأحد من المظهر. الحساب كله بيمشي عليها: الخريطة، الريسيت، والويكلي.
-            - **صيغة الساعة:** 12 ساعة افتراضيًا، و24 لو حبيت، من نفس مكان الإعدادات.
-            - **نبرة الجيتكيبر:** Calm أو Direct أو Reflective، وردّه بيتكتب بالعربي أو الإنجليزي حسب اختيارك.
-            - **الرسائل:** سطر موجز بيوضح القرار، وسطور أوضح بدل المصطلحات القديمة (Inside Cover · Month Summary، Grade Ladder · Session Print Tiers، First Day Cover، Se-Tenant Pair).
-            - **تلميحات لمرة واحدة:** تلميح الزن، وتلميح سحب الريسيت، وتلميح تمزيق الباس — كل واحد بيظهر أول مرة بس وبعدها بيختفي.
-            - **حالات فاضية بتعمل حاجة:** لما مفيش تطبيقات محجوبة أو مفيش كتاب لسه، الشاشة بتقولك تعمل إيه بدل ما تسيبك في الفراغ.
+            نسخة 7.6.27: حواف بتختفي بنعومة، وحركة أهدى في كل مكان، وصلّحت كام حاجة كانت بتضايق.
+            - **الحواف:** في Today وApps وشاشة الحجب، الكروت اللي تحت الشريط بقت تختفي بتدرّج حقيقي (قناع ألفا) بدل مستطيل بلون الخلفية، فمفيش أي خط فاصل باين. عند السكرول الصفر مفيش أي قناع خالص.
+            - **شريط التابات:** بقى بتلاشي ناعم بدل الشريط الصلب اللي كان بيغطي التوهج.
+            - **الحركة:** فتح وقفل الشاشات، وأنيميشن للديالوج، وسحب أفقي جوه Stats، وزرار الأدوات بقى أهدى، ومشهد التنفّس في شاشة الحجب بقى 60 إطار، وتلاشي هادي بين حالات الجلسة.
+            - **أقل إعادة بناء:** الـ Archive وToday مش بيتبنوا من الأول كل مرة، فالتنقل بقى أخف.
+            - **الخطوط الرقيقة:** اتوحّدت في كل الشاشات، فمفيش اختلاف في السماكة بين تاب وتاب.
+            - **إصلاحات:** أسهم الويكلي بقت تتحرك صح، ورقم Held back في Today بقى مضبوط، وحقل خطة بكرة بيرفع الشاشة لما الكيبورد يفتح، وتثبيت درجات الطوابع القديمة بقى بره الخيط الرئيسي فمفيش تهنيج عند فتح الأرشيف.
           files: app/build/outputs/apk/debug/app-debug.apk

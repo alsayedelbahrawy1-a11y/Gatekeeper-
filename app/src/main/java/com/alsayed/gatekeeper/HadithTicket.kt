@@ -758,6 +758,7 @@ object HadithTicket {
         }
         dialog.show()
         Ui.applyDialogSafeArea(activity, dialog, frame, outerScroll, 14, 12)
+        Ui.animateDialogIn(card)
         rerender()
         return dialog
     }

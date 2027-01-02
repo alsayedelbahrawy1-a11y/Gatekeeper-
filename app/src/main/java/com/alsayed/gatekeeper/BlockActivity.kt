@@ -194,7 +194,12 @@ class BlockActivity : Activity() {
             val ringScale = 0.86f + (0.5f + 0.5f * wave) * 0.20f
             breathRingRef?.scaleX = ringScale
             breathRingRef?.scaleY = ringScale
-            handler.postDelayed(this, 90L)
+            val anchor = breathRingRef ?: breathBannerRef
+            if (anchor != null && anchor.isAttachedToWindow) {
+                anchor.postOnAnimation(this)
+            } else {
+                handler.postDelayed(this, 16L)
+            }
         }
     }
 
@@ -1699,7 +1704,20 @@ class BlockActivity : Activity() {
         }
 
         scroll.addView(list)
-        outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val fadeWrap = FadeEdgeFrameLayout(this).apply {
+            val maxFade = Ui.dpf(this@BlockActivity, 21f)
+            addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                topFadePx = (scrollY / Ui.dpf(this@BlockActivity, 24f)).coerceIn(0f, 1f) * maxFade
+                val canDown = scroll.canScrollVertically(1)
+                bottomFadePx = if (canDown) maxFade else 0f
+            }
+            post {
+                val canDown = scroll.canScrollVertically(1)
+                bottomFadePx = if (canDown) maxFade else 0f
+            }
+        }
+        outer.addView(fadeWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1762,10 +1780,12 @@ class BlockActivity : Activity() {
         composer.addView(sendBtn, LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)))
         outer.addView(composer)
 
+        outer.alpha = 0f
         setContentView(outer)
         applyBarsForContent(!Ui.isLight)
         Ui.applyStatusBarInset(outer)
         Ui.applyImeBottomPadding(composer)
+        outer.animate().alpha(1f).setDuration(220L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
 
         if (showBreath) {

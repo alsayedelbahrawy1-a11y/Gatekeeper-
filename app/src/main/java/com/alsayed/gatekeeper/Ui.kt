@@ -165,6 +165,38 @@ object Ui {
     fun dimenPx(ctx: Context, resId: Int): Int =
         ctx.resources.getDimensionPixelSize(resId)
 
+    fun hairlinePx(ctx: Context): Int =
+        dpf(ctx, 0.75f).roundToInt().coerceAtLeast(1)
+
+    @Suppress("DEPRECATION")
+    fun applyOpenTransition(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
+        } else {
+            activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+    }
+
+    fun openSmooth(activity: Activity, intent: android.content.Intent) {
+        activity.startActivity(intent)
+        applyOpenTransition(activity)
+    }
+
+    fun animateDialogIn(card: View) {
+        card.alpha = 0f
+        card.scaleX = 0.96f
+        card.scaleY = 0.96f
+        card.translationY = dpf(card.context, 14f)
+        card.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(240L)
+            .setInterpolator(SMOOTH_INTERPOLATOR)
+            .start()
+    }
+
     private fun findActivity(ctx: Context): Activity? {
         var cur: Context? = ctx
         while (cur is android.content.ContextWrapper) {
@@ -879,15 +911,19 @@ class DrainBarView(ctx: Context) : View(ctx) {
         }
     }
 
-    fun divider(ctx: Context, marginVerticalDp: Int = 12): View {
+    fun divider(ctx: Context, marginVerticalDp: Int = 12, insetHDp: Int = 14): View {
         return View(ctx).apply {
             setBackgroundColor(LINE)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(ctx, 1).coerceAtLeast(1)
+                hairlinePx(ctx)
             ).apply {
                 topMargin = dp(ctx, marginVerticalDp)
                 bottomMargin = dp(ctx, marginVerticalDp)
+                if (insetHDp > 0) {
+                    marginStart = dp(ctx, insetHDp)
+                    marginEnd = dp(ctx, insetHDp)
+                }
             }
         }
     }
@@ -1252,6 +1288,7 @@ class DrainBarView(ctx: Context) : View(ctx) {
         dialog.setContentView(frame)
         dialog.show()
         applyDialogSafeArea(activity, dialog, frame, scroller, 18, 12)
+        animateDialogIn(card)
         return dialog
     }
 
@@ -1725,12 +1762,22 @@ class StepProgressView(context: Context, progress: Float, private val barHeightD
 class PillToggleView(
     context: Context,
     initialChecked: Boolean,
-    private val onToggle: (Boolean) -> Unit
+    private var onToggle: (Boolean) -> Unit
 ) : View(context) {
 
     private var checked = initialChecked
     private var frac = if (initialChecked) 1f else 0f
     private var animator: ValueAnimator? = null
+
+    fun bind(nextChecked: Boolean, callback: (Boolean) -> Unit) {
+        onToggle = callback
+        if (checked != nextChecked) {
+            checked = nextChecked
+            animator?.cancel()
+            frac = if (nextChecked) 1f else 0f
+            invalidate()
+        }
+    }
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

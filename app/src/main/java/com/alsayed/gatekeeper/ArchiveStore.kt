@@ -240,23 +240,8 @@ object ArchiveStore {
         LinkedHashMap(loadLocked(context).unlocked)
     }
 
-    fun unlockedCount(context: Context): Int = synchronized(lock) {
-        loadLocked(context).unlocked.size
-    }
-
     fun recentDrafts(context: Context, limit: Int = 10): List<DraftSketch> = synchronized(lock) {
         loadLocked(context).drafts.sortedByDescending { it.timestamp }.take(limit)
-    }
-
-    fun pityProgress(context: Context): Pair<Int, Int> = synchronized(lock) {
-        val st = loadLocked(context)
-        st.pityBrass to st.pityGold
-    }
-
-    fun dailyDispatchesUsed(context: Context): Int = synchronized(lock) {
-        val st = loadLocked(context)
-        rollDailyCounters(st)
-        st.dailyCount
     }
 
     fun deflectionsToday(context: Context): Int = synchronized(lock) {
@@ -270,28 +255,6 @@ object ArchiveStore {
         st.lastEarnedAtMs to st.lastEarnedLabel
     }
 
-    fun paperStyle(context: Context): String = synchronized(lock) {
-        loadLocked(context).paperStyle
-    }
-
-    fun setPaperStyle(context: Context, style: String): Boolean = synchronized(lock) {
-        if (style !in unlockedPaperStyles(context)) return@synchronized false
-        val st = loadLocked(context)
-        st.paperStyle = style
-        saveLocked(context, st)
-        true
-    }
-
-    fun unlockedPaperStyles(context: Context): Set<String> {
-        val rank = trustRank(context)
-        val totalCards = unlockedCount(context)
-        val out = LinkedHashSet<String>()
-        out.add("standard")
-        if (rank.ordinal >= TrustRank.STEADY.ordinal || totalCards >= 6) out.add("indigo")
-        if (rank.ordinal >= TrustRank.TRUSTED.ordinal || totalCards >= 12) out.add("parchment")
-        if (rank == TrustRank.MASTER || totalCards >= 24) out.add("obsidian_gold")
-        return out
-    }
 
     fun trustRank(context: Context): TrustRank {
         val (done, _, drifted) = HistoryStore.followThrough30d(context)
@@ -689,7 +652,6 @@ object ArchiveStore {
         }
         val monthDates = (1..daysInMonth).map { String.format(Locale.US, "%s-%02d", monthKey, it) }.toSet()
         val sessions = HistoryStore.sessionsForDates(context, monthDates)
-        val checkIns = HistoryStore.checkInsForDates(context, monthDates)
         val dayStats = HistoryStore.dayStatsForDates(context, monthDates)
         val goalMin = Prefs.dailyGoalMinutes(context).let { if (it <= 0) 120 else it }
 
@@ -848,7 +810,6 @@ object ArchiveStore {
         goalMin: Int
     ): List<String> {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val shieldDates = Prefs.restShieldUsedDates(context)
         val out = ArrayList<String>()
         for (d in 1..daysInMonth) {
             val dateStr = String.format(Locale.US, "%s-%02d", monthKey, d)

@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 
 class BlockActivity : Activity() {
 
-    private data class ChatBubble(val fromUser: Boolean, val text: String)
+    private data class ChatBubble(val fromUser: Boolean, val text: String, val meta: String = "")
 
     private var targetPkg = ""
     private var appLabel = "App"
@@ -293,6 +293,7 @@ class BlockActivity : Activity() {
         outState.putString(STATE_PKG, targetPkg)
         outState.putBooleanArray(STATE_CHAT_FROM, BooleanArray(chatMessages.size) { chatMessages[it].fromUser })
         outState.putStringArrayList(STATE_CHAT_TEXT, ArrayList(chatMessages.map { it.text }))
+        outState.putStringArrayList(STATE_CHAT_META, ArrayList(chatMessages.map { it.meta }))
         outState.putBooleanArray(STATE_TURN_FROM, BooleanArray(conversationTurns.size) { conversationTurns[it].fromUser })
         outState.putStringArrayList(STATE_TURN_TEXT, ArrayList(conversationTurns.map { it.text }))
         outState.putStringArrayList(STATE_TURN_PARTS, ArrayList(conversationTurns.map { it.rawPartsJson ?: "" }))
@@ -315,11 +316,12 @@ class BlockActivity : Activity() {
     private fun restoreUiState(state: Bundle) {
         val chatFrom = state.getBooleanArray(STATE_CHAT_FROM)
         val chatText = state.getStringArrayList(STATE_CHAT_TEXT)
+        val chatMeta = state.getStringArrayList(STATE_CHAT_META)
         if (chatFrom != null && chatText != null) {
             chatMessages.clear()
             val count = minOf(chatFrom.size, chatText.size)
             for (i in 0 until count) {
-                chatMessages.add(ChatBubble(chatFrom[i], chatText[i] ?: ""))
+                chatMessages.add(ChatBubble(chatFrom[i], chatText[i] ?: "", chatMeta?.getOrNull(i) ?: ""))
             }
         }
         val turnFrom = state.getBooleanArray(STATE_TURN_FROM)
@@ -1078,9 +1080,9 @@ class BlockActivity : Activity() {
         Ui.applyStatusBarInset(outer)
     }
 
-    private fun gatekeeperBubble(text: String): LinearLayout {
+    private fun gatekeeperBubble(text: String, meta: String = ""): LinearLayout {
         return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
             setPadding(0, Ui.dp(this@BlockActivity, 5), 0, Ui.dp(this@BlockActivity, 5))
             addView(TextView(this@BlockActivity).apply {
@@ -1089,11 +1091,20 @@ class BlockActivity : Activity() {
                 textSize = 14.5f
                 setTextColor(Ui.TEXT)
                 setLineSpacing(Ui.dpf(this@BlockActivity, 3f), 1.18f)
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 18f), Ui.LINE, hairlinePx())
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@BlockActivity, 16f), Ui.LINE, hairlinePx())
                 setPadding(Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 15), Ui.dp(this@BlockActivity, 11))
                 maxWidth = (Ui.usableWidthPx(this@BlockActivity) * 0.84f).toInt()
                 Ui.applySmartDirection(this, text)
             })
+            if (meta.isNotBlank()) {
+                addView(TextView(this@BlockActivity).apply {
+                    this.text = meta
+                    typeface = Ui.MONO
+                    textSize = 9.5f
+                    setTextColor(Ui.DIM)
+                    setPadding(Ui.dp(this@BlockActivity, 6), Ui.dp(this@BlockActivity, 4), 0, 0)
+                })
+            }
         }
     }
 
@@ -1557,7 +1568,7 @@ class BlockActivity : Activity() {
         }
 
         for (bubble in chatMessages) {
-            list.addView(if (bubble.fromUser) userBubble(bubble.text) else gatekeeperBubble(bubble.text))
+            list.addView(if (bubble.fromUser) userBubble(bubble.text) else gatekeeperBubble(bubble.text, bubble.meta))
         }
         if (isSending && draftReason.isNotBlank()) {
             list.addView(userBubble(draftReason))
@@ -2134,6 +2145,7 @@ class BlockActivity : Activity() {
                 }.start()
             }
             tearCompleted = true
+            Prefs.markPassTearHintSeen(this)
             TicketTearAudio.playPaperRip()
             stubPart.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pullPctTv.text = "DONE"
@@ -2223,15 +2235,16 @@ class BlockActivity : Activity() {
         }
 
         list.addView(tearHost)
-        val tearHint = TextView(this).apply {
-            text = "Drag PULL right to tear & open $appLabel"
-            typeface = Ui.SANS
-            textSize = 11.5f
-            setTextColor(Ui.DIM)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@BlockActivity, 4), 0, 0)
+        if (!Prefs.hasSeenPassTearHint(this)) {
+            list.addView(TextView(this).apply {
+                text = "Drag PULL right to tear & open $appLabel"
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11.5f
+                setTextColor(Ui.SAGE)
+                gravity = Gravity.CENTER
+                setPadding(0, Ui.dp(this@BlockActivity, 6), 0, 0)
+            })
         }
-        list.addView(tearHint)
 
         scroll.addView(list)
         outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -2598,8 +2611,12 @@ class BlockActivity : Activity() {
                 trustRankLabel = ArchiveStore.trustRank(appCtx).label,
                 openAppsNow = openNow,
                 todayFocusTasks = todayTasks,
-                frictionTier = Prefs.appFriction(appCtx, pkg).key
+                frictionTier = Prefs.appFriction(appCtx, pkg).key,
+                userGoals = Prefs.getGoals(appCtx),
+                toneKey = Prefs.gatekeeperTone(appCtx).key,
+                replyLangKey = Prefs.gatekeeperLang(appCtx).key
             )
+            val decisionMeta = GeminiClient.transparentContextLine(ctxInfo)
             val res = GeminiClient.ask(
                 apiKey, label, sentTurns, ctxInfo, allowClarify,
                 cancelled = { sendCancelled || isFinishing || isDestroyed }
@@ -2618,7 +2635,7 @@ class BlockActivity : Activity() {
                     conversationTurns.add(GeminiClient.Turn(true, reason))
                     chatMessages.add(ChatBubble(true, reason))
                     conversationTurns.add(GeminiClient.Turn(false, verdict.raw, verdict.rawPartsJson))
-                    chatMessages.add(ChatBubble(false, verdict.reply))
+                    chatMessages.add(ChatBubble(false, verdict.reply, if (verdict.decision == "ASK") "" else decisionMeta))
                     draftReason = ""
 
                     when {
@@ -2785,6 +2802,7 @@ class BlockActivity : Activity() {
         private const val STATE_PKG = "blk_pkg"
         private const val STATE_CHAT_FROM = "blk_chat_from"
         private const val STATE_CHAT_TEXT = "blk_chat_text"
+        private const val STATE_CHAT_META = "blk_chat_meta"
         private const val STATE_TURN_FROM = "blk_turn_from"
         private const val STATE_TURN_TEXT = "blk_turn_text"
         private const val STATE_TURN_PARTS = "blk_turn_parts"

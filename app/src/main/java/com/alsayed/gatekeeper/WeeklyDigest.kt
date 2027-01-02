@@ -287,7 +287,7 @@ object WeeklyDigest {
             if (endD != null) {
                 val cal = Calendar.getInstance().apply {
                     time = endD
-                    firstDayOfWeek = Calendar.MONDAY
+                    firstDayOfWeek = Prefs.weekStartDay(context)
                     minimalDaysInFirstWeek = 4
                 }
                 "WK ${cal.get(Calendar.WEEK_OF_YEAR).toString().padStart(2, '0')}"

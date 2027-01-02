@@ -254,6 +254,7 @@ class SessionActivity : Activity() {
     }
 
     private fun toggleSessionChrome() {
+        Prefs.markZenHintSeen(this)
         if (isSessionCurrentlyPaused() || controlsHidden) {
             setChromeVisible(visible = true, animate = true)
             scheduleAutoHide()
@@ -948,9 +949,21 @@ class SessionActivity : Activity() {
         }
         heroBlockRef = heroBlock
 
-        val artSpace = View(this).apply {
+        val artSpace = FrameLayout(this).apply {
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
+            if (!Prefs.hasSeenZenHint(this@SessionActivity)) {
+                val hintTv = Ui.noBreak(TextView(this@SessionActivity).apply {
+                    text = "Tap center to hide controls (Zen)"
+                    typeface = Ui.MONO
+                    textSize = 9.5f
+                    setTextColor(sessionMetaColor())
+                    alpha = 0.72f
+                    setPadding(0, Ui.dp(this@SessionActivity, 10), 0, 0)
+                })
+                chromeViews.add(hintTv)
+                addView(hintTv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            }
         }
         root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(artSpace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -1419,9 +1432,21 @@ class SessionActivity : Activity() {
         }
         heroBlockRef = heroBlock
 
-        val artSpace = View(this).apply {
+        val artSpace = FrameLayout(this).apply {
             isClickable = true
             setOnClickListener { toggleSessionChrome() }
+            if (!Prefs.hasSeenZenHint(this@SessionActivity)) {
+                val hintTv = Ui.noBreak(TextView(this@SessionActivity).apply {
+                    text = "Tap center to hide controls (Zen)"
+                    typeface = Ui.MONO
+                    textSize = 9.5f
+                    setTextColor(sessionMetaColor())
+                    alpha = 0.72f
+                    setPadding(0, Ui.dp(this@SessionActivity, 10), 0, 0)
+                })
+                chromeViews.add(hintTv)
+                addView(hintTv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            }
         }
         root.addView(heroBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(artSpace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))

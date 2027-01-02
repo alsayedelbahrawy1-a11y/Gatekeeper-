@@ -475,8 +475,8 @@ class OnboardingActivity : Activity() {
             iconKind = IconKind.SHIELD,
             granted = Ui.isAccessibilityEnabled(this),
             title = "Accessibility Service",
-            description = "Lets Awareness detect blocked apps the instant they open and close them at 00:00.",
-            extraHint = "Installed outside Play Store? Open App Info \u2192 More \u2192 Allow restricted settings, then return here to enable it.",
+            description = "Lets Awareness detect blocked apps the instant they open and lock them when your pass timer ends. Reads app names only \u2014 never your messages or screen text.",
+            extraHint = "Without this, blocked apps will open freely. Installed outside Play Store? App Info \u2192 More \u2192 Allow restricted settings.",
             actionLabel = "Open Accessibility Settings",
             onOpenSetting = {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -491,7 +491,7 @@ class OnboardingActivity : Activity() {
             iconKind = IconKind.LAYERS,
             granted = Ui.canDrawOverlays(this),
             title = "Display over other apps",
-            description = "Required so the Gatekeeper Check In appears immediately above blocked apps on modern Android.",
+            description = "Required so the Check In opens immediately above a blocked app instead of getting delayed. Without it, blocks may miss the launch.",
             actionLabel = "Allow Display Over Apps",
             onOpenSetting = {
                 startActivity(
@@ -511,7 +511,7 @@ class OnboardingActivity : Activity() {
             iconKind = IconKind.BATTERY,
             granted = Ui.isBatteryUnrestricted(this),
             title = "Unrestricted Battery",
-            description = "Stops the system from pausing your timers in the background. Actual daily use stays under 1%.",
+            description = "Stops Android from freezing your pass or focus timers while the screen is off. Without it, locks can fire late. Daily use stays under 1%.",
             actionLabel = "Set Battery Unrestricted",
             onOpenSetting = {
                 startActivity(
@@ -661,7 +661,67 @@ class OnboardingActivity : Activity() {
             }
         )
 
+        var chosenPack = if (Prefs.getTemplates(this).isEmpty()) "study" else "none"
+        if (Prefs.getTemplates(this).isEmpty()) {
+            val packCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(this@OnboardingActivity, Ui.SURFACE, 16)
+                setPadding(Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 13), Ui.dp(this@OnboardingActivity, 16), Ui.dp(this@OnboardingActivity, 13))
+                addView(Ui.capsLabel(this@OnboardingActivity, "Starter Presets (Optional)", Ui.SAGE, 9.5f))
+                addView(TextView(this@OnboardingActivity).apply {
+                    text = "Load a ready set so Focus isn\u2019t blank on day one. Edit or delete anytime."
+                    typeface = Ui.SANS; textSize = 11.5f; setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(this@OnboardingActivity, 3), 0, Ui.dp(this@OnboardingActivity, 9))
+                })
+                val chipRow = LinearLayout(this@OnboardingActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                val chips = ArrayList<Pair<String, TextView>>()
+                fun stylePack() {
+                    chips.forEach { (k, tv) ->
+                        val on = chosenPack == k
+                        tv.background = Ui.roundRect(if (on) Ui.CTA_BG else Ui.SURFACE_2, Ui.dpf(this@OnboardingActivity, 99f), if (on) Ui.CTA_BG else Ui.LINE_STRONG, Ui.dp(this@OnboardingActivity, 1).coerceAtLeast(1))
+                        tv.setTextColor(if (on) Ui.CTA_FG else Ui.MUTED)
+                    }
+                }
+                listOf("study" to "Study (25/45/90m)", "calm" to "Calm (20/40m/\u221E)", "none" to "Start blank").forEachIndexed { idx, (k, lbl) ->
+                    val tv = Ui.noBreak(TextView(this@OnboardingActivity).apply {
+                        text = lbl; typeface = Ui.SANS_MEDIUM; textSize = 11f; gravity = Gravity.CENTER
+                        setPadding(Ui.dp(this@OnboardingActivity, 8), Ui.dp(this@OnboardingActivity, 7), Ui.dp(this@OnboardingActivity, 8), Ui.dp(this@OnboardingActivity, 7))
+                        isClickable = true
+                        setOnClickListener { chosenPack = k; stylePack() }
+                    })
+                    chips.add(k to tv)
+                    chipRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 2) marginEnd = Ui.dp(this@OnboardingActivity, 6) })
+                }
+                stylePack()
+                addView(chipRow)
+            }
+            body.addView(packCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@OnboardingActivity, 12)
+            })
+        }
+
         bottom.addView(Ui.creamButton(this, "Looks good") {
+            if (Prefs.getTemplates(this).isEmpty()) {
+                val now = System.currentTimeMillis()
+                val seeded = when (chosenPack) {
+                    "study" -> listOf(
+                        SessionTemplate("tpl_s1_$now", "Quick Review", 25, SessionSceneStyle.MIST.key, SessionSound.OFF, "", false),
+                        SessionTemplate("tpl_s2_$now", "Deep Study", 45, SessionSceneStyle.ORBITS.key, SessionSound.OFF, "", false),
+                        SessionTemplate("tpl_s3_$now", "Long Block", 90, SessionSceneStyle.CONTOUR.key, SessionSound.OFF, "", false)
+                    )
+                    "calm" -> listOf(
+                        SessionTemplate("tpl_c1_$now", "Reading", 20, SessionSceneStyle.MIST.key, SessionSound.OFF, "", false),
+                        SessionTemplate("tpl_c2_$now", "Quiet Work", 40, SessionSceneStyle.ORBITS.key, SessionSound.OFF, "", false),
+                        SessionTemplate("tpl_c3_$now", "Open Flow", 25, FlowSceneStyle.RESONANCE.key, SessionSound.OFF, "", true)
+                    )
+                    else -> emptyList()
+                }
+                if (seeded.isNotEmpty()) {
+                    Prefs.saveTemplates(this, seeded)
+                    Prefs.setLastPresetId(this, isFlow = false, seeded.firstOrNull { !it.isFlow }?.id)
+                    seeded.firstOrNull { it.isFlow }?.let { Prefs.setLastPresetId(this, isFlow = true, it.id) }
+                }
+            }
             Prefs.setDailyGoalMinutes(this, savedGoal)
             Prefs.setOnboarded(this, true)
             val intent = Intent(this, MainActivity::class.java).apply {

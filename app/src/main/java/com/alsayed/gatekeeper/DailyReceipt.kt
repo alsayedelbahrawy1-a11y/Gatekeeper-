@@ -894,7 +894,7 @@ object DailyReceipt {
             nextDayBtn.isEnabled = !isToday
             nextDayBtn.alpha = if (isToday) 0.35f else 1f
             dateChipTv.text = if (currentDate == todayKey) {
-                "Today \u00B7 Swipe for past days"
+                if (Prefs.hasSeenReceiptSwipeHint(activity)) "Today" else "Today \u00B7 Swipe right for past days"
             } else {
                 try {
                     val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(currentDate)
@@ -1205,8 +1205,14 @@ object DailyReceipt {
                         val dx = ev.rawX - downX
                         trackingHorizontal = false
                         when {
-                            dx < -swipeThreshold && currentDate < todayKey -> loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
-                            dx > swipeThreshold -> loadDate(shiftDateKey(currentDate, -1), slideDir = -1)
+                            dx < -swipeThreshold && currentDate < todayKey -> {
+                                Prefs.markReceiptSwipeHintSeen(activity)
+                                loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
+                            }
+                            dx > swipeThreshold -> {
+                                Prefs.markReceiptSwipeHintSeen(activity)
+                                loadDate(shiftDateKey(currentDate, -1), slideDir = -1)
+                            }
                             else -> previewImg.animate().translationX(0f).setDuration(180L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
                         }
                         true

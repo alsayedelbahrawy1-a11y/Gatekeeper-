@@ -83,6 +83,7 @@ object Ui {
 
     /** الوضع الحالي بعد [applyTheme]: true لما الثيم فاتح. */
     var isLight: Boolean = false
+    var use24HourClock: Boolean = false
 
     var BG: Int = Color.parseColor("#0B0D0A")
     var SURFACE: Int = Color.parseColor("#141713")
@@ -219,6 +220,7 @@ object Ui {
     fun applyTheme(ctx: Context) {
         initFonts(ctx)
         isLight = resolveIsLight(ctx)
+        use24HourClock = Prefs.is24HourClock(ctx)
         if (isLight) {
             BG = Color.parseColor("#EFEBE0")
             SURFACE = Color.parseColor("#FAF8F1")
@@ -1308,14 +1310,25 @@ class DrainBarView(ctx: Context) : View(ctx) {
         return String.format(Locale.US, "%d:%02d", m, s)
     }
 
+    fun formatTimeOfDay(hour24: Int, minute: Int): String {
+        val h24 = hour24.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59)
+        if (use24HourClock) {
+            return String.format(Locale.US, "%02d:%02d", h24, m)
+        }
+        val suffix = if (h24 < 12) "AM" else "PM"
+        val h12 = when {
+            h24 == 0 -> 12
+            h24 > 12 -> h24 - 12
+            else -> h24
+        }
+        return String.format(Locale.US, "%d:%02d %s", h12, m, suffix)
+    }
+
     fun formatEndTime(remainingMs: Long): String {
         val cal = Calendar.getInstance()
         cal.timeInMillis = System.currentTimeMillis() + remainingMs.coerceAtLeast(0L)
-        var hour = cal.get(Calendar.HOUR)
-        if (hour == 0) hour = 12
-        val minute = cal.get(Calendar.MINUTE)
-        val suffix = if (cal.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
-        return String.format(Locale.US, "%d:%02d %s", hour, minute, suffix)
+        return formatTimeOfDay(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
     }
 
     fun formatEnglishDate(): String {

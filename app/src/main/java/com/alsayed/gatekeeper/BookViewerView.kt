@@ -459,7 +459,7 @@ class BookViewerView(
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(Ui.dp(context, 22), Ui.dp(context, 20), Ui.dp(context, 16), Ui.dp(context, 20))
         }
-        col.addView(Ui.capsLabel(context, "Inside Cover \u00B7 Frontispiece", Ui.MUTED, 8.8f))
+        col.addView(Ui.capsLabel(context, "Inside Cover \u00B7 Month Summary", Ui.MUTED, 9.5f))
         col.addView(Ui.noBreak(TextView(context).apply {
             text = summary.fullName
             typeface = Ui.SERIF
@@ -667,7 +667,7 @@ class BookViewerView(
 
         if (page.isFdc) {
             col.addView(Ui.noBreak(TextView(context).apply {
-                text = "FIRST DAY COVER \u00B7 OPENING STAMP"
+                text = "FIRST DAY COVER \u00B7 First stamp of the month"
                 typeface = Ui.MONO
                 textSize = 9.5f
                 letterSpacing = 0.10f
@@ -694,7 +694,7 @@ class BookViewerView(
                         setTextColor(0xFFF4DE9A.toInt())
                     })
                     addView(TextView(context).apply {
-                        text = "${Ui.formatDuration(dayTotalMin)} \u00B7 ${page.specs.size} unbroken blocks \u00B7 0 pass"
+                        text = "10h+ in one day \u00B7 ${Ui.formatDuration(dayTotalMin)} \u00B7 0 pass"
                         typeface = Ui.MONO
                         textSize = 9.5f
                         setTextColor(0xFFC9A452.toInt())
@@ -757,7 +757,7 @@ class BookViewerView(
                             orientation = HORIZONTAL
                             setPadding(Ui.dp(context, 2), Ui.dp(context, 5), Ui.dp(context, 2), 0)
                             addView(Ui.noBreak(TextView(context).apply {
-                                text = "SE-TENANT PAIR"
+                                text = "SE-TENANT PAIR \u00B7 Two 90m+ clean blocks"
                                 typeface = Ui.MONO
                                 textSize = 9.5f
                                 setTextColor(Ui.GOLD)
@@ -861,7 +861,7 @@ class BookViewerView(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(context, 10))
             addView(Ui.noBreak(TextView(context).apply {
-                text = if (isImperf) "Imperforate Proof" else StampSpecs.gradeLabel(spec.grade)
+                text = if (isImperf) "Imperforate Proof (150m+, 0 pass)" else StampSpecs.gradeLabel(spec.grade)
                 typeface = Ui.SERIF
                 textSize = 18f
                 setTextColor(Ui.TEXT)

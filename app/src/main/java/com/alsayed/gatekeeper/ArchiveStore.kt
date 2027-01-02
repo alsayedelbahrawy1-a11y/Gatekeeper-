@@ -803,7 +803,7 @@ object ArchiveStore {
                 val diffDays = Math.round((curMs - prev) / 86_400_000.0).toInt()
                 when {
                     diffDays == 1 -> run + 1
-                    diffDays == 2 -> if (graceWeeks.add(weekKeyFor(curMs))) run + 1 else 1
+                    diffDays == 2 -> if (graceWeeks.add(weekKeyFor(curMs, Prefs.weekStartDay(context)))) run + 1 else 1
                     else -> 1
                 }
             }
@@ -814,10 +814,10 @@ object ArchiveStore {
     }
 
     /** نفس مفتاح الأسبوع اللي Prefs بيستخدمه في درع الراحة: يبدأ الاتنين، وأول أسبوع لازم ٤ أيام. */
-    private fun weekKeyFor(ms: Long): String {
+    private fun weekKeyFor(ms: Long, firstDay: Int = Calendar.SATURDAY): String {
         val cal = Calendar.getInstance().apply {
             timeInMillis = ms
-            firstDayOfWeek = Calendar.MONDAY
+            firstDayOfWeek = firstDay
             minimalDaysInFirstWeek = 4
         }
         return "${cal.weekYear}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
@@ -913,9 +913,12 @@ object ArchiveStore {
     }
 
     fun getWeeklyRelief(context: Context, offsetWeeks: Int = 0): WeeklyRelief {
+        val startDow = Prefs.weekStartDay(context)
         val cal = Calendar.getInstance().apply {
-            firstDayOfWeek = Calendar.MONDAY
-            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            firstDayOfWeek = startDow
+            while (get(Calendar.DAY_OF_WEEK) != startDow) {
+                add(Calendar.DAY_OF_YEAR, -1)
+            }
             add(Calendar.WEEK_OF_YEAR, -offsetWeeks)
         }
         val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)

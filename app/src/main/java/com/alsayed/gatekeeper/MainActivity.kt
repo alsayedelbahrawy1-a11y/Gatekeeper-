@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private var accSeasonOpen = false
     private var accGeminiOpen = false
     private var accBackupOpen = false
+    private var accAdvancedOpen = false
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
     private var statsLoadToken = 0
@@ -233,6 +234,7 @@ class MainActivity : Activity() {
             accSeasonOpen = savedInstanceState.getBoolean(STATE_ACC_SEASON, false)
             accGeminiOpen = savedInstanceState.getBoolean(STATE_ACC_GEMINI, false)
             accBackupOpen = savedInstanceState.getBoolean(STATE_ACC_BACKUP, false)
+            accAdvancedOpen = savedInstanceState.getBoolean(STATE_ACC_ADVANCED, false)
             editingApiKey = savedInstanceState.getBoolean(STATE_EDITING_API, false)
             reliefOffsetWeeks = savedInstanceState.getInt(STATE_RELIEF_OFFSET, 0).coerceAtLeast(0)
             allAppsWindow30d = savedInstanceState.getBoolean(STATE_ALL_APPS_30D, true)
@@ -264,6 +266,7 @@ class MainActivity : Activity() {
                 pendingReceiptOpenDate = receiptDate
             } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
                 currentTab = SETTINGS_TAB
+                accAdvancedOpen = true
                 accPermissionsOpen = true
                 pendingPermissionsScroll = true
             } else if (intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true) {
@@ -352,6 +355,7 @@ class MainActivity : Activity() {
         outState.putBoolean(STATE_ACC_SEASON, accSeasonOpen)
         outState.putBoolean(STATE_ACC_GEMINI, accGeminiOpen)
         outState.putBoolean(STATE_ACC_BACKUP, accBackupOpen)
+        outState.putBoolean(STATE_ACC_ADVANCED, accAdvancedOpen)
         outState.putBoolean(STATE_EDITING_API, editingApiKey)
         outState.putInt(STATE_RELIEF_OFFSET, reliefOffsetWeeks)
         outState.putBoolean(STATE_ALL_APPS_30D, allAppsWindow30d)
@@ -437,6 +441,7 @@ class MainActivity : Activity() {
             return
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false)) {
+            accAdvancedOpen = true
             accPermissionsOpen = true
             pendingPermissionsScroll = true
             selectTab(SETTINGS_TAB, smooth = false)
@@ -1543,6 +1548,23 @@ class MainActivity : Activity() {
                 FrameLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 34), Gravity.CENTER)
             )
         }, LinearLayout.LayoutParams(Ui.dp(act, 44), Ui.dp(act, 44)))
+        val goals = Prefs.getGoals(act)
+        val hourNow = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val goalLine = when {
+            goals.contains("Better sleep") && hourNow >= 22 -> "Late evening \u00B7 guarding your sleep"
+            goals.contains("Deeper focus") && focusMin == 0 -> "Goal: deeper focus today"
+            goals.contains("Less doomscrolling") && Prefs.blocksToday(act) > 0 -> "Goal: less doomscrolling \u00B7 staying steady"
+            else -> ""
+        }
+        if (goalLine.isNotEmpty()) {
+            pinnedTop.addView(Ui.singleLineEllipsize(TextView(act).apply {
+                text = goalLine
+                typeface = Ui.SANS_MEDIUM
+                textSize = 11f
+                setTextColor(Ui.SAGE)
+                setPadding(0, Ui.dp(act, 2), 0, 0)
+            }))
+        }
         pinnedTop.addView(header)
 
         val ringSize = Ui.dp(act, if (compactHeight) 136 else 180)
@@ -1736,6 +1758,7 @@ class MainActivity : Activity() {
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
+                    accAdvancedOpen = true
                     accPermissionsOpen = true
                     selectTab(SETTINGS_TAB, smooth = false)
                     scrollToPermissions()
@@ -1756,7 +1779,12 @@ class MainActivity : Activity() {
                     }
                 )
                 addView(TextView(act).apply {
-                    text = "Permissions $permsReady/$permsTotal \u2014 finish setup"
+                    text = when {
+                        !Ui.isAccessibilityEnabled(act) -> "Blocked apps aren\u2019t detected yet \u2014 enable Accessibility"
+                        !Ui.canDrawOverlays(act) -> "Check In may not appear \u2014 allow Display over apps"
+                        !Ui.isBatteryUnrestricted(act) -> "Timers may pause asleep \u2014 allow Unrestricted battery"
+                        else -> "Permissions $permsReady/$permsTotal \u2014 finish setup"
+                    }
                     typeface = Ui.SANS_MEDIUM
                     textSize = 13f
                     setTextColor(Ui.AMBER)
@@ -2699,7 +2727,7 @@ class MainActivity : Activity() {
                 if (summaries.isEmpty()) {
                     viewAllTv.visibility = if (allTimeCount > 0) View.VISIBLE else View.GONE
                     topAppsRows.addView(TextView(act).apply {
-                        text = if (allTimeCount > 0) "No blocked opens in the last 30 days." else "No blocked opens recorded yet."
+                        text = if (allTimeCount > 0) "No blocked opens in the last 30 days." else "No blocked opens yet \u2014 pick an app in Apps to protect it."
                         typeface = Ui.SANS
                         textSize = 12.5f
                         setTextColor(Ui.DIM)
@@ -4212,13 +4240,7 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun formatTime12h(hour: Int, minute: Int): String {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
-            set(Calendar.MINUTE, minute.coerceIn(0, 59))
-        }
-        return SimpleDateFormat("h:mm a", Locale.US).format(cal.time)
-    }
+    private fun formatTime12h(hour: Int, minute: Int): String = Ui.formatTimeOfDay(hour, minute)
 
     private fun neutralPillBadge(label: String): TextView {
         val act = this
@@ -4320,6 +4342,49 @@ class MainActivity : Activity() {
             addView(Ui.toggleSwitch(act, Prefs.isKeepFocusDarkEnabled(act)) { on ->
                 Prefs.setKeepFocusDarkEnabled(act, on)
             })
+        })
+        appearanceCard.addView(Ui.divider(act, 12))
+        appearanceCard.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(act).apply { text = "Week starts"; typeface = Ui.SANS_MEDIUM; textSize = 12.5f; setTextColor(Ui.TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val curWs = Prefs.weekStartDay(act)
+            listOf(Calendar.SATURDAY to "Sat", Calendar.MONDAY to "Mon", Calendar.SUNDAY to "Sun").forEachIndexed { idx, (dow, lbl) ->
+                val active = curWs == dow
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = lbl; typeface = Ui.SANS_MEDIUM; textSize = 11.5f
+                    setTextColor(if (active) Ui.CTA_FG else Ui.MUTED)
+                    background = Ui.roundRect(if (active) Ui.CTA_BG else Ui.SURFACE_2, Ui.dpf(act, 99f))
+                    setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5))
+                    isClickable = true
+                    setOnClickListener {
+                        Prefs.setWeekStartDay(act, dow)
+                        invalidatePage(STATS_TAB)
+                        rebuildSettingsPreservingScroll()
+                    }
+                }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (idx < 2) marginEnd = Ui.dp(act, 5) })
+            }
+        })
+        appearanceCard.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(act, 10), 0, 0)
+            addView(TextView(act).apply { text = "Clock format"; typeface = Ui.SANS_MEDIUM; textSize = 12.5f; setTextColor(Ui.TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val is24 = Prefs.is24HourClock(act)
+            listOf(false to "12h", true to "24h").forEachIndexed { idx, (v, lbl) ->
+                val active = is24 == v
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = lbl; typeface = Ui.SANS_MEDIUM; textSize = 11.5f
+                    setTextColor(if (active) Ui.CTA_FG else Ui.MUTED)
+                    background = Ui.roundRect(if (active) Ui.CTA_BG else Ui.SURFACE_2, Ui.dpf(act, 99f))
+                    setPadding(Ui.dp(act, 11), Ui.dp(act, 5), Ui.dp(act, 11), Ui.dp(act, 5))
+                    isClickable = true
+                    setOnClickListener {
+                        Prefs.set24HourClock(act, v)
+                        Ui.use24HourClock = v
+                        invalidatePage(FOCUS_TAB)
+                        rebuildSettingsPreservingScroll()
+                    }
+                }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (idx == 0) marginEnd = Ui.dp(act, 5) })
+            }
         })
         body.addView(appearanceCard, cardLp(14))
 
@@ -4569,7 +4634,27 @@ class MainActivity : Activity() {
 
         body.addView(guardCard, cardLp(14))
 
-        // Daily Receipt notification (compact row)
+        val advBadgeText = when {
+            permsReady < permsTotal -> "Perms $permsReady/$permsTotal"
+            Prefs.getApiKey(act).length < 10 -> "No API key"
+            else -> "System"
+        }
+        val advBadgeView = if (permsReady < permsTotal || Prefs.getApiKey(act).length < 10) {
+            Ui.statusBadge(act, advBadgeText, false)
+        } else {
+            neutralPillBadge(advBadgeText)
+        }
+        val fullBody = body
+        val advCard = accordionCard(
+            title = "Advanced & System",
+            subtitle = "Notifications, audio, permissions, Gatekeeper, backup",
+            trailingBadge = advBadgeView,
+            initiallyOpen = accAdvancedOpen || accPermissionsOpen,
+            onToggle = { accAdvancedOpen = it }
+        ) { advBody ->
+            @Suppress("NAME_SHADOWING")
+            val body = advBody
+            // Daily Receipt notification (compact row)
         val curHour = Prefs.receiptNotifHour(act)
         val curMin = Prefs.receiptNotifMinute(act)
         val timePillTv = Ui.noBreak(TextView(act).apply {
@@ -4591,7 +4676,7 @@ class MainActivity : Activity() {
                     },
                     Prefs.receiptNotifHour(act),
                     Prefs.receiptNotifMinute(act),
-                    false
+                    Prefs.is24HourClock(act)
                 )
                 picker.show()
                 trackDialog(picker)
@@ -4843,11 +4928,11 @@ class MainActivity : Activity() {
                 permsBody.addView(row)
             }
 
-            permRow(IconKind.SHIELD, "Accessibility Service", "Detects & closes blocked apps", Ui.isAccessibilityEnabled(act)) {
+            permRow(IconKind.SHIELD, "Accessibility Service", "Detects blocked app launches only \u2014 never reads messages or screen text", Ui.isAccessibilityEnabled(act)) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
             permsBody.addView(Ui.divider(act, 2))
-            permRow(IconKind.LAYERS, "Display over other apps", "Opens Check In reliably", Ui.canDrawOverlays(act)) {
+            permRow(IconKind.LAYERS, "Display over other apps", "Required so Check In appears above blocked apps instantly", Ui.canDrawOverlays(act)) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             }
             permsBody.addView(Ui.divider(act, 2))
@@ -5057,21 +5142,61 @@ class MainActivity : Activity() {
                         })
                     })
                 }
-                apiBody.addView(LinearLayout(act).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 99f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
-                    setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5))
-                    addView(VectorIconView(act, IconKind.GLOBE, Ui.MUTED, strokeDp = 1.8f), LinearLayout.LayoutParams(Ui.dp(act, 12), Ui.dp(act, 12)).apply { marginEnd = Ui.dp(act, 6) })
-                    addView(TextView(act).apply {
-                        text = "UI: English \u00B7 Gatekeeper: Egyptian Arabic"
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 11f
-                        setTextColor(Ui.MUTED)
-                    })
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = Ui.dp(act, 12)
+                apiBody.addView(TextView(act).apply {
+                    text = "Gatekeeper tone"
+                    typeface = Ui.SANS_MEDIUM; textSize = 11.5f; setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(act, 12), 0, Ui.dp(act, 6))
                 })
+                var curTone = Prefs.gatekeeperTone(act)
+                val toneRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                val toneChips = ArrayList<Pair<GatekeeperTone, TextView>>()
+                fun styleTones() {
+                    toneChips.forEach { (t, tv) ->
+                        val on = t == curTone
+                        tv.background = Ui.roundRect(if (on) Ui.CTA_BG else Ui.SURFACE_2, Ui.dpf(act, 99f), if (on) Ui.CTA_BG else Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+                        tv.setTextColor(if (on) Ui.CTA_FG else Ui.MUTED)
+                    }
+                }
+                GatekeeperTone.values().forEachIndexed { idx, t ->
+                    val tv = Ui.noBreak(TextView(act).apply {
+                        text = t.label; typeface = Ui.SANS_MEDIUM; textSize = 11f; gravity = Gravity.CENTER
+                        setPadding(Ui.dp(act, 8), Ui.dp(act, 6), Ui.dp(act, 8), Ui.dp(act, 6))
+                        isClickable = true
+                        setOnClickListener { curTone = t; Prefs.setGatekeeperTone(act, t); styleTones() }
+                    })
+                    toneChips.add(t to tv)
+                    toneRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 2) marginEnd = Ui.dp(act, 6) })
+                }
+                styleTones()
+                apiBody.addView(toneRow)
+
+                apiBody.addView(TextView(act).apply {
+                    text = "Gatekeeper reply language"
+                    typeface = Ui.SANS_MEDIUM; textSize = 11.5f; setTextColor(Ui.MUTED)
+                    setPadding(0, Ui.dp(act, 10), 0, Ui.dp(act, 6))
+                })
+                var curLang = Prefs.gatekeeperLang(act)
+                val langRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                val langChips = ArrayList<Pair<GatekeeperLanguage, TextView>>()
+                fun styleLangs() {
+                    langChips.forEach { (l, tv) ->
+                        val on = l == curLang
+                        tv.background = Ui.roundRect(if (on) Ui.CTA_BG else Ui.SURFACE_2, Ui.dpf(act, 99f), if (on) Ui.CTA_BG else Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
+                        tv.setTextColor(if (on) Ui.CTA_FG else Ui.MUTED)
+                    }
+                }
+                GatekeeperLanguage.values().forEachIndexed { idx, l ->
+                    val tv = Ui.noBreak(TextView(act).apply {
+                        text = l.label; typeface = Ui.SANS_MEDIUM; textSize = 11f; gravity = Gravity.CENTER
+                        setPadding(Ui.dp(act, 8), Ui.dp(act, 6), Ui.dp(act, 8), Ui.dp(act, 6))
+                        isClickable = true
+                        setOnClickListener { curLang = l; Prefs.setGatekeeperLang(act, l); styleLangs() }
+                    })
+                    langChips.add(l to tv)
+                    langRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 2) marginEnd = Ui.dp(act, 6) })
+                }
+                styleLangs()
+                apiBody.addView(langRow)
             },
             cardLp(14)
         )
@@ -5189,7 +5314,9 @@ class MainActivity : Activity() {
             addView(Ui.pillAction(act, "Setup", Ui.SURFACE_2, Ui.TEXT, Ui.LINE, IconKind.ROTATE) {
                 startActivity(Intent(act, OnboardingActivity::class.java))
             })
-        }, cardLp(12))
+        }, cardLp(4))
+        }
+        fullBody.addView(advCard, cardLp(12))
 
         setPageView(SETTINGS_TAB, scroll)
     }
@@ -5244,6 +5371,7 @@ class MainActivity : Activity() {
         private const val STATE_ACC_SEASON = "main_acc_season"
         private const val STATE_ACC_GEMINI = "main_acc_gemini"
         private const val STATE_ACC_BACKUP = "main_acc_backup"
+        private const val STATE_ACC_ADVANCED = "main_acc_advanced"
         private const val STATE_EDITING_API = "main_editing_api"
         private const val STATE_RELIEF_OFFSET = "main_relief_offset"
         private const val STATE_ALL_APPS_30D = "main_all_apps_30d"

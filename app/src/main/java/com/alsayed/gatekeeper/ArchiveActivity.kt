@@ -274,7 +274,7 @@ class ArchiveActivity : Activity() {
             })
             addView(LinearLayout(this@ArchiveActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(Ui.capsLabel(this@ArchiveActivity, "$sealedCount/4 Notebook Seal", if (sealedCount == 4) Ui.GOLD else Ui.MUTED, 9f))
+                addView(Ui.capsLabel(this@ArchiveActivity, "$sealedCount/4 Notebook Seal", if (sealedCount == 4) Ui.GOLD else Ui.MUTED, 9.5f))
                 addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
                     text = selectedBook.fullName
                     typeface = Ui.SERIF
@@ -360,6 +360,27 @@ class ArchiveActivity : Activity() {
         body.addView(slipCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = Ui.dp(this@ArchiveActivity, 12)
         })
+        if (selectedBook.stampCount == 0) {
+            body.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE_2, 16, Ui.SAGE_BORDER)
+                setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12))
+                addView(TextView(this@ArchiveActivity).apply {
+                    text = "Complete a 20m+ session to print your first stamp in ${selectedBook.shortName}."
+                    typeface = Ui.SANS; textSize = 11.5f; setTextColor(Ui.MUTED)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@ArchiveActivity, 8) })
+                addView(Ui.pillAction(this@ArchiveActivity, "Start", Ui.CTA_BG, Ui.CTA_FG, null) {
+                    startActivity(Intent(this@ArchiveActivity, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(MainActivity.EXTRA_SHOW_FOCUS, true)
+                        putExtra(MainActivity.EXTRA_SKIP_SPLASH, true)
+                    })
+                    finish()
+                })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+            })
+        }
 
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -371,7 +392,7 @@ class ArchiveActivity : Activity() {
                 startActivity(Intent(this@ArchiveActivity, StampSpecimenActivity::class.java))
             }
             addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
-                text = "All Recent Specimens (last 12)"
+                text = "All Recent Specimens (filter G4\u2013G5 / Imperf / Kept)"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12f
                 setTextColor(Ui.TEXT)
@@ -587,7 +608,7 @@ class ArchiveActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 18)
             setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 11))
-            addView(Ui.capsLabel(this@ArchiveActivity, "Grade Ladder", Ui.MUTED, 9.5f).apply {
+            addView(Ui.capsLabel(this@ArchiveActivity, "Grade Ladder \u00B7 Session Print Tiers", Ui.MUTED, 9.5f).apply {
                 setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 5))
             })
             for (g in 1..5) {

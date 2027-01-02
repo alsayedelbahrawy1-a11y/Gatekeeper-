@@ -544,7 +544,7 @@ object StatsSubViews {
 
         if (apps.isEmpty()) {
             card.addView(TextView(ctx).apply {
-                text = "No blocked opens or check-ins recorded yet."
+                text = "No blocked opens yet. Turn on a distracting app in Apps to start tracking."
                 typeface = Ui.SANS
                 textSize = 13f
                 setTextColor(Ui.DIM)
@@ -818,7 +818,7 @@ object StatsSubViews {
 
         if (checkIns.isEmpty()) {
             logCard.addView(TextView(ctx).apply {
-                text = "No reasons submitted for this app yet."
+                text = "No check-ins yet. When you open this app, your reasons and Gatekeeper replies appear here."
                 typeface = Ui.SANS
                 textSize = 13f
                 setTextColor(Ui.DIM)

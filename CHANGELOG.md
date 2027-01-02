@@ -2,6 +2,14 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.26 - 2027-01-01
+- First run offers a starter preset pack (Study, Calm, or start blank) and states the privacy and the consequence before anything starts.
+- Sage is the primary ink; gold stays reserved for rare marks.
+- Week start is a setting, Saturday by default, and it drives the map, the receipt and the weekly digest. Clock format is a setting too, 12h by default.
+- The gatekeeper has a tone (Calm, Direct, Reflective) and a reply language (Arabic or English).
+- The block screen's replies carry a short factual meta line, and the old jargon labels are now plain: Inside Cover · Month Summary, Grade Ladder · Session Print Tiers, First Day Cover, Se-Tenant Pair.
+- Three first-time hints that dismiss themselves once seen: tap the centre for Zen, swipe the receipt, drag to tear the pass.
+- Empty states now say what to do next instead of nothing: no protected apps yet, no book yet, no blocked opens yet.
 ## 7.6.25 - 2027-01-01
 - A home screen widget: today's focus and goal percentage, and one button that opens the running session or starts your last preset. It reads its state when it draws, so it survives a restart.
 - Static shortcuts on the launcher icon: Start 25m, Flow Session, Lock All Apps.

@@ -181,6 +181,15 @@ object Prefs {
     private const val KEY_RECEIPT_NOTIF_MINUTE = "receipt_notif_minute"
     private const val KEY_RECEIPT_NOTIF_LAST_DAY = "receipt_notif_last_day"
 
+    // Round 3: first-time hints, Gatekeeper tone/language, week start & 24h clock
+    private const val KEY_HINT_ZEN_SEEN = "hint_zen_tap_seen"
+    private const val KEY_HINT_RECEIPT_SWIPE_SEEN = "hint_receipt_swipe_seen"
+    private const val KEY_HINT_PASS_TEAR_SEEN = "hint_pass_tear_seen"
+    private const val KEY_GK_TONE = "gatekeeper_tone"
+    private const val KEY_GK_LANG = "gatekeeper_reply_lang"
+    private const val KEY_WEEK_START = "week_start_day"
+    private const val KEY_CLOCK_24H = "clock_24h_enabled"
+
     // جلسة Flow الحر (عدّاد تصاعدي) — مفاتيح مؤقتة مش بتتصدّر في النسخ الاحتياطي.
     private const val KEY_SESSION_FLOW = "session_is_flow"
     private const val KEY_SESSION_START_AT = "session_start_at"
@@ -1822,9 +1831,10 @@ object Prefs {
         editor.apply()
     }
 
-    private fun currentWeekKey(): String {
+    private fun currentWeekKey(c: Context? = null): String {
+        val start = if (c != null) weekStartDay(c) else Calendar.SATURDAY
         val cal = Calendar.getInstance().apply {
-            firstDayOfWeek = Calendar.MONDAY
+            firstDayOfWeek = start
             minimalDaysInFirstWeek = 4
         }
         return "${cal.weekYear}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
@@ -1857,7 +1867,7 @@ object Prefs {
     }
 
     fun isRestShieldReady(c: Context): Boolean =
-        sp(c).getString(KEY_STREAK_GRACE_WEEK, "") != currentWeekKey()
+        sp(c).getString(KEY_STREAK_GRACE_WEEK, "") != currentWeekKey(c)
 
     /** اليوم اللي اتستهلك فيه درع الراحة، بصيغة yyyy-MM-dd، أو نص فاضي لو مااتستهلكش. */
     fun restShieldUsedDate(c: Context): String =
@@ -1879,7 +1889,7 @@ object Prefs {
         val diff = daysBetweenKeys(last, dayKey())
         return when {
             diff <= 1 -> count
-            diff == 2 && s.getString(KEY_STREAK_GRACE_WEEK, "") != currentWeekKey() -> count
+            diff == 2 && s.getString(KEY_STREAK_GRACE_WEEK, "") != currentWeekKey(c) -> count
             else -> 0
         }
     }
@@ -1900,7 +1910,14 @@ object Prefs {
         if (last == today) return
         val count = s.getInt(KEY_STREAK_COUNT, 0)
         val diff = if (last.isBlank()) 999 else daysBetweenKeys(last, today)
-        val week = currentWeekKey()
+        val storedStart = s.getInt(KEY_WEEK_START, Calendar.SATURDAY).let {
+            if (it == Calendar.SATURDAY || it == Calendar.SUNDAY || it == Calendar.MONDAY) it else Calendar.SATURDAY
+        }
+        val cal = Calendar.getInstance().apply {
+            firstDayOfWeek = storedStart
+            minimalDaysInFirstWeek = 4
+        }
+        val week = "${cal.weekYear}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
         val graceReady = s.getString(KEY_STREAK_GRACE_WEEK, "") != week
         val next = when {
             diff == 1 -> count + 1
@@ -1919,6 +1936,52 @@ object Prefs {
             .putString(KEY_STREAK_LAST, today)
             .putInt(KEY_STREAK_COUNT, next)
             .putInt(KEY_BEST_STREAK, best)
+    }
+
+    // C03: Self-dismissing first-time signifiers
+    fun hasSeenZenHint(c: Context): Boolean = sp(c).getBoolean(KEY_HINT_ZEN_SEEN, false)
+    fun markZenHintSeen(c: Context) { sp(c).edit().putBoolean(KEY_HINT_ZEN_SEEN, true).apply() }
+
+    fun hasSeenReceiptSwipeHint(c: Context): Boolean = sp(c).getBoolean(KEY_HINT_RECEIPT_SWIPE_SEEN, false)
+    fun markReceiptSwipeHintSeen(c: Context) { sp(c).edit().putBoolean(KEY_HINT_RECEIPT_SWIPE_SEEN, true).apply() }
+
+    fun hasSeenPassTearHint(c: Context): Boolean = sp(c).getBoolean(KEY_HINT_PASS_TEAR_SEEN, false)
+    fun markPassTearHintSeen(c: Context) { sp(c).edit().putBoolean(KEY_HINT_PASS_TEAR_SEEN, true).apply() }
+
+    // P02: Gatekeeper tone & reply language
+    fun gatekeeperTone(c: Context): GatekeeperTone =
+        GatekeeperTone.fromKey(sp(c).getString(KEY_GK_TONE, GatekeeperTone.CALM.key))
+
+    fun setGatekeeperTone(c: Context, tone: GatekeeperTone) {
+        sp(c).edit().putString(KEY_GK_TONE, tone.key).apply()
+    }
+
+    fun gatekeeperLang(c: Context): GatekeeperLanguage =
+        GatekeeperLanguage.fromKey(sp(c).getString(KEY_GK_LANG, GatekeeperLanguage.EG.key))
+
+    fun setGatekeeperLang(c: Context, lang: GatekeeperLanguage) {
+        sp(c).edit().putString(KEY_GK_LANG, lang.key).apply()
+    }
+
+    // P06: Week start (default Saturday) & 12/24h clock (default 12h)
+    fun weekStartDay(c: Context): Int {
+        val raw = sp(c).getInt(KEY_WEEK_START, Calendar.SATURDAY)
+        return if (raw == Calendar.SATURDAY || raw == Calendar.SUNDAY || raw == Calendar.MONDAY) raw else Calendar.SATURDAY
+    }
+
+    fun setWeekStartDay(c: Context, calendarDay: Int) {
+        val safe = if (calendarDay == Calendar.SATURDAY || calendarDay == Calendar.SUNDAY || calendarDay == Calendar.MONDAY) {
+            calendarDay
+        } else {
+            Calendar.SATURDAY
+        }
+        sp(c).edit().putInt(KEY_WEEK_START, safe).apply()
+    }
+
+    fun is24HourClock(c: Context): Boolean = sp(c).getBoolean(KEY_CLOCK_24H, false)
+
+    fun set24HourClock(c: Context, enabled: Boolean) {
+        sp(c).edit().putBoolean(KEY_CLOCK_24H, enabled).apply()
     }
 
     fun favoriteHadithIds(c: Context): Set<Int> {
@@ -2002,6 +2065,10 @@ object Prefs {
             val shieldArr = JSONArray()
             for (d in s.getStringSet(KEY_REST_SHIELD_DATES, emptySet<String>()) ?: emptySet<String>()) shieldArr.put(d)
             put(KEY_REST_SHIELD_DATES, shieldArr)
+            put(KEY_GK_TONE, gatekeeperTone(c).key)
+            put(KEY_GK_LANG, gatekeeperLang(c).key)
+            put(KEY_WEEK_START, weekStartDay(c))
+            put(KEY_CLOCK_24H, is24HourClock(c))
             put(KEY_FAV_HADITHS, s.getString(KEY_FAV_HADITHS, "") ?: "")
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))
@@ -2100,6 +2167,13 @@ object Prefs {
                 editor.putStringSet(KEY_REST_SHIELD_DATES, set)
             }
         }
+        if (obj.has(KEY_GK_TONE)) editor.putString(KEY_GK_TONE, GatekeeperTone.fromKey(obj.optString(KEY_GK_TONE, "calm")).key)
+        if (obj.has(KEY_GK_LANG)) editor.putString(KEY_GK_LANG, GatekeeperLanguage.fromKey(obj.optString(KEY_GK_LANG, "eg")).key)
+        if (obj.has(KEY_WEEK_START)) {
+            val ws = obj.optInt(KEY_WEEK_START, Calendar.SATURDAY)
+            if (ws == Calendar.SATURDAY || ws == Calendar.SUNDAY || ws == Calendar.MONDAY) editor.putInt(KEY_WEEK_START, ws)
+        }
+        if (obj.has(KEY_CLOCK_24H)) editor.putBoolean(KEY_CLOCK_24H, obj.optBoolean(KEY_CLOCK_24H, false))
         if (obj.has(KEY_FAV_HADITHS)) editor.putString(KEY_FAV_HADITHS, obj.optString(KEY_FAV_HADITHS, ""))
         if (obj.has(KEY_API)) {
             val k = obj.optString(KEY_API, "").trim()
@@ -2126,6 +2200,26 @@ data class DayStats(
 )
 
 /** الاستراحة اللي ابدأت بعد جلسة كاملة. */
+enum class GatekeeperTone(val key: String, val label: String) {
+    CALM("calm", "Calm"),
+    STRICT("strict", "Direct"),
+    SOCRATIC("socratic", "Reflective");
+
+    companion object {
+        fun fromKey(raw: String?): GatekeeperTone = values().firstOrNull { it.key == raw } ?: CALM
+    }
+}
+
+enum class GatekeeperLanguage(val key: String, val label: String) {
+    EG("eg", "Egyptian"),
+    AR("ar", "Arabic (MSA)"),
+    EN("en", "English");
+
+    companion object {
+        fun fromKey(raw: String?): GatekeeperLanguage = values().firstOrNull { it.key == raw } ?: EG
+    }
+}
+
 data class BreakPlan(
     val minutes: Int,
     val isLong: Boolean,

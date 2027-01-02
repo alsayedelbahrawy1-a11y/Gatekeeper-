@@ -164,7 +164,7 @@ class StampSpecimenActivity : Activity() {
             addView(ImageView(this@StampSpecimenActivity).apply {
                 setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = spec.task
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, heightPx))
-            addView(LinearLayout(this).apply {
+            addView(LinearLayout(this@StampSpecimenActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(Ui.dp(this@StampSpecimenActivity, 2), Ui.dp(this@StampSpecimenActivity, 6), Ui.dp(this@StampSpecimenActivity, 2), 0)
                 addView(Ui.capsLabel(this@StampSpecimenActivity, StampSpecs.gradeLabel(spec.grade), Ui.MUTED, 9.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

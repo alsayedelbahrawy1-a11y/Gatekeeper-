@@ -1260,8 +1260,19 @@ object DailyReceipt {
             }
         }
 
-        val maxScrollH = (Ui.usableHeightPx(activity) * 0.48f).roundToInt()
-        card.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxScrollH))
+        val isLandDlg = activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val maxScrollH = (Ui.usableHeightPx(activity) * (if (isLandDlg) 0.78f else 0.48f)).roundToInt()
+        if (isLandDlg) {
+            card.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(scroller, LinearLayout.LayoutParams(0, maxScrollH, 1.1f).apply { marginEnd = Ui.dp(activity, 14) })
+                val sideCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; tag = "dlg_side" }
+                addView(sideCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            })
+        } else {
+            card.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxScrollH))
+        }
 
         fun showExportSheet() {
             val sheet = Dialog(activity)

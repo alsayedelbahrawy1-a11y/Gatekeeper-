@@ -2530,8 +2530,8 @@ class SessionActivity : Activity() {
         const val EXTRA_START_MINUTES = "extra_start_minutes"
         const val EXTRA_START_TASK = "extra_start_task"
         const val EXTRA_START_FLOW = "extra_start_flow"
-        private const val HOLD_TO_END_MS = 5_000L
-        private const val FLOW_HOLD_TO_FINISH_MS = 2_000L
+        private const val HOLD_TO_END_MS = 3_000L
+        private const val FLOW_HOLD_TO_FINISH_MS = 3_000L
         private const val AUTO_HIDE_MS = 5_000L
         private const val ZEN_CLOCK_SCALE = 1.06f
         private const val PAUSE_CLOCK_SCALE = 0.94f

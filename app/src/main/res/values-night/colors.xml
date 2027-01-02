@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="splash_bg">#FF0B0D0A</color>
+    <color name="ic_bg">#FF0B0D0A</color>
+    <color name="ic_blade">#FFC6D5B0</color>
+    <color name="ic_pearl">#FFF3EFE2</color>
+    <color name="widget_bg">#FF141713</color>
+    <color name="widget_border">#2EF2F1E8</color>
+    <color name="widget_text">#FFF2F1E8</color>
+    <color name="widget_muted">#FFA8AEA2</color>
+    <color name="widget_sage">#FFC6D5B0</color>
+    <color name="widget_track">#FF22271F</color>
+    <color name="widget_cta_bg">#FFF3EFE2</color>
+    <color name="widget_cta_fg">#FF16180F</color>
 </resources>

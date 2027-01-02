@@ -14,12 +14,11 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class FlowSceneStyle(val key: String, val label: String) {
-    RIPPLES("ripples", "Still Ripples"),
+    GUILLOCHE("guilloche", "Guilloch\u00E9"),
     RESONANCE("resonance", "Resonance");
 
     fun next(): FlowSceneStyle {
@@ -34,12 +33,12 @@ object FlowScenePrefs {
 
     fun fromKey(raw: String?): FlowSceneStyle = when (raw) {
         FlowSceneStyle.RESONANCE.key, "ember" -> FlowSceneStyle.RESONANCE
-        else -> FlowSceneStyle.RIPPLES
+        else -> FlowSceneStyle.GUILLOCHE // migrates legacy "ripples" cleanly
     }
 
     fun get(context: Context): FlowSceneStyle {
         val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_STYLE, FlowSceneStyle.RIPPLES.key)
+            .getString(KEY_STYLE, FlowSceneStyle.GUILLOCHE.key)
         return fromKey(raw)
     }
 
@@ -80,18 +79,14 @@ class FlowSceneView(context: Context) : View(context) {
         this.style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.FILL }
-    private val ribbonPath = Path()
+    private val curvePath = Path()
 
-    private val rippleBgDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(74, 44, 62, 42), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-    private val rippleBgLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(36, 170, 194, 152), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-    private val rippleHaloDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(104, 243, 239, 226), Color.argb(28, 198, 213, 176), Color.TRANSPARENT), floatArrayOf(0f, 0.44f, 1f), Shader.TileMode.CLAMP)
-    private val rippleHaloLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(42, 100, 135, 80), Color.argb(14, 100, 135, 80), Color.TRANSPARENT), floatArrayOf(0f, 0.44f, 1f), Shader.TileMode.CLAMP)
-    private val resBgDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(46, 168, 190, 146), Color.argb(26, 34, 48, 35), Color.TRANSPARENT), floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP)
-    private val resBgLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(28, 100, 138, 78), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-    private val resBeadDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(184, 243, 239, 226), Color.argb(52, 198, 213, 176), Color.TRANSPARENT), floatArrayOf(0f, 0.38f, 1f), Shader.TileMode.CLAMP)
-    private val resBeadLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(108, 56, 86, 44), Color.argb(26, 100, 138, 78), Color.TRANSPARENT), floatArrayOf(0f, 0.40f, 1f), Shader.TileMode.CLAMP)
-    private val resCenterDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(72, 243, 239, 226), Color.argb(24, 198, 213, 176), Color.TRANSPARENT), floatArrayOf(0f, 0.46f, 1f), Shader.TileMode.CLAMP)
-    private val resCenterLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(42, 68, 100, 55), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+    private val bgGlowDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(46, 168, 190, 146), Color.argb(24, 34, 48, 35), Color.TRANSPARENT), floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP)
+    private val bgGlowLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(30, 100, 138, 78), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+    private val beadDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(184, 243, 239, 226), Color.argb(52, 198, 213, 176), Color.TRANSPARENT), floatArrayOf(0f, 0.38f, 1f), Shader.TileMode.CLAMP)
+    private val beadLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(108, 56, 86, 44), Color.argb(26, 100, 138, 78), Color.TRANSPARENT), floatArrayOf(0f, 0.40f, 1f), Shader.TileMode.CLAMP)
+    private val centerDark = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(72, 243, 239, 226), Color.argb(24, 198, 213, 176), Color.TRANSPARENT), floatArrayOf(0f, 0.46f, 1f), Shader.TileMode.CLAMP)
+    private val centerLight = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(42, 68, 100, 55), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
 
     private fun needsAnimationFrame(): Boolean {
         if (!isRunning) return false
@@ -112,7 +107,7 @@ class FlowSceneView(context: Context) : View(context) {
             speedFactor += (targetSpeed - speedFactor) * (dt * 6.5f).coerceAtMost(1f)
             if (isPaused && speedFactor < 0.01f) speedFactor = 0f
             if (!isPaused && speedFactor > 0.99f) speedFactor = 1f
-            simTime += dt * speedFactor
+            simTime += dt * speedFactor * SCENE_SPEED_MULT
             if (styleFade < 1f) {
                 styleFade = (styleFade + dt / 0.42f).coerceIn(0f, 1f)
                 if (styleFade >= 1f) prevStyle = null
@@ -185,7 +180,7 @@ class FlowSceneView(context: Context) : View(context) {
     }
 
     private fun renderStyle(target: FlowSceneStyle, canvas: Canvas, w: Float, h: Float, d: Float) {
-        if (target == FlowSceneStyle.RIPPLES) drawRipples(canvas, w, h, d) else drawResonance(canvas, w, h, d)
+        if (target == FlowSceneStyle.GUILLOCHE) drawGuilloche(canvas, w, h, d) else drawResonance(canvas, w, h, d)
     }
 
     private fun drawUnitRadial(canvas: Canvas, cx: Float, cy: Float, r: Float, shader: Shader, alphaInt: Int) {
@@ -199,8 +194,7 @@ class FlowSceneView(context: Context) : View(context) {
         if (horizonPulseAt < 0f) return
         val age = simTime - horizonPulseAt
         if (age !in 0f..2.6f) { if (age > 2.6f) horizonPulseAt = -1f; return }
-        val p = (age / 2.6f).coerceIn(0f, 1f)
-        val eased = Ui.SMOOTH_INTERPOLATOR.getInterpolation(p)
+        val eased = Ui.SMOOTH_INTERPOLATOR.getInterpolation((age / 2.6f).coerceIn(0f, 1f))
         strokePaint.color = if (darkMode) Color.argb(((1f - eased) * 140f).toInt(), 198, 213, 176)
         else Color.argb(((1f - eased) * 130f).toInt(), 68, 100, 55)
         strokePaint.strokeWidth = (1.6f * (1f - eased * 0.4f)) * s
@@ -209,56 +203,92 @@ class FlowSceneView(context: Context) : View(context) {
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
-    private fun drawRipples(canvas: Canvas, w: Float, h: Float, d: Float) {
+    /** 1A · Guilloché Rosette — 4 counter-rotating watchmaker rosette layers (speed 0.8x, zero gold). */
+    private fun drawGuilloche(canvas: Canvas, w: Float, h: Float, d: Float) {
         val isLand = w > h
         val s = min(w, h) / (if (isLand) 340f else 360f)
+        val pad = Ui.dpf(context, 6f)
         val artLeft = if (isLand) (if (curLeftSafePx > 0f) curLeftSafePx else w * 0.44f) else 0f
         val artTop = if (curTopSafePx > 0f) curTopSafePx else h * (if (isLand) 0.14f else 0.40f)
         val artBottom = (h - curBottomInsetPx).coerceAtLeast(artTop + 100f)
-        val artW = (w - artLeft).coerceAtLeast(100f)
-        val artH = (artBottom - artTop).coerceAtLeast(100f)
-        val cx = artLeft + artW * 0.50f
-        val cy = artTop + artH * 0.50f
-        val rx = artW * 0.46f * (0.94f + d * 0.06f)
-        val ry = min(artH * 0.44f, rx * (if (isLand) 0.85f else 0.72f)) * (0.94f + d * 0.06f)
+        val artW = (w - artLeft - pad * 2f).coerceAtLeast(80f)
+        val artH = (artBottom - artTop - pad * 2f).coerceAtLeast(80f)
+        val cx = artLeft + pad + artW * 0.50f
+        val cy = artTop + pad + artH * 0.50f
+        val R = min(min(artW * 0.40f, artH * 0.43f), 142f * s)
+        val br = 0.5f - 0.5f * cos(simTime * (PI.toFloat() * 2f / 8f))
 
         bgPaint.color = if (darkMode) Color.parseColor("#0B0D0A") else Color.parseColor("#E9EEE2")
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        canvas.save(); canvas.clipRect(artLeft, artTop, w, artBottom)
-        drawUnitRadial(canvas, cx, cy, (rx * 1.25f).coerceAtLeast(1f), if (darkMode) rippleBgDark else rippleBgLight, lerp(185f, 255f, d).toInt())
-        val rings = (5 + d * 4f).roundToInt()
-        for (i in 0 until rings) {
-            val p = (simTime * 0.11f + i.toFloat() / rings) % 1f
-            val sc = 0.06f + p.pow(0.9f) * 0.94f
-            val env = sin(p * PI.toFloat()).coerceIn(0f, 1f)
-            val isHero = i % 3 == 0
-            strokePaint.color = if (darkMode) {
-                if (isHero) Color.argb((env * 0.36f * 255).toInt(), 243, 239, 226) else Color.argb((env * 0.21f * 255).toInt(), 198, 213, 176)
-            } else {
-                if (isHero) Color.argb((env * 0.32f * 255).toInt(), 68, 100, 55) else Color.argb((env * 0.18f * 255).toInt(), 100, 135, 80)
+        canvas.save()
+        canvas.clipRect(artLeft, artTop, w, artBottom)
+        drawUnitRadial(canvas, cx, cy, R * 1.35f, if (darkMode) bgGlowDark else bgGlowLight, lerp(180f, 255f, d).toInt())
+
+        val layers = GUILLOCHE_DENSITY // 4 approved layers
+        val steps = 220
+        val twoPi = PI.toFloat() * 2f
+        for (l in 0 until layers) {
+            val isHero = l == 0
+            val lobes = if (l % 2 == 0) 7f else 5f
+            val sc = 0.72f + (l.toFloat() / layers.toFloat()) * 0.30f
+            val rot = simTime * (if (l % 2 == 0) 0.08f else -0.06f) + l * 0.42f
+            val amp = (0.14f + d * 0.09f) * sc
+            curvePath.reset()
+            for (i in 0..steps) {
+                val a = (i / steps.toFloat()) * twoPi
+                val r = R * sc * (0.86f + amp * cos(lobes * a + rot * 2.2f))
+                val x = cx + cos(a + rot) * r
+                val y = cy + sin(a + rot) * r * 0.90f
+                if (i == 0) curvePath.moveTo(x, y) else curvePath.lineTo(x, y)
             }
-            strokePaint.strokeWidth = (if (isHero) 1.50f else 0.92f) * s * (1f - p * 0.4f)
-            canvas.drawOval(cx - rx * sc, cy - ry * sc, cx + rx * sc, cy + ry * sc, strokePaint)
+            val aInt = ((if (isHero) 0.46f else 0.16f + (layers - l) * 0.045f) * 255f).toInt().coerceIn(0, 255)
+            strokePaint.color = if (darkMode) {
+                if (isHero) Color.argb(aInt, 243, 239, 226) else Color.argb(aInt, 198, 213, 176)
+            } else {
+                if (isHero) Color.argb(aInt, 48, 76, 38) else Color.argb(aInt, 92, 126, 72)
+            }
+            strokePaint.strokeWidth = (if (isHero) 1.35f else 0.85f) * s
+            canvas.drawPath(curvePath, strokePaint)
         }
-        drawHorizonPulse(canvas, cx, cy, min(rx, ry) * 0.95f, s)
-        val br = 0.5f + 0.5f * sin(simTime * 1.05f)
-        drawUnitRadial(canvas, cx, cy, min(((24f + br * 7f + d * 8f) * s), artH * 0.24f), if (darkMode) rippleHaloDark else rippleHaloLight, 255)
-        fillPaint.color = if (darkMode) Color.parseColor("#F7F3E6") else Color.parseColor("#3C5B30")
-        canvas.drawCircle(cx, cy, (3.8f + br * 0.8f) * s, fillPaint)
+
+        // Inner engraved guide ellipse
+        strokePaint.color = if (darkMode) Color.argb(42, 198, 213, 176) else Color.argb(44, 68, 100, 55)
+        strokePaint.strokeWidth = 0.75f * s
+        canvas.drawOval(cx - R * 0.44f, cy - R * 0.40f, cx + R * 0.44f, cy + R * 0.40f, strokePaint)
+
+        // Two counter-orbiting luminous beads
+        for (b in 0 until 2) {
+            val a = simTime * (if (b == 0) 0.35f else -0.26f) + b * PI.toFloat()
+            val r = if (b == 0) R * (0.86f + (0.14f + d * 0.09f) * cos(7f * a)) else R * 0.44f
+            val bx = cx + cos(a) * r
+            val by = cy + sin(a) * r * 0.90f
+            drawUnitRadial(canvas, bx, by, (if (b == 0) 11f else 8f) * s, if (darkMode) beadDark else beadLight, 255)
+            fillPaint.color = if (darkMode) {
+                if (b == 0) Color.parseColor("#FFFDF4") else Color.parseColor("#C6D5B0")
+            } else Color.parseColor("#2F4C26")
+            canvas.drawCircle(bx, by, (if (b == 0) 2.6f else 2.0f) * s, fillPaint)
+        }
+
+        drawHorizonPulse(canvas, cx, cy, R * 0.96f, s)
+        drawUnitRadial(canvas, cx, cy, (16f + br * 6f) * s, if (darkMode) centerDark else centerLight, lerp(165f, 255f, br).toInt())
+        fillPaint.color = if (darkMode) Color.argb(180, 243, 239, 226) else Color.argb(170, 48, 76, 38)
+        canvas.drawCircle(cx, cy, (2.6f + br * 0.7f) * s, fillPaint)
         canvas.restore()
     }
 
+    /** A · Resonance — Centered 2:3 Lissajous phase ribbon (zero gold). */
     private fun drawResonance(canvas: Canvas, w: Float, h: Float, d: Float) {
         val isLand = w > h
         val s = min(w, h) / (if (isLand) 340f else 360f)
+        val pad = Ui.dpf(context, 6f)
         val artLeft = if (isLand) (if (curLeftSafePx > 0f) curLeftSafePx else w * 0.44f) else 0f
         val artTop = if (curTopSafePx > 0f) curTopSafePx else h * (if (isLand) 0.14f else 0.40f)
         val artBottom = (h - curBottomInsetPx).coerceAtLeast(artTop + 100f)
-        val artW = (w - artLeft).coerceAtLeast(100f)
-        val artH = (artBottom - artTop).coerceAtLeast(100f)
-        val cx = artLeft + artW * 0.50f
-        val cy = artTop + artH * 0.50f
+        val artW = (w - artLeft - pad * 2f).coerceAtLeast(80f)
+        val artH = (artBottom - artTop - pad * 2f).coerceAtLeast(80f)
+        val cx = artLeft + pad + artW * 0.50f
+        val cy = artTop + pad + artH * 0.50f
         val rx = min(min(artW * 0.41f, 148f * s), artH * 0.54f)
         val ry = min(artH * 0.38f, rx * (if (isLand) 0.68f else 0.78f))
         val br = 0.5f - 0.5f * cos(simTime * (PI.toFloat() * 2f / 8f))
@@ -266,8 +296,9 @@ class FlowSceneView(context: Context) : View(context) {
         bgPaint.color = if (darkMode) Color.parseColor("#0B0D0A") else Color.parseColor("#E9EEE2")
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        canvas.save(); canvas.clipRect(artLeft, artTop, w, artBottom)
-        drawUnitRadial(canvas, cx, cy, max(rx, ry) * 1.25f, if (darkMode) resBgDark else resBgLight, lerp(180f, 255f, d).toInt())
+        canvas.save()
+        canvas.clipRect(artLeft, artTop, w, artBottom)
+        drawUnitRadial(canvas, cx, cy, max(rx, ry) * 1.25f, if (darkMode) bgGlowDark else bgGlowLight, lerp(180f, 255f, d).toInt())
 
         strokePaint.color = if (darkMode) Color.argb(26, 198, 213, 176) else Color.argb(26, 68, 100, 55)
         strokePaint.strokeWidth = 0.75f * s
@@ -280,12 +311,12 @@ class FlowSceneView(context: Context) : View(context) {
             val isHero = l == 0
             val sc = 1f - l * 0.085f
             val delta = basePhase + l * 0.24f
-            ribbonPath.reset()
+            curvePath.reset()
             for (i in 0..steps) {
                 val t = (i / steps.toFloat()) * PI.toFloat() * 2f
                 val x = cx + sin(2f * t + delta) * rx * sc
                 val y = cy + sin(3f * t) * ry * sc
-                if (i == 0) ribbonPath.moveTo(x, y) else ribbonPath.lineTo(x, y)
+                if (i == 0) curvePath.moveTo(x, y) else curvePath.lineTo(x, y)
             }
             val aInt = ((if (isHero) lerp(0.32f, 0.52f, d) else 0.12f + (1f - l.toFloat() / layers.toFloat()) * 0.14f) * 255f).toInt().coerceIn(0, 255)
             strokePaint.color = if (darkMode) {
@@ -294,7 +325,7 @@ class FlowSceneView(context: Context) : View(context) {
                 if (isHero) Color.argb(aInt, 48, 76, 38) else Color.argb(aInt, 92, 126, 72)
             }
             strokePaint.strokeWidth = (if (isHero) 1.35f else 0.85f) * s
-            canvas.drawPath(ribbonPath, strokePaint)
+            canvas.drawPath(curvePath, strokePaint)
         }
 
         val beadCount = if (d > 0.35f) 2 else 1
@@ -314,14 +345,19 @@ class FlowSceneView(context: Context) : View(context) {
             }
             val bx = cx + sin(2f * headT + basePhase) * rx
             val by = cy + sin(3f * headT) * ry
-            drawUnitRadial(canvas, bx, by, (if (b == 0) 11f else 8f) * s, if (darkMode) resBeadDark else resBeadLight, 255)
+            drawUnitRadial(canvas, bx, by, (if (b == 0) 11f else 8f) * s, if (darkMode) beadDark else beadLight, 255)
             fillPaint.color = if (darkMode) (if (b == 0) Color.parseColor("#FFFDF4") else Color.parseColor("#C6D5B0")) else Color.parseColor("#2F4C26")
             canvas.drawCircle(bx, by, (if (b == 0) 2.5f else 2.0f) * s, fillPaint)
         }
         drawHorizonPulse(canvas, cx, cy, min(rx, ry) * 0.96f, s)
-        drawUnitRadial(canvas, cx, cy, (18f + br * 6f) * s, if (darkMode) resCenterDark else resCenterLight, lerp(170f, 255f, br).toInt())
+        drawUnitRadial(canvas, cx, cy, (18f + br * 6f) * s, if (darkMode) centerDark else centerLight, lerp(170f, 255f, br).toInt())
         fillPaint.color = if (darkMode) Color.argb(184, 243, 239, 226) else Color.argb(174, 48, 76, 38)
         canvas.drawCircle(cx, cy, (2.8f + br * 0.8f) * s, fillPaint)
         canvas.restore()
+    }
+
+    companion object {
+        private const val SCENE_SPEED_MULT = 0.8f
+        private const val GUILLOCHE_DENSITY = 4
     }
 }

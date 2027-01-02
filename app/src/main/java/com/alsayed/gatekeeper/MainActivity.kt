@@ -1560,23 +1560,6 @@ class MainActivity : Activity() {
                 FrameLayout.LayoutParams(Ui.dp(act, 34), Ui.dp(act, 34), Gravity.CENTER)
             )
         }, LinearLayout.LayoutParams(Ui.dp(act, 44), Ui.dp(act, 44)))
-        val goals = Prefs.getGoals(act)
-        val hourNow = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val goalLine = when {
-            goals.contains("Better sleep") && hourNow >= 22 -> "Late evening \u00B7 guarding your sleep"
-            goals.contains("Deeper focus") && focusMin == 0 -> "Goal: deeper focus today"
-            goals.contains("Less doomscrolling") && Prefs.blocksToday(act) > 0 -> "Goal: less doomscrolling \u00B7 staying steady"
-            else -> ""
-        }
-        if (goalLine.isNotEmpty()) {
-            pinnedTop.addView(Ui.singleLineEllipsize(TextView(act).apply {
-                text = goalLine
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11f
-                setTextColor(Ui.SAGE)
-                setPadding(0, Ui.dp(act, 2), 0, 0)
-            }))
-        }
         pinnedTop.addView(header)
 
         val ringSize = Ui.dp(act, if (compactHeight) 136 else 180)
@@ -1717,7 +1700,8 @@ class MainActivity : Activity() {
         sessionCtaTextRef = sessionBtn.getChildAt(1) as? TextView
         pinnedTop.addView(sessionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 52)))
 
-        if (!compactHeight) {
+        val isLandToday = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (!isLandToday && !compactHeight) {
             outer.addView(pinnedTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
@@ -2206,7 +2190,22 @@ class MainActivity : Activity() {
         }
         scrollFrame.addView(todayAlphaMask, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        outer.addView(scrollFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (isLandToday) {
+            val split = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                setPadding(padH, 0, padH, 0)
+                addView(pinnedTop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.42f).apply {
+                    marginEnd = Ui.dp(act, 14)
+                })
+                addView(scrollFrame, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.58f))
+            }
+            // Remove inner horizontal duplicate padding from scroll body when inside 2-pane split
+            body.setPadding(0, Ui.dp(act, 10), 0, Ui.dp(act, 104))
+            outer.addView(split, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else {
+            outer.addView(scrollFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
         setPageView(TODAY_TAB, outer)
     }
 
@@ -2747,7 +2746,30 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
         topAppsCard.addView(topAppsRows)
-        body.addView(topAppsCard, cardLp(12))
+        val isLandStats = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (isLandStats) {
+            body.removeView(chartCard)
+            body.removeView(libraryCard)
+            val tilesPairRow = body.getChildAt(body.indexOfChild(reliefCard) - 1)
+            body.removeView(tilesPairRow)
+            body.removeView(reliefCard)
+            body.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(chartCard, cardLp(12))
+                    addView(reliefCard, cardLp(12))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.25f).apply { marginEnd = Ui.dp(act, 12) })
+                addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(libraryCard, cardLp(10))
+                    addView(tilesPairRow, cardLp(10))
+                    addView(topAppsCard, cardLp(10))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            })
+        } else {
+            body.addView(topAppsCard, cardLp(12))
+        }
 
         setPageView(STATS_TAB, scroll)
 
@@ -3118,8 +3140,9 @@ class MainActivity : Activity() {
         root.addView(emptyTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val adapter = AppsAdapter()
+        val isLandApps = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val recycler = RecyclerView(act).apply {
-            layoutManager = LinearLayoutManager(act)
+            layoutManager = if (isLandApps) androidx.recyclerview.widget.GridLayoutManager(act, 2) else LinearLayoutManager(act)
             this.adapter = adapter
             itemAnimator = null
             setHasFixedSize(false)

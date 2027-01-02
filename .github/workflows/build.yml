@@ -39,7 +39,9 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='90' versionName='7.6.27'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "--- launcher entries"
+          echo "$BADGING" | grep -E "launchable-activity|activity-alias" || true
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='91' versionName='7.6.28'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -124,7 +126,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Resonance" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "+5m focus" "Receipts" "Weekly Digest" "Sealed Dispatch" "Draft" "catalog.json" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Guilloch" "Resonance" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "+5m focus" "Receipts" "Weekly Digest" "Sealed Dispatch" "Draft" "catalog.json" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,14 +159,16 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.27
-          name: Awareness 7.6.27 Session
+          tag_name: v7.6.28
+          name: Awareness 7.6.28 Session
           body: |
-            نسخة 7.6.27: حواف بتختفي بنعومة، وحركة أهدى في كل مكان، وصلّحت كام حاجة كانت بتضايق.
-            - **الحواف:** في Today وApps وشاشة الحجب، الكروت اللي تحت الشريط بقت تختفي بتدرّج حقيقي (قناع ألفا) بدل مستطيل بلون الخلفية، فمفيش أي خط فاصل باين. عند السكرول الصفر مفيش أي قناع خالص.
-            - **شريط التابات:** بقى بتلاشي ناعم بدل الشريط الصلب اللي كان بيغطي التوهج.
-            - **الحركة:** فتح وقفل الشاشات، وأنيميشن للديالوج، وسحب أفقي جوه Stats، وزرار الأدوات بقى أهدى، ومشهد التنفّس في شاشة الحجب بقى 60 إطار، وتلاشي هادي بين حالات الجلسة.
-            - **أقل إعادة بناء:** الـ Archive وToday مش بيتبنوا من الأول كل مرة، فالتنقل بقى أخف.
-            - **الخطوط الرقيقة:** اتوحّدت في كل الشاشات، فمفيش اختلاف في السماكة بين تاب وتاب.
-            - **إصلاحات:** أسهم الويكلي بقت تتحرك صح، ورقم Held back في Today بقى مضبوط، وحقل خطة بكرة بيرفع الشاشة لما الكيبورد يفتح، وتثبيت درجات الطوابع القديمة بقى بره الخيط الرئيسي فمفيش تهنيج عند فتح الأرشيف.
+            نسخة 7.6.28: أربع ودجت جديدة، أيقونة بتتبع الليل والنهار، ومشهد Guilloché بدل Ripples.
+            - **الودجت:** بقى فيه Pulse 2×1، وRing 2×2، وWeek 4×2، وHadith 4×2، كلهم بيتغيّروا مع حجم الخلية وبيتبدّلوا مع وضع النظام الفاتح والغامق، جنب الودجت القديم.
+            - **الأيقونة:** بقت تتبع الوضع: Auto أو Dark أو Light من الإعدادات، والأيقونة العادية بتفضل موجودة لو حصل أي خطأ في التبديل.
+            - **مشهد Flow:** Still Ripples اتبدّل بـ Guilloché Rosette، والاختيار القديم بيتحوّل ليه تلقائيًا.
+            - **الضغط للإنهاء:** بقى 3 ثواني في الكاونت داون والـ Flow، بدل 5.
+            - **Today:** سطر الهدف اتشال من فوق التحية.
+            - **Apps:** شبكة عمودين في اللاندسكيب.
+            - **Stats:** في اللاندسكيب بقى Bento: المخطط والأطلس شمال، والأرشيف والريسيت والسجل والتطبيقات يمين.
+            - **الريسيت:** ديالوج بعمودين في اللاندسكيب.
           files: app/build/outputs/apk/debug/app-debug.apk

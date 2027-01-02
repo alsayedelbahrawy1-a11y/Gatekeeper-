@@ -6,4 +6,8 @@
     <string name="shortcut_start_25">Start 25m</string>
     <string name="shortcut_start_flow">Flow Session</string>
     <string name="shortcut_lock_all">Lock All Apps</string>
+    <string name="widget_pulse_desc">Compact today focus duration and percentage.</string>
+    <string name="widget_ring_desc">Circular daily goal meter.</string>
+    <string name="widget_week_desc">Weekly 7-day focus chart with quick Start and Flow.</string>
+    <string name="widget_hadith_desc">Daily hadith card in Arabic serif.</string>
 </resources>

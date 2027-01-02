@@ -2,6 +2,18 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.25 - 2027-01-01
+- A home screen widget: today's focus and goal percentage, and one button that opens the running session or starts your last preset. It reads its state when it draws, so it survives a restart.
+- Static shortcuts on the launcher icon: Start 25m, Flow Session, Lock All Apps.
+- Scheduled curfew windows: the times you set lock every blocked app, and the lock screen names the window and when it ends.
+- CSV and Markdown export of your sessions from Settings, next to the backup.
+- An optional biometric gate, off by default. When it is on, unblocking can be confirmed with the phone's own biometric prompt. Emergency unlock and Strict Block stay code-only, and there is no new library.
+- A 24 hour timeline strip in Stats under the map, showing the real focus hours of the selected day.
+- The Ember flow scene is now Resonance, with a slower horizon that breathes with the session. A saved Ember choice carries over to Resonance.
+- Inside a session: a parked thoughts scratchpad that collects what you jot down and shows it on Session Complete, a strict mode that refuses a pause without the code, and a pause nudge delay you set yourself.
+- On the block screen: an urge wave instead of a flat bar, a cool-down redirect once the pause escalates, a friction tier per app that is passed to the gatekeeper, and a reason line that hands back a first step.
+- A calibration card and a 7 day pass trend in Stats, and the gatekeeper now sees the trend.
+- Clarity: AA colours in both themes, tighter card radii, every micro label under 9.5sp raised, a light oak and linen shelf in light mode, and the Archive tab reads Library.
 ## 7.6.24 - 2027-01-01
 - The session clock no longer clips: 78 and 58 in portrait, 58 and 46 in landscape, 92 and 68 on a tablet, and in landscape the size is capped by height and shrunk to fit the width.
 - The clock text keeps its font padding, loses the negative letter spacing and gets side padding, so the digits have room in every layout.

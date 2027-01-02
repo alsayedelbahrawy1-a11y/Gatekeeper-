@@ -80,7 +80,20 @@ object Prefs {
     private const val KEY_SESSION_EXT_ORIG_DAY = "session_ext_orig_day"
 
     private const val KEY_TOMORROW_PRIORITY = "tomorrow_priority"
+    private const val KEY_TOMORROW_CUE = "tomorrow_cue"
+    private const val KEY_TOMORROW_FIRST_STEP = "tomorrow_first_step"
     private const val KEY_TOMORROW_PRIORITY_DAY = "tomorrow_priority_target_day"
+    private const val KEY_ACTIVE_CUE_LINE = "active_cue_line"
+
+    private const val KEY_THOUGHT_PAD = "session_thought_pad_json"
+    private const val KEY_SESSION_STRICT = "session_strict_mode"
+    private const val KEY_STRICT_PAUSES_USED = "session_strict_pauses_used"
+    private const val KEY_FLOW_HORIZON_MIN = "flow_horizon_min"
+    private const val KEY_FLOW_HORIZON_FIRED = "flow_horizon_fired"
+    private const val KEY_PAUSE_NUDGE_MIN = "pause_nudge_minutes"
+    private const val KEY_BIOMETRIC_GUARD = "biometric_guard_enabled"
+    private const val KEY_APP_FRICTION_PREFIX = "app_friction_"
+    private const val KEY_GUARD_WINDOWS = "guard_windows_json"
 
     /** الاستراحة المعلّقة بتتساب قد إيه قبل ما تبقى قديمة ومتتحسبش (٣ ساعات). */
     private const val PENDING_BREAK_TTL_MS = 3L * 60L * 60L * 1000L
@@ -321,14 +334,19 @@ object Prefs {
             .putLong(KEY_SESSION_PAUSED_ELAPSED, 0L)
             .putString(KEY_SESSION_ID, "f_$now")
             .putString(KEY_SESSION_TASK, cleanTask)
+            .putInt(KEY_STRICT_PAUSES_USED, 0)
+            .putBoolean(KEY_FLOW_HORIZON_FIRED, false)
             .apply()
         return now
     }
 
     fun pauseFlowSession(c: Context) {
         if (!isFlowActive(c)) return
+        if (isSessionStrict(c) && strictPausesUsed(c) >= 1) return
         val elapsed = flowElapsedMs(c)
-        sp(c).edit().putLong(KEY_SESSION_PAUSED_ELAPSED, elapsed).remove(KEY_SESSION_START_AT).apply()
+        val ed = sp(c).edit().putLong(KEY_SESSION_PAUSED_ELAPSED, elapsed).remove(KEY_SESSION_START_AT)
+        if (isSessionStrict(c)) ed.putInt(KEY_STRICT_PAUSES_USED, strictPausesUsed(c) + 1)
+        ed.apply()
     }
 
     fun resumeFlowSession(c: Context) {
@@ -348,6 +366,8 @@ object Prefs {
         sp(c).edit()
             .remove(KEY_SESSION_FLOW).remove(KEY_SESSION_START_AT).remove(KEY_SESSION_PAUSED_ELAPSED)
             .remove(KEY_SESSION_ID).remove(KEY_SESSION_TASK)
+            .remove(KEY_SESSION_STRICT).remove(KEY_STRICT_PAUSES_USED)
+            .remove(KEY_FLOW_HORIZON_MIN).remove(KEY_FLOW_HORIZON_FIRED)
             .apply()
         if (elapsedMin < 1) return null
         addFocusMinutes(c, elapsedMin)
@@ -572,14 +592,18 @@ object Prefs {
     }
 
     fun tomorrowPriority(c: Context): String = sp(c).getString(KEY_TOMORROW_PRIORITY, "") ?: ""
-
+    fun tomorrowCue(c: Context): String = sp(c).getString(KEY_TOMORROW_CUE, "") ?: ""
+    fun tomorrowFirstStep(c: Context): String = sp(c).getString(KEY_TOMORROW_FIRST_STEP, "") ?: ""
+    fun activeCueLine(c: Context): String = sp(c).getString(KEY_ACTIVE_CUE_LINE, "") ?: ""
+    fun clearActiveCueLine(c: Context) { sp(c).edit().remove(KEY_ACTIVE_CUE_LINE).apply() }
     fun tomorrowPriorityTargetDay(c: Context): String = sp(c).getString(KEY_TOMORROW_PRIORITY_DAY, "") ?: ""
 
     fun setTomorrowPriority(c: Context, text: String) {
         val clean = text.trim().take(120)
         val editor = sp(c).edit()
         if (clean.isEmpty()) {
-            editor.remove(KEY_TOMORROW_PRIORITY).remove(KEY_TOMORROW_PRIORITY_DAY)
+            editor.remove(KEY_TOMORROW_PRIORITY)
+            if (tomorrowCue(c).isBlank() && tomorrowFirstStep(c).isBlank()) editor.remove(KEY_TOMORROW_PRIORITY_DAY)
         } else {
             editor.putString(KEY_TOMORROW_PRIORITY, clean)
             editor.putString(KEY_TOMORROW_PRIORITY_DAY, dayKey(1))
@@ -587,17 +611,42 @@ object Prefs {
         editor.apply()
     }
 
-    /** Moves saved Tomorrow's Priority into the Focus task field once the target day arrives. */
+    fun setTomorrowPlan(c: Context, task: String, cue: String, firstStep: String) {
+        val t = task.trim().take(120)
+        val q = cue.trim().take(80)
+        val st = firstStep.trim().take(100)
+        val ed = sp(c).edit()
+        if (t.isEmpty() && q.isEmpty() && st.isEmpty()) {
+            ed.remove(KEY_TOMORROW_PRIORITY).remove(KEY_TOMORROW_CUE)
+                .remove(KEY_TOMORROW_FIRST_STEP).remove(KEY_TOMORROW_PRIORITY_DAY)
+        } else {
+            ed.putString(KEY_TOMORROW_PRIORITY, t)
+                .putString(KEY_TOMORROW_CUE, q)
+                .putString(KEY_TOMORROW_FIRST_STEP, st)
+                .putString(KEY_TOMORROW_PRIORITY_DAY, dayKey(1))
+        }
+        ed.apply()
+    }
+
     fun consumeTomorrowPriorityIfDue(c: Context): Boolean {
         val saved = tomorrowPriority(c).trim()
+        val cue = tomorrowCue(c).trim()
+        val step = tomorrowFirstStep(c).trim()
         val target = tomorrowPriorityTargetDay(c).trim()
-        if (saved.isEmpty() || target.isEmpty()) return false
+        if (target.isEmpty() || (saved.isEmpty() && cue.isEmpty() && step.isEmpty())) return false
         if (dayKey() < target) return false
-        setContinueTask(c, saved)
-        sp(c).edit()
+        if (saved.isNotEmpty()) setContinueTask(c, saved)
+        val combined = listOfNotNull(
+            cue.takeIf { it.isNotEmpty() },
+            step.takeIf { it.isNotEmpty() }?.let { "First: $it" }
+        ).joinToString(" · ")
+        val ed = sp(c).edit()
             .remove(KEY_TOMORROW_PRIORITY)
+            .remove(KEY_TOMORROW_CUE)
+            .remove(KEY_TOMORROW_FIRST_STEP)
             .remove(KEY_TOMORROW_PRIORITY_DAY)
-            .apply()
+        if (combined.isNotEmpty()) ed.putString(KEY_ACTIVE_CUE_LINE, combined)
+        ed.apply()
         return true
     }
 
@@ -662,6 +711,7 @@ object Prefs {
         editor.putInt(KEY_SESSION_PENDING, safe)
         editor.putString(KEY_SESSION_ID, sid)
         editor.putString(KEY_SESSION_TASK, cleanTask)
+        editor.putInt(KEY_STRICT_PAUSES_USED, 0)
         editor.apply()
         return end
     }
@@ -702,12 +752,14 @@ object Prefs {
     }
 
     fun pauseSession(c: Context) {
+        if (isSessionStrict(c) && strictPausesUsed(c) >= 1) return
         val left = sessionLeftMs(c)
         if (left <= 0L) return
-        sp(c).edit()
+        val ed = sp(c).edit()
             .putLong(KEY_SESSION_PAUSED_LEFT, left)
             .remove(KEY_SESSION_END)
-            .apply()
+        if (isSessionStrict(c)) ed.putInt(KEY_STRICT_PAUSES_USED, strictPausesUsed(c) + 1)
+        ed.apply()
     }
 
     fun resumeSession(c: Context) {
@@ -745,6 +797,8 @@ object Prefs {
             .remove(KEY_SESSION_EXT_DONE_COUNT)
             .remove(KEY_SESSION_EXT_TASK_DONE)
             .remove(KEY_SESSION_EXT_ORIG_DAY)
+            .remove(KEY_SESSION_STRICT)
+            .remove(KEY_STRICT_PAUSES_USED)
             .apply()
     }
 
@@ -1396,6 +1450,133 @@ object Prefs {
 
     // ---------- قوالب الجلسات المفضلة (بدون مجموعات تطبيقات) ----------
 
+    fun isSessionStrict(c: Context): Boolean = sp(c).getBoolean(KEY_SESSION_STRICT, false)
+    fun setSessionStrict(c: Context, strict: Boolean) { sp(c).edit().putBoolean(KEY_SESSION_STRICT, strict).apply() }
+    fun strictPausesUsed(c: Context): Int = sp(c).getInt(KEY_STRICT_PAUSES_USED, 0)
+
+    fun flowHorizonMin(c: Context): Int = sp(c).getInt(KEY_FLOW_HORIZON_MIN, 0)
+    fun setFlowHorizonMin(c: Context, mins: Int) {
+        sp(c).edit().putInt(KEY_FLOW_HORIZON_MIN, mins.coerceAtLeast(0)).putBoolean(KEY_FLOW_HORIZON_FIRED, false).apply()
+    }
+    fun isFlowHorizonFired(c: Context): Boolean = sp(c).getBoolean(KEY_FLOW_HORIZON_FIRED, false)
+    fun markFlowHorizonFired(c: Context) { sp(c).edit().putBoolean(KEY_FLOW_HORIZON_FIRED, true).apply() }
+
+    fun pauseNudgeMinutes(c: Context): Int = sp(c).getInt(KEY_PAUSE_NUDGE_MIN, 15).coerceIn(5, 60)
+    fun setPauseNudgeMinutes(c: Context, mins: Int) {
+        sp(c).edit().putInt(KEY_PAUSE_NUDGE_MIN, mins.coerceIn(5, 60)).apply()
+    }
+
+    fun isBiometricGuardEnabled(c: Context): Boolean = sp(c).getBoolean(KEY_BIOMETRIC_GUARD, false)
+    fun setBiometricGuardEnabled(c: Context, enabled: Boolean) {
+        sp(c).edit().putBoolean(KEY_BIOMETRIC_GUARD, enabled).apply()
+    }
+
+    // F01: Parked thoughts scratchpad
+    fun parkedThoughts(c: Context): List<String> {
+        val raw = sp(c).getString(KEY_THOUGHT_PAD, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it, "").trim().takeIf(String::isNotEmpty) }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun addParkedThought(c: Context, text: String) {
+        val clean = text.trim().take(140)
+        if (clean.isEmpty()) return
+        val list = parkedThoughts(c).toMutableList()
+        list.add(clean)
+        while (list.size > 20) list.removeAt(0)
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        sp(c).edit().putString(KEY_THOUGHT_PAD, arr.toString()).apply()
+    }
+
+    fun removeParkedThoughtAt(c: Context, index: Int) {
+        val list = parkedThoughts(c).toMutableList()
+        if (index !in list.indices) return
+        list.removeAt(index)
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        sp(c).edit().putString(KEY_THOUGHT_PAD, arr.toString()).apply()
+    }
+
+    fun clearParkedThoughts(c: Context) { sp(c).edit().remove(KEY_THOUGHT_PAD).apply() }
+
+    // F07: Per-app friction profile
+    fun appFriction(c: Context, pkg: String): AppFriction {
+        if (pkg.isBlank()) return AppFriction.STANDARD
+        val raw = sp(c).getString(KEY_APP_FRICTION_PREFIX + pkg, AppFriction.STANDARD.key)
+        return AppFriction.fromKey(raw)
+    }
+
+    fun setAppFriction(c: Context, pkg: String, tier: AppFriction) {
+        if (pkg.isBlank()) return
+        sp(c).edit().putString(KEY_APP_FRICTION_PREFIX + pkg, tier.key).apply()
+    }
+
+    // F03: Scheduled Guard Windows (2 calm slots, disabled by default)
+    fun guardWindows(c: Context): List<GuardWindow> {
+        val defaults = listOf(
+            GuardWindow(false, 23, 30, 5, 30, "Sleep Curfew"),
+            GuardWindow(false, 6, 0, 8, 30, "Morning Deep")
+        )
+        val raw = sp(c).getString(KEY_GUARD_WINDOWS, "") ?: ""
+        if (raw.isBlank()) return defaults
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<GuardWindow>(2)
+            for (i in 0 until 2) {
+                val o = arr.optJSONObject(i)
+                if (o == null) {
+                    out.add(defaults[i])
+                } else {
+                    out.add(
+                        GuardWindow(
+                            enabled = o.optBoolean("on", false),
+                            startHour = o.optInt("sh", defaults[i].startHour).coerceIn(0, 23),
+                            startMin = o.optInt("sm", defaults[i].startMin).coerceIn(0, 59),
+                            endHour = o.optInt("eh", defaults[i].endHour).coerceIn(0, 23),
+                            endMin = o.optInt("em", defaults[i].endMin).coerceIn(0, 59),
+                            label = o.optString("lbl", defaults[i].label).ifBlank { defaults[i].label }
+                        )
+                    )
+                }
+            }
+            out
+        } catch (_: Throwable) {
+            defaults
+        }
+    }
+
+    fun saveGuardWindows(c: Context, windows: List<GuardWindow>) {
+        val arr = JSONArray()
+        for (w in windows.take(2)) {
+            arr.put(JSONObject().apply {
+                put("on", w.enabled); put("sh", w.startHour); put("sm", w.startMin)
+                put("eh", w.endHour); put("em", w.endMin); put("lbl", w.label)
+            })
+        }
+        sp(c).edit().putString(KEY_GUARD_WINDOWS, arr.toString()).apply()
+    }
+
+    fun activeGuardWindowNow(c: Context): GuardWindow? {
+        val cal = Calendar.getInstance()
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        for (w in guardWindows(c)) {
+            if (!w.enabled) continue
+            val start = w.startHour * 60 + w.startMin
+            val end = w.endHour * 60 + w.endMin
+            val inside = if (start == end) true
+            else if (start < end) nowMin in start until end
+            else (nowMin >= start || nowMin < end)
+            if (inside) return w
+        }
+        return null
+    }
+
     fun getTemplates(c: Context): List<SessionTemplate> {
         val raw = sp(c).getString(KEY_TEMPLATES, "") ?: ""
         if (raw.isBlank()) return emptyList()
@@ -1411,8 +1592,10 @@ object Prefs {
                 val scene = obj.optString("scene", if (isFlow) "ripples" else "mist")
                 val sound = obj.optString("sound", "off")
                 val task = obj.optString("task", "")
+                val strict = obj.optBoolean("strict", false)
+                val horizon = obj.optInt("horizon", 0).coerceAtLeast(0)
                 if (name.isNotBlank()) {
-                    out.add(SessionTemplate(id, name, minutes, scene, sound, task, isFlow))
+                    out.add(SessionTemplate(id, name, minutes, scene, sound, task, isFlow, strict, horizon))
                 }
             }
             out
@@ -1433,6 +1616,8 @@ object Prefs {
                     put("sound", t.soundKey)
                     put("task", t.task.trim())
                     put("flow", t.isFlow)
+                    put("strict", t.strictMode)
+                    put("horizon", t.softHorizonMin.coerceAtLeast(0))
                 }
             )
         }
@@ -1791,7 +1976,12 @@ object Prefs {
             put(KEY_LAST_SESSION_MINUTES, lastSessionMinutes(c))
             put(KEY_CONTINUE_TASK, continueTask(c))
             put(KEY_TOMORROW_PRIORITY, tomorrowPriority(c))
+            put(KEY_TOMORROW_CUE, tomorrowCue(c))
+            put(KEY_TOMORROW_FIRST_STEP, tomorrowFirstStep(c))
             put(KEY_TOMORROW_PRIORITY_DAY, tomorrowPriorityTargetDay(c))
+            put(KEY_PAUSE_NUDGE_MIN, pauseNudgeMinutes(c))
+            put(KEY_BIOMETRIC_GUARD, isBiometricGuardEnabled(c))
+            put(KEY_GUARD_WINDOWS, s.getString(KEY_GUARD_WINDOWS, "") ?: "")
             put(KEY_THEME_MODE, themeMode(c))
             put(KEY_KEEP_FOCUS_DARK, isKeepFocusDarkEnabled(c))
             put(KEY_SEASON_NOTE, seasonNote(c))
@@ -1864,7 +2054,15 @@ object Prefs {
         if (obj.has(KEY_LAST_SESSION_MINUTES)) editor.putInt(KEY_LAST_SESSION_MINUTES, obj.optInt(KEY_LAST_SESSION_MINUTES, 25).coerceIn(1, MAX_SESSION_MINUTES))
         if (obj.has(KEY_CONTINUE_TASK)) editor.putString(KEY_CONTINUE_TASK, obj.optString(KEY_CONTINUE_TASK, ""))
         if (obj.has(KEY_TOMORROW_PRIORITY)) editor.putString(KEY_TOMORROW_PRIORITY, obj.optString(KEY_TOMORROW_PRIORITY, "").trim().take(120))
+        if (obj.has(KEY_TOMORROW_CUE)) editor.putString(KEY_TOMORROW_CUE, obj.optString(KEY_TOMORROW_CUE, "").trim().take(80))
+        if (obj.has(KEY_TOMORROW_FIRST_STEP)) editor.putString(KEY_TOMORROW_FIRST_STEP, obj.optString(KEY_TOMORROW_FIRST_STEP, "").trim().take(100))
         if (obj.has(KEY_TOMORROW_PRIORITY_DAY)) editor.putString(KEY_TOMORROW_PRIORITY_DAY, obj.optString(KEY_TOMORROW_PRIORITY_DAY, ""))
+        if (obj.has(KEY_PAUSE_NUDGE_MIN)) editor.putInt(KEY_PAUSE_NUDGE_MIN, obj.optInt(KEY_PAUSE_NUDGE_MIN, 15).coerceIn(5, 60))
+        if (obj.has(KEY_BIOMETRIC_GUARD)) editor.putBoolean(KEY_BIOMETRIC_GUARD, obj.optBoolean(KEY_BIOMETRIC_GUARD, false))
+        if (obj.has(KEY_GUARD_WINDOWS)) {
+            val rawGw = obj.optString(KEY_GUARD_WINDOWS, "")
+            if (rawGw.isNotBlank()) editor.putString(KEY_GUARD_WINDOWS, rawGw)
+        }
         if (obj.has(KEY_THEME_MODE)) {
             val mode = obj.optString(KEY_THEME_MODE, "dark")
             editor.putString(KEY_THEME_MODE, if (mode in setOf("dark", "light", "system")) mode else "dark")
@@ -1936,6 +2134,26 @@ data class BreakPlan(
 )
 
 /** قالب جلسة محفوظ (بدون مجموعات تطبيقات). */
+enum class AppFriction(val key: String, val label: String) {
+    UTILITY("utility", "Quick Utility"),
+    STANDARD("standard", "Standard"),
+    DEEP("deep", "Deep Friction");
+
+    companion object {
+        fun fromKey(raw: String?): AppFriction =
+            values().firstOrNull { it.key == raw } ?: STANDARD
+    }
+}
+
+data class GuardWindow(
+    val enabled: Boolean,
+    val startHour: Int,
+    val startMin: Int,
+    val endHour: Int,
+    val endMin: Int,
+    val label: String
+)
+
 data class SessionTemplate(
     val id: String,
     val name: String,
@@ -1943,5 +2161,7 @@ data class SessionTemplate(
     val sceneStyle: String,
     val soundKey: String,
     val task: String,
-    val isFlow: Boolean = false
+    val isFlow: Boolean = false,
+    val strictMode: Boolean = false,
+    val softHorizonMin: Int = 0
 )

@@ -7,6 +7,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class ImportReport(
     val blockedAppsCount: Int,
@@ -50,6 +53,62 @@ object BackupManager {
             put("archive", ArchiveStore.exportToJson(context))
         }
         return root.toString(2)
+    }
+
+    private fun csvCell(raw: String): String {
+        val safe = if (raw.isNotEmpty() && raw[0] in charArrayOf('=', '+', '-', '@')) "'$raw" else raw
+        val escaped = safe.replace("\"", "\"\"").replace("\n", " ").replace("\r", " ")
+        return "\"$escaped\""
+    }
+
+    fun exportSessionsCsvToUri(context: Context, uri: Uri): Result<Unit> = writeTextToUri(context, uri, "CSV export failed.") {
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+        val sessions = HistoryStore.allSessions(context).sortedBy { it.timestamp }
+        buildString {
+            appendLine("date,time_end,minutes,planned_minutes,partial,task,task_done")
+            for (s in sessions) {
+                append(csvCell(s.date)).append(',')
+                append(csvCell(timeFmt.format(Date(s.timestamp)))).append(',')
+                append(s.minutes).append(',')
+                append(s.plannedMinutes).append(',')
+                append(s.partial).append(',')
+                append(csvCell(s.task)).append(',')
+                append(s.taskDone).append('\n')
+            }
+        }
+    }
+
+    fun exportSessionsMarkdownToUri(context: Context, uri: Uri): Result<Unit> = writeTextToUri(context, uri, "Markdown export failed.") {
+        val life = HistoryStore.lifetimeStats(context)
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+        val sessions = HistoryStore.allSessions(context).sortedByDescending { it.timestamp }
+        buildString {
+            appendLine("# Awareness Focus Log")
+            appendLine()
+            appendLine("- Total focus: ${Ui.formatDuration(life.totalFocusMinutes)}")
+            appendLine("- Sessions: ${life.totalSessions} · Active days: ${life.activeDays} · Best streak: ${life.bestStreak}d")
+            appendLine()
+            appendLine("| Date | End | Actual | Planned | Status | Task |")
+            appendLine("| --- | --- | --- | --- | --- | --- |")
+            for (s in sessions) {
+                val status = if (s.partial) "Partial" else if (s.taskDone) "Done" else "Complete"
+                val task = s.task.replace("|", "/").replace("\n", " ").ifBlank { "—" }
+                appendLine("| ${s.date} | ${timeFmt.format(Date(s.timestamp))} | ${s.minutes}m | ${s.plannedMinutes}m | $status | $task |")
+            }
+        }
+    }
+
+    private fun writeTextToUri(context: Context, uri: Uri, fallback: String, build: () -> String): Result<Unit> {
+        return try {
+            val payload = build()
+            val cr = context.contentResolver
+            val stream = try { cr.openOutputStream(uri, "wt") } catch (_: Throwable) { cr.openOutputStream(uri) }
+                ?: return Result.failure(IllegalStateException("Could not open file for writing."))
+            stream.use { out -> OutputStreamWriter(out, Charsets.UTF_8).use { w -> w.write(payload); w.flush() } }
+            Result.success(Unit)
+        } catch (e: Throwable) {
+            Result.failure(IllegalStateException(e.message ?: fallback))
+        }
     }
 
     fun exportToUri(context: Context, uri: Uri, includeApiKey: Boolean): Result<Unit> {

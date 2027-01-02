@@ -253,28 +253,24 @@ class BookShelfView(context: Context) : View(context) {
         val lipH = dp(5f)
         val plankTop = H - plankH - lipH
 
-        // Recessed cabinet backdrop
         fillPaint.shader = LinearGradient(
             0f, 0f, 0f, plankTop,
-            intArrayOf(0xFF0A0908.toInt(), 0xFF12100E.toInt(), 0xFF0A0908.toInt()),
+            if (Ui.isLight) intArrayOf(0xFFE6DFD0.toInt(), 0xFFDCD3C2.toInt(), 0xFFD3C9B6.toInt())
+            else intArrayOf(0xFF0A0908.toInt(), 0xFF12100E.toInt(), 0xFF0A0908.toInt()),
             floatArrayOf(0f, 0.78f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, W, plankTop, fillPaint)
         fillPaint.shader = null
-
-        // Subtle warm top cabinet spotlight
         fillPaint.shader = RadialGradient(
             W * 0.5f, 0f, max(W * 0.48f, 1f),
-            intArrayOf(Color.argb(26, 226, 190, 120), Color.TRANSPARENT),
+            intArrayOf(if (Ui.isLight) Color.argb(36, 255, 250, 235) else Color.argb(26, 226, 190, 120), Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, W, dp(52f), fillPaint)
         fillPaint.shader = null
-
-        // Cabinet inner border hairline
         strokePaint.strokeWidth = dp(0.75f).coerceAtLeast(1f)
-        strokePaint.color = Color.argb(30, 242, 240, 230)
+        strokePaint.color = if (Ui.isLight) Color.argb(46, 22, 24, 15) else Color.argb(30, 242, 240, 230)
         canvas.drawRect(0.5f, 0.5f, W - 0.5f, H - 0.5f, strokePaint)
 
         val gap = dp(9f)
@@ -303,21 +299,19 @@ class BookShelfView(context: Context) : View(context) {
         // Right ghost slot (next month)
         drawGhostSpine(canvas, x, plankTop - ghostH, ghostW, ghostH, nextMonthLabel())
 
-        // Beveled walnut-obsidian plank
         fillPaint.shader = LinearGradient(
             0f, plankTop, 0f, plankTop + plankH,
-            intArrayOf(0xFF2C251E.toInt(), 0xFF1E1914.toInt(), 0xFF0D0A08.toInt()),
+            if (Ui.isLight) intArrayOf(0xFFB5A184.toInt(), 0xFF9C8A70.toInt(), 0xFF7D6B52.toInt())
+            else intArrayOf(0xFF2C251E.toInt(), 0xFF1E1914.toInt(), 0xFF0D0A08.toInt()),
             floatArrayOf(0f, 0.42f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, plankTop, W, plankTop + plankH, fillPaint)
         fillPaint.shader = null
-        strokePaint.color = Color.argb(38, 226, 190, 120)
+        strokePaint.color = if (Ui.isLight) Color.argb(48, 255, 250, 236) else Color.argb(38, 226, 190, 120)
         strokePaint.strokeWidth = dp(0.9f).coerceAtLeast(1f)
         canvas.drawLine(0f, plankTop, W, plankTop, strokePaint)
-
-        // Plank bottom shadow lip
-        fillPaint.color = 0xFF080706.toInt()
+        fillPaint.color = if (Ui.isLight) 0xFF6B5B45.toInt() else 0xFF080706.toInt()
         canvas.drawRect(0f, plankTop + plankH, W, H, fillPaint)
 
         // Draw Ex Libris gold ribbon tips over the plank front edge
@@ -358,7 +352,7 @@ class BookShelfView(context: Context) : View(context) {
 
     private fun drawGhostSpine(canvas: Canvas, x: Float, top: Float, w: Float, h: Float, label: String) {
         val dash = dp(3f)
-        dashPaint.color = Color.argb(36, 242, 240, 230)
+        dashPaint.color = if (Ui.isLight) Color.argb(66, 22, 24, 15) else Color.argb(36, 242, 240, 230)
         dashPaint.strokeWidth = dp(0.8f).coerceAtLeast(1f)
         dashPaint.pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
         val path = Path().apply {
@@ -372,9 +366,9 @@ class BookShelfView(context: Context) : View(context) {
         canvas.drawPath(path, dashPaint)
         dashPaint.pathEffect = null
 
-        textPaint.color = Color.argb(56, 242, 240, 230)
+        textPaint.color = if (Ui.isLight) Color.argb(120, 22, 24, 15) else Color.argb(56, 242, 240, 230)
         textPaint.typeface = Ui.MONO
-        textPaint.textSize = dp(7.6f)
+        textPaint.textSize = dp(9.5f)
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.letterSpacing = 0.08f
         canvas.save()
@@ -485,10 +479,10 @@ class BookShelfView(context: Context) : View(context) {
         canvas.drawText(book.shortName, cx, ticket.centerY() - dp(1.5f), textPaint)
 
         textPaint.typeface = Ui.MONO
-        textPaint.textSize = dp(7.4f)
-        textPaint.alpha = 175
-        textPaint.letterSpacing = 0.14f
-        canvas.drawText(book.year2, cx, ticket.centerY() + dp(10.5f), textPaint)
+        textPaint.textSize = dp(9.5f)
+        textPaint.alpha = 195
+        textPaint.letterSpacing = 0.10f
+        canvas.drawText(book.year2, cx, ticket.centerY() + dp(11.5f), textPaint)
         textPaint.alpha = 255
         textPaint.letterSpacing = 0f
 
@@ -627,7 +621,7 @@ class PulledBookPreviewView(context: Context) : View(context) {
         val cx = fRect.centerX()
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.typeface = Ui.MONO
-        textPaint.textSize = dp(6.4f)
+        textPaint.textSize = dp(8.5f)
         textPaint.color = b.format.labelColor()
         textPaint.alpha = 185
         textPaint.letterSpacing = 0.14f
@@ -640,10 +634,10 @@ class PulledBookPreviewView(context: Context) : View(context) {
         canvas.drawText(b.shortName, cx, fRect.centerY() - dp(1f), textPaint)
 
         textPaint.typeface = Ui.MONO
-        textPaint.textSize = dp(7.6f)
-        textPaint.alpha = 180
-        textPaint.letterSpacing = 0.18f
-        canvas.drawText(b.year.toString(), cx, fRect.centerY() + dp(12f), textPaint)
+        textPaint.textSize = dp(9.5f)
+        textPaint.alpha = 195
+        textPaint.letterSpacing = 0.12f
+        canvas.drawText(b.year.toString(), cx, fRect.centerY() + dp(13f), textPaint)
         textPaint.alpha = 255
         textPaint.letterSpacing = 0f
 
@@ -701,8 +695,7 @@ class AnnualSlipcaseView(context: Context) : View(context) {
         val gap = dp(3.5f)
         val slotW = ((W - padX * 2f - gap * 11f) / 12f).coerceAtLeast(dp(12f))
 
-        // Slipcase recessed back
-        fillPaint.color = 0xFF090807.toInt()
+        fillPaint.color = if (Ui.isLight) 0xFFE2DAC9.toInt() else 0xFF090807.toInt()
         canvas.drawRoundRect(RectF(0f, 0f, W, H), dp(10f), dp(10f), fillPaint)
 
         for (i in 0 until 12) {
@@ -741,7 +734,7 @@ class AnnualSlipcaseView(context: Context) : View(context) {
 
                 textPaint.color = b.format.labelColor()
                 textPaint.typeface = Ui.MONO
-                textPaint.textSize = dp(7.4f)
+                textPaint.textSize = dp(9.5f)
                 textPaint.textAlign = Paint.Align.CENTER
                 canvas.save()
                 canvas.translate(rect.centerX() + dp(2.5f), plankTop - dp(20f))
@@ -751,15 +744,15 @@ class AnnualSlipcaseView(context: Context) : View(context) {
             } else {
                 val top = dp(20f)
                 val dash = dp(2.5f)
-                dashPaint.color = Color.argb(34, 242, 240, 230)
+                dashPaint.color = if (Ui.isLight) Color.argb(64, 22, 24, 15) else Color.argb(34, 242, 240, 230)
                 dashPaint.strokeWidth = dp(0.75f).coerceAtLeast(1f)
                 dashPaint.pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
                 canvas.drawRect(x, top, x + slotW, plankTop, dashPaint)
                 dashPaint.pathEffect = null
 
-                textPaint.color = Color.argb(66, 242, 240, 230)
+                textPaint.color = if (Ui.isLight) Color.argb(128, 22, 24, 15) else Color.argb(66, 242, 240, 230)
                 textPaint.typeface = Ui.MONO
-                textPaint.textSize = dp(6.8f)
+                textPaint.textSize = dp(8.5f)
                 textPaint.textAlign = Paint.Align.CENTER
                 canvas.save()
                 canvas.translate(x + slotW * 0.5f + dp(2.2f), plankTop - dp(18f))
@@ -772,7 +765,9 @@ class AnnualSlipcaseView(context: Context) : View(context) {
         // Walnut plank base
         fillPaint.shader = LinearGradient(
             0f, plankTop, 0f, H,
-            0xFF28221B.toInt(), 0xFF0E0B09.toInt(), Shader.TileMode.CLAMP
+            if (Ui.isLight) 0xFFB09B7D.toInt() else 0xFF28221B.toInt(),
+            if (Ui.isLight) 0xFF837056.toInt() else 0xFF0E0B09.toInt(),
+            Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, plankTop, W, H, fillPaint)
         fillPaint.shader = null

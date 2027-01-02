@@ -110,7 +110,7 @@ class ArchiveActivity : Activity() {
                     setTextColor(Ui.TEXT)
                 }))
                 addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                    text = "Books \u00B7 100% Offline"
+                    text = "Library \u00B7 100% Offline"
                     typeface = Ui.SANS
                     textSize = 10.5f
                     setTextColor(Ui.MUTED)
@@ -158,7 +158,7 @@ class ArchiveActivity : Activity() {
             background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 99f), Ui.LINE, hairline())
             setPadding(Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3), Ui.dp(this@ArchiveActivity, 3))
         }
-        val tabs = listOf("Books", "Ledger")
+        val tabs = listOf("Library", "Ledger")
         tabs.forEachIndexed { idx, label ->
             val active = activeTab == idx
             val tv = Ui.noBreak(TextView(this).apply {
@@ -249,7 +249,7 @@ class ArchiveActivity : Activity() {
             }
         }
         val shelfFrame = FrameLayout(this).apply {
-            background = Ui.roundRect(0xFF0A0908.toInt(), Ui.dpf(this@ArchiveActivity, 14f), Ui.LINE, hairline())
+            background = Ui.roundRect(if (Ui.isLight) 0xFFE2DAC9.toInt() else 0xFF0A0908.toInt(), Ui.dpf(this@ArchiveActivity, 14f), Ui.LINE_STRONG, hairline())
             clipToOutline = true
             addView(shelfScroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
@@ -344,7 +344,7 @@ class ArchiveActivity : Activity() {
                 addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
                     text = "$boundCount / 12 bound"
                     typeface = Ui.MONO
-                    textSize = 9f
+                    textSize = 9.5f
                     setTextColor(Ui.SAGE)
                 }))
             })
@@ -425,7 +425,7 @@ class ArchiveActivity : Activity() {
                 addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
                     text = "TAP TO ORBIT"
                     typeface = Ui.MONO
-                    textSize = 8f
+                    textSize = 9.5f
                     setTextColor(Ui.DIM)
                 }))
             })
@@ -458,7 +458,7 @@ class ArchiveActivity : Activity() {
                     addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
                         text = if (earned) "EARNED" else "LOCKED"
                         typeface = Ui.MONO
-                        textSize = 8f
+                        textSize = 9.5f
                         setTextColor(if (earned) Ui.GOLD else Ui.DIM)
                     }))
                 }
@@ -528,7 +528,7 @@ class ArchiveActivity : Activity() {
                             "${cal.get(Calendar.DAY_OF_MONTH)} ${BookShelfStore.formatMonthName(cal.get(Calendar.MONTH) + 1)}"
                         } else "locked"
                         typeface = Ui.MONO
-                        textSize = 9f
+                        textSize = 9.5f
                         setTextColor(Ui.MUTED)
                     })
                 }
@@ -610,6 +610,40 @@ class ArchiveActivity : Activity() {
         body.addView(gradeKeyCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = Ui.dp(this@ArchiveActivity, 12)
         })
+
+        val mountedTotal = ArchiveStore.mountedCount(this)
+        val lastBackupMs = Prefs.lastBackupAtMs(this)
+        val backupDaysAgo = if (lastBackupMs > 0L) ((System.currentTimeMillis() - lastBackupMs) / 86_400_000L).toInt() else Int.MAX_VALUE
+        if (mountedTotal >= 10 && backupDaysAgo >= 30) {
+            body.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE_2, 16, Ui.SAGE_BORDER)
+                setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 11))
+                isClickable = true
+                setOnClickListener {
+                    Toast.makeText(this@ArchiveActivity, "Open Settings \u2192 Backup & Restore to export JSON.", Toast.LENGTH_SHORT).show()
+                }
+                addView(LinearLayout(this@ArchiveActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                        text = if (lastBackupMs <= 0L) "No local backup saved yet" else "Last backup ${backupDaysAgo}d ago"
+                        typeface = Ui.SANS_MEDIUM
+                        textSize = 12f
+                        setTextColor(Ui.TEXT)
+                    }))
+                    addView(TextView(this@ArchiveActivity).apply {
+                        text = "$mountedTotal local stamps \u00B7 export JSON in Settings to protect history."
+                        typeface = Ui.SANS
+                        textSize = 11f
+                        setTextColor(Ui.MUTED)
+                    })
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(VectorIconView(this@ArchiveActivity, IconKind.CHEVRON_RIGHT, Ui.SAGE, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 14)))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(this@ArchiveActivity, 12)
+            })
+        }
 
         // Kept neutrally per owner decision until finalized (no red, no Early Exits label).
         val drafts = ArchiveStore.recentDrafts(this, 6)

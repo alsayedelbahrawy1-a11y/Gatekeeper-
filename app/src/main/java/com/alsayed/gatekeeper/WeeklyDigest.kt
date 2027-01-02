@@ -353,7 +353,8 @@ object WeeklyDigest {
         context: Context,
         model: WeeklyDigestModel,
         darkTicket: Boolean = Ui.isLight,
-        forExport: Boolean = false
+        forExport: Boolean = false,
+        hideTask: Boolean = true
     ): Bitmap {
         Ui.initFonts(context)
         val pal = paletteFor(model.paperStyle)
@@ -568,7 +569,7 @@ object WeeklyDigest {
             )
             canvas.save()
             canvas.translate(matX + matPad, y + matPad)
-            SessionStamp.draw(canvas, bestSpec, sw, sh, hideTask = true)
+            SessionStamp.draw(canvas, bestSpec, sw, sh, hideTask = hideTask)
             canvas.restore()
 
             y += matH + 14f * scale
@@ -652,15 +653,17 @@ object WeeklyDigest {
         context: Context,
         uri: Uri,
         model: WeeklyDigestModel,
-        darkTicket: Boolean = Ui.isLight
+        darkTicket: Boolean = Ui.isLight,
+        hideTask: Boolean = true
     ): Result<Unit> = TicketShare.savePngToUri(context, uri, "Could not save weekly digest.") {
-        renderBitmap(context, model, darkTicket, forExport = true)
+        renderBitmap(context, model, darkTicket, forExport = true, hideTask = hideTask)
     }
 
     fun shareDigest(
         activity: Activity,
         model: WeeklyDigestModel,
-        darkTicket: Boolean = Ui.isLight
+        darkTicket: Boolean = Ui.isLight,
+        hideTask: Boolean = true
     ) {
         val safeDate = Ui.safeFileToken(model.endDate, "week")
         TicketShare.sharePng(
@@ -669,6 +672,6 @@ object WeeklyDigest {
             clipLabel = "Awareness Weekly Digest",
             chooserTitle = "Share Weekly Digest",
             errorFallback = "Could not share weekly digest"
-        ) { ctx -> renderBitmap(ctx, model, darkTicket, forExport = true) }
+        ) { ctx -> renderBitmap(ctx, model, darkTicket, forExport = true, hideTask = hideTask) }
     }
 }

@@ -187,7 +187,7 @@ object MonthlyPlates {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, Ui.dp(context, 12))
-            addView(Ui.capsLabel(context, "${plate.shortLabel} \u00B7 $monthFullName", if (plate.tier == 3) Ui.GOLD else Ui.MUTED, 9.2f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.capsLabel(context, "${plate.shortLabel} \u00B7 $monthFullName", if (plate.tier == 3) Ui.GOLD else Ui.MUTED, 9.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.circleIconButton(context, IconKind.CLOSE, 34, 15) { dlg.dismiss() })
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
@@ -202,7 +202,7 @@ object MonthlyPlates {
             setTextColor(if (plate.tier == 3) Ui.GOLD else Ui.TEXT)
             setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 2))
         })
-        card.addView(Ui.capsLabel(context, "$tierLabel \u00B7 ${plate.detailText}", if (plate.tier == 3) Ui.GOLD else Ui.MUTED, 9f))
+        card.addView(Ui.capsLabel(context, "$tierLabel \u00B7 ${plate.detailText}", if (plate.tier == 3) Ui.GOLD else Ui.MUTED, 9.5f))
         card.addView(TextView(context).apply {
             text = plate.ruleText
             typeface = Ui.SANS

@@ -58,7 +58,8 @@ object GeminiClient {
         val isLateNight: Boolean = false,
         val trustRankLabel: String = "",
         val openAppsNow: List<String> = emptyList(),
-        val todayFocusTasks: List<String> = emptyList()
+        val todayFocusTasks: List<String> = emptyList(),
+        val frictionTier: String = ""
     )
 
     private data class ModelReply(val text: String, val rawPartsJson: String)
@@ -363,6 +364,11 @@ object GeminiClient {
             }
             if (contextInfo.isLateNight) {
                 append("- It is late night right now: guard sleep over entertainment.\n")
+            }
+            if (contextInfo.frictionTier == "utility") {
+                append("- App friction profile: QUICK UTILITY (user marked this as a utility app; readily allow crisp 1-3m specific bounded actions, still block vague browsing).\n")
+            } else if (contextInfo.frictionTier == "deep") {
+                append("- App friction profile: DEEP FRICTION (user marked this as high-risk scrolling; require a very specific concrete need and keep passes short).\n")
             }
             if (contextInfo.trustRankLabel.isNotBlank()) {
                 append("- User Archive Trust Rank (30d follow-through): ")

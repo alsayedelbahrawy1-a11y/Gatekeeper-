@@ -30,7 +30,10 @@ class SessionDoneView(
     onNextTaskChange: ((String) -> Unit)? = null,
     onBreakMinutesChange: ((Int) -> Unit)? = null,
     private val darkMode: Boolean = true,
-    onExtendFocus: (() -> Unit)? = null
+    onExtendFocus: (() -> Unit)? = null,
+    parkedThoughts: List<String> = emptyList(),
+    onRemoveThought: ((Int) -> Unit)? = null,
+    onClearThoughts: (() -> Unit)? = null
 ) : FrameLayout(activity) {
 
     private val backdrop: BreakCalmCanvasView
@@ -442,6 +445,78 @@ class SessionDoneView(
             buildSecondaryButton(activity, "+5m focus", sageTint = true) { onExtendFocus() }
         } else null
         val skipBtn = buildSecondaryButton(activity, "Skip break", sageTint = false) { onSkip() }
+        if (parkedThoughts.isNotEmpty()) {
+            val items = parkedThoughts.toMutableList()
+            val padCard = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.roundRect(
+                    if (darkMode) Color.parseColor("#B816180F") else Color.parseColor("#EBFAF8F1"),
+                    Ui.dpf(activity, 16f),
+                    if (darkMode) Color.parseColor("#24F2F1E8") else Color.parseColor("#2416180F"),
+                    strokePx
+                )
+                setPadding(Ui.dp(activity, 14), Ui.dp(activity, 10), Ui.dp(activity, 14), Ui.dp(activity, 10))
+            }
+            val listHost = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            lateinit var rebuildPad: () -> Unit
+            rebuildPad = {
+                listHost.removeAllViews()
+                if (items.isEmpty()) {
+                    padCard.visibility = View.GONE
+                } else {
+                    items.forEachIndexed { idx, txt ->
+                        listHost.addView(LinearLayout(activity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 4))
+                            addView(TextView(activity).apply {
+                                text = txt
+                                typeface = Ui.SANS
+                                textSize = 12f
+                                setTextColor(fgText())
+                                Ui.applySmartDirection(this, txt)
+                            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(activity, 8) })
+                            addView(Ui.noBreak(TextView(activity).apply {
+                                text = "Done"
+                                typeface = Ui.MONO
+                                textSize = 9.5f
+                                setTextColor(fgSage())
+                                isClickable = true
+                                setOnClickListener {
+                                    onRemoveThought?.invoke(idx)
+                                    items.removeAt(idx)
+                                    rebuildPad()
+                                }
+                            }))
+                        })
+                    }
+                }
+            }
+            padCard.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, Ui.dp(activity, 4))
+                addView(Ui.capsLabel(activity, "Parked Thoughts (${items.size})", fgSage(), 9.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.noBreak(TextView(activity).apply {
+                    text = "Clear"
+                    typeface = Ui.MONO
+                    textSize = 9.5f
+                    setTextColor(fgMuted())
+                    isClickable = true
+                    setOnClickListener {
+                        onClearThoughts?.invoke()
+                        items.clear()
+                        padCard.visibility = View.GONE
+                    }
+                }))
+            })
+            padCard.addView(listHost)
+            rebuildPad()
+            heroBlock.addView(padCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(activity, 12)
+            })
+        }
+
         dispatchBannerHost = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

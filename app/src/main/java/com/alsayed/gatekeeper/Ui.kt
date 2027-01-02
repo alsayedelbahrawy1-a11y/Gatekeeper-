@@ -231,12 +231,12 @@ object Ui {
             DIM = Color.parseColor("#5B6154")
             SAGE = Color.parseColor("#446437")
             GREEN = Color.parseColor("#4C7534")
-            ALLOW = Color.parseColor("#B0652E")
-            AMBER = Color.parseColor("#94661B")
-            GOLD = Color.parseColor("#B08120")
-            GOLD_SOFT = Color.parseColor("#1FB08120")
-            GOLD_BORDER = Color.parseColor("#5CB08120")
-            RED = Color.parseColor("#B5544A")
+            ALLOW = Color.parseColor("#944F1E")
+            AMBER = Color.parseColor("#7F5512")
+            GOLD = Color.parseColor("#8A6112")
+            GOLD_SOFT = Color.parseColor("#1C8A6112")
+            GOLD_BORDER = Color.parseColor("#5C8A6112")
+            RED = Color.parseColor("#963E35")
             ERROR_BG = Color.parseColor("#F4E4E1")
             ERROR_LINE = Color.parseColor("#DFBDB6")
             CTA_BG = Color.parseColor("#16180F")
@@ -267,7 +267,7 @@ object Ui {
             LINE_STRONG = Color.parseColor("#24F2F1E8")
             TEXT = Color.parseColor("#F2F1E8")
             MUTED = Color.parseColor("#A8AEA2")
-            DIM = Color.parseColor("#82897D")
+            DIM = Color.parseColor("#8E9589")
             SAGE = Color.parseColor("#C6D5B0")
             GREEN = Color.parseColor("#8FB56A")
             ALLOW = Color.parseColor("#D99B66")
@@ -612,7 +612,7 @@ class DrainBarView(ctx: Context) : View(ctx) {
         }
     }
 
-    fun cardBg(ctx: Context, color: Int = SURFACE, radiusDp: Int = 22, border: Int = LINE): GradientDrawable {
+    fun cardBg(ctx: Context, color: Int = SURFACE, radiusDp: Int = 16, border: Int = LINE): GradientDrawable {
         return roundRect(color, dpf(ctx, radiusDp.toFloat()), border, dpf(ctx, 0.75f).roundToInt().coerceAtLeast(1))
     }
 
@@ -1948,7 +1948,7 @@ class GroupedWeekChartView(
         } else {
             -1
         }
-        val avgColor = if (Ui.isLight) Color.parseColor("#4A677D") else Color.parseColor("#94B4CC")
+        val avgColor = Ui.MUTED
 
         val goalTag = TextView(context).apply {
             text = "Goal ${Ui.formatDuration(goalMinutes)}"

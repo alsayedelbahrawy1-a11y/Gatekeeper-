@@ -88,11 +88,12 @@ object SessionAlarm {
         cancelFor(context, REQUEST_CODE_BREAK, ACTION_BREAK_END)
     }
 
-    fun schedulePauseNudge(context: Context, delayMs: Long = PAUSE_NUDGE_DELAY_MS) {
-        if (delayMs <= 0L) return
+    fun schedulePauseNudge(context: Context, delayMs: Long = -1L) {
+        val effectiveDelay = if (delayMs > 0L) delayMs else Prefs.pauseNudgeMinutes(context) * 60_000L
+        if (effectiveDelay <= 0L) return
         val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = pending(context, REQUEST_CODE_PAUSE_NUDGE, ACTION_PAUSE_NUDGE) ?: return
-        val triggerAt = System.currentTimeMillis() + delayMs
+        val triggerAt = System.currentTimeMillis() + effectiveDelay
         try {
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, intent)
         } catch (_: Throwable) {

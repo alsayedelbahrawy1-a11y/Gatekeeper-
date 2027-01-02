@@ -338,7 +338,7 @@ object HadithTicket {
         canvas.drawText("AWARENESS", totalW * 0.5f, y, textPaint)
 
         y += 15f * scale
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 9.0f * scale
         textPaint.color = pal.muted
         textPaint.letterSpacing = 0.08f
@@ -380,14 +380,14 @@ object HadithTicket {
 
         val footY = paperBottom - 26f * scale
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.typeface = Typeface.MONOSPACE
+        textPaint.typeface = Ui.MONO
         textPaint.textSize = 8.8f * scale
         textPaint.color = pal.foot
         canvas.drawText("LOCAL ONLY \u00B7 NO SERVERS", contentLeft, footY, textPaint)
         canvas.drawText("AWARENESS " + Ui.appVersionName(context), contentLeft, footY + 12f * scale, textPaint)
 
         val stampLabel = "REFLECT"
-        textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textPaint.typeface = Typeface.create(Ui.MONO, Typeface.BOLD)
         textPaint.textSize = 9.8f * scale
         textPaint.letterSpacing = 0.11f
         val boxW = maxOf(84f * scale, textPaint.measureText(stampLabel) + 22f * scale)

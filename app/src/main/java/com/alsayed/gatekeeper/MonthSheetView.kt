@@ -40,7 +40,7 @@ class MonthSheetView(context: Context) : View(context) {
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF6E6A61.toInt()
         textSize = Ui.dpf(context, 11f)
-        typeface = android.graphics.Typeface.MONOSPACE
+        typeface = Ui.MONO
     }
 
     fun setMonth(context: Context, monthKey: String) {

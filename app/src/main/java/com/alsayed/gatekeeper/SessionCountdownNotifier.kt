@@ -231,7 +231,8 @@ object SessionCountdownNotifier {
         val manager = notifyManager(context) ?: return
         ensurePauseNudgeChannel(context)
         try {
-            val titleTxt = if (isFlowPaused) "Flow paused for 15m" else "Session paused for 15m"
+            val mins = Prefs.pauseNudgeMinutes(context)
+            val titleTxt = if (isFlowPaused) "Flow paused for ${mins}m" else "Session paused for ${mins}m"
             val bodyTxt = if (isFlowPaused) {
                 "${approxElapsedText(Prefs.flowElapsedMs(context))} recorded so far. Resume when ready, or finish it."
             } else {

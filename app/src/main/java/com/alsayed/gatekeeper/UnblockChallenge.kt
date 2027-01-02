@@ -6,6 +6,10 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
@@ -63,6 +67,72 @@ object UnblockChallenge {
      * [onPassed] بيتنفذ لو الكود اتكتب بالحرف، و[onClosed] بيتنفذ أول ما الديالوج يقفل
      * (نجح أو اتلغى) عشان اللي نادى يقدر يعيد رسم السطر.
      */
+    fun canUseBiometric(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val bm = context.getSystemService(BiometricManager::class.java) ?: return false
+                val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                } else {
+                    @Suppress("DEPRECATION")
+                    bm.canAuthenticate()
+                }
+                res == BiometricManager.BIOMETRIC_SUCCESS
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun tryBiometricFirst(
+        activity: Activity,
+        title: String,
+        description: String,
+        onPassed: () -> Unit,
+        onFallbackToCode: () -> Unit,
+        onCancel: () -> Unit
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !canUseBiometric(activity)) {
+            onFallbackToCode()
+            return
+        }
+        try {
+            val builder = BiometricPrompt.Builder(activity)
+                .setTitle(title)
+                .setSubtitle(description.take(90))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+            } else {
+                builder.setNegativeButton("Use code", activity.mainExecutor) { _, _ -> onFallbackToCode() }
+            }
+            builder.build().authenticate(
+                CancellationSignal(),
+                activity.mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                        onPassed()
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                        if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
+                            errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                        ) {
+                            onCancel()
+                        } else {
+                            onFallbackToCode()
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {
+            onFallbackToCode()
+        }
+    }
+
     fun request(
         activity: Activity,
         appLabel: String,
@@ -71,7 +141,9 @@ object UnblockChallenge {
         eyebrow: String = "Unblock challenge",
         title: String = "Type the code to unblock $appLabel",
         description: String = "Removing a block is the one move that makes the guard weaker, so it has to be typed by hand. Adding an app stays instant.",
-        confirmLabel: String = "Unblock"
+        confirmLabel: String = "Unblock",
+        shortMode: Boolean = false,
+        allowBiometric: Boolean = true
     ) {
         if (activity.isFinishing || activity.isDestroyed) {
             onClosed()
@@ -82,9 +154,22 @@ object UnblockChallenge {
             onClosed()
             return
         }
+        if (allowBiometric && !shortMode && Prefs.isBiometricGuardEnabled(activity) && canUseBiometric(activity)) {
+            tryBiometricFirst(
+                activity = activity,
+                title = title,
+                description = description,
+                onPassed = { onPassed(); onClosed() },
+                onFallbackToCode = {
+                    request(activity, appLabel, onPassed, onClosed, eyebrow, title, description, confirmLabel, shortMode, allowBiometric = false)
+                },
+                onCancel = { onClosed() }
+            )
+            return
+        }
 
         val ctx: Context = activity
-        var code = newCode()
+        var code = newCode(shortMode)
         var passed = false
         var allowProgrammaticEdit = false
 
@@ -117,7 +202,7 @@ object UnblockChallenge {
 
         // الكود نفسه: مش قابل للتحديد ولا للنسخ ولا للضغط الطويل.
         val codeView = TextView(ctx).apply {
-            typeface = Typeface.MONOSPACE
+            typeface = Ui.MONO
             textSize = 17f
             setTextColor(Ui.TEXT)
             letterSpacing = 0.06f
@@ -165,7 +250,7 @@ object UnblockChallenge {
             hint = "Type the code here"
             setHintTextColor(Ui.DIM)
             setTextColor(Ui.TEXT)
-            typeface = Typeface.MONOSPACE
+            typeface = Ui.MONO
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             textDirection = View.TEXT_DIRECTION_LTR
             textSize = 16f
@@ -199,7 +284,7 @@ object UnblockChallenge {
                 dialog.dismiss()
             } else {
                 // كل محاولة فاشلة = كود جديد، والقديم مبقاش صالح.
-                code = newCode()
+                code = newCode(shortMode)
                 codeView.text = format(code)
                 allowProgrammaticEdit = true
                 try {
@@ -261,8 +346,8 @@ object UnblockChallenge {
     }
 
     /** كود من 45 لـ 60 حرف: كابيتال وسمول وأرقام ورموز، ومضمون إن كل نوع فيهم موجود. */
-    private fun newCode(): String {
-        val length = 45 + random.nextInt(16)
+    private fun newCode(shortMode: Boolean = false): String {
+        val length = if (shortMode) 14 + random.nextInt(5) else 45 + random.nextInt(16)
         val all = UPPER + LOWER + DIGITS + SYMBOLS
         val chars = CharArray(length) { all[random.nextInt(all.length)] }
         listOf(UPPER, LOWER, DIGITS, SYMBOLS).forEach { set ->

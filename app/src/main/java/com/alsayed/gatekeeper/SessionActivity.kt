@@ -68,6 +68,7 @@ class SessionActivity : Activity() {
     private var donePromptVisible = false
     private var flowSceneRef: FlowSceneView? = null
     private var flowStyleChipRef: View? = null
+    private var notesChipLabelRef: TextView? = null
     private var holdEndAction: (() -> Unit)? = null
     private var safeZoneSyncRef: (() -> Unit)? = null
 
@@ -284,6 +285,15 @@ class SessionActivity : Activity() {
             if (!Prefs.isFlowSession(this@SessionActivity)) return
             if (!Prefs.isFlowActive(this@SessionActivity) && !Prefs.isFlowPaused(this@SessionActivity)) return
             updateFlowDisplay()
+            val hMin = Prefs.flowHorizonMin(this@SessionActivity)
+            if (hMin > 0 && !Prefs.isFlowHorizonFired(this@SessionActivity) &&
+                Prefs.flowElapsedMs(this@SessionActivity) >= hMin * 60_000L
+            ) {
+                Prefs.markFlowHorizonFired(this@SessionActivity)
+                flowSceneRef?.triggerHorizonPulse()
+                countdownTv?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                Toast.makeText(this@SessionActivity, "Soft horizon reached \u00B7 ${hMin}m", Toast.LENGTH_SHORT).show()
+            }
             handler.postDelayed(this, 1000L)
         }
     }
@@ -300,7 +310,21 @@ class SessionActivity : Activity() {
                 btn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 val action = holdEndAction
                 holdEndAction = null
-                if (action != null) action() else performEndEarly()
+                if (Prefs.isSessionStrict(this@SessionActivity)) {
+                    UnblockChallenge.request(
+                        this@SessionActivity,
+                        "Strict session",
+                        onPassed = { if (action != null) action() else performEndEarly() },
+                        eyebrow = "Strict commitment",
+                        title = "End strict block early?",
+                        description = "This preset is set to Strict Block. Type the short confirmation code to exit early.",
+                        confirmLabel = "End session",
+                        shortMode = true,
+                        allowBiometric = false
+                    )
+                } else {
+                    if (action != null) action() else performEndEarly()
+                }
                 return
             }
             val secsLeft = (((holdEndDurationMs - elapsed) + 999L) / 1000L).toInt().coerceAtLeast(1)
@@ -439,6 +463,7 @@ class SessionActivity : Activity() {
                     SessionAlarm.cancelPauseNudge(this)
                     SessionCountdownNotifier.cancelPauseNudge(this)
                     Prefs.startFlowSession(this, flowTask)
+                    AwarenessWidgetProvider.refreshAll(this)
                 },
                 showUi = { renderFlowActive() }
             )
@@ -859,7 +884,10 @@ class SessionActivity : Activity() {
             addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 8)
             })
-            addView(buildSoundChip())
+            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
+            addView(buildNotesChip())
         }
         header.addView(row2)
 
@@ -977,6 +1005,10 @@ class SessionActivity : Activity() {
                         }
                     }
                     Prefs.isSessionActive(this@SessionActivity) -> {
+                        if (Prefs.isSessionStrict(this@SessionActivity) && Prefs.strictPausesUsed(this@SessionActivity) >= 1) {
+                            Toast.makeText(this@SessionActivity, "Strict block: 1 pause already used", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
                         Prefs.pauseSession(this@SessionActivity)
                         if (Prefs.isSessionPaused(this@SessionActivity)) {
                             SessionAlarm.cancel(this@SessionActivity)
@@ -1208,6 +1240,10 @@ class SessionActivity : Activity() {
                     handler.post(flowTick)
                     scheduleAutoHide()
                 } else if (Prefs.isFlowActive(this@SessionActivity)) {
+                    if (Prefs.isSessionStrict(this@SessionActivity) && Prefs.strictPausesUsed(this@SessionActivity) >= 1) {
+                        Toast.makeText(this@SessionActivity, "Strict block: 1 pause already used", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
                     Prefs.pauseFlowSession(this@SessionActivity)
                     SessionAlarm.schedulePauseNudge(this@SessionActivity)
                     DndSync.sync(this@SessionActivity, shouldBeActive = false)
@@ -1325,7 +1361,10 @@ class SessionActivity : Activity() {
             addView(buildFlowStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = Ui.dp(this@SessionActivity, 8)
             })
-            addView(buildSoundChip())
+            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(this@SessionActivity, 8)
+            })
+            addView(buildNotesChip())
         })
         root.addView(header)
         headerBlockRef = header
@@ -1419,6 +1458,9 @@ class SessionActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(buildFlowStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                })
+                addView(buildNotesChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = Ui.dp(this@SessionActivity, 8)
                 })
                 addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1650,6 +1692,75 @@ class SessionActivity : Activity() {
         }
     }
 
+    private fun refreshNotesChipLabel() {
+        val cnt = Prefs.parkedThoughts(this).size
+        notesChipLabelRef?.text = if (cnt > 0) "Note \u00B7 $cnt" else "Note"
+    }
+
+    private fun showParkThoughtDialog() {
+        val dlg = Dialog(this)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val input = android.widget.EditText(this).apply {
+            hint = "Park a distracting thought..."
+            setHintTextColor(Ui.DIM)
+            setTextColor(Ui.TEXT)
+            typeface = Ui.SANS
+            textSize = 14f
+            isSingleLine = true
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(this@SessionActivity, 12f), Ui.LINE_STRONG, sessionBorderPx())
+            setPadding(Ui.dp(this@SessionActivity, 14), Ui.dp(this@SessionActivity, 10), Ui.dp(this@SessionActivity, 14), Ui.dp(this@SessionActivity, 10))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cardBg(this@SessionActivity, Ui.BG, 16, Ui.LINE_STRONG)
+            setPadding(Ui.dp(this@SessionActivity, 18), Ui.dp(this@SessionActivity, 16), Ui.dp(this@SessionActivity, 18), Ui.dp(this@SessionActivity, 16))
+            addView(Ui.capsLabel(this@SessionActivity, "Park Thought (Hidden Until Done)", Ui.SAGE, 9.5f))
+            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@SessionActivity, 10) })
+            addView(Ui.creamButton(this@SessionActivity, "Park & return to focus") {
+                val txt = input.text.toString().trim()
+                if (txt.isNotEmpty()) {
+                    Prefs.addParkedThought(this@SessionActivity, txt)
+                    refreshNotesChipLabel()
+                    Toast.makeText(this@SessionActivity, "Parked quietly", Toast.LENGTH_SHORT).show()
+                }
+                dlg.dismiss()
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@SessionActivity, 46)).apply { topMargin = Ui.dp(this@SessionActivity, 12) })
+        }
+        val wrap = FrameLayout(this).apply {
+            setPadding(Ui.dp(this@SessionActivity, 16), 0, Ui.dp(this@SessionActivity, 16), 0)
+            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        dlg.setContentView(wrap)
+        dlg.show()
+        Ui.applyDialogSafeArea(this, dlg, wrap, card, 16, 12)
+        dlg.setOnDismissListener { if (!isSessionCurrentlyPaused()) scheduleAutoHide() }
+    }
+
+    private fun buildNotesChip(): LinearLayout {
+        val lbl = Ui.noBreak(TextView(this).apply {
+            typeface = Ui.SANS_MEDIUM
+            textSize = 11.5f
+            letterSpacing = 0.04f
+            setTextColor(sessionChipText())
+        })
+        notesChipLabelRef = lbl
+        refreshNotesChipLabel()
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rippleRect(this@SessionActivity, sessionChipBg(), 18f, sessionChipBorder(), sessionBorderPx())
+            setPadding(Ui.dp(this@SessionActivity, 11), Ui.dp(this@SessionActivity, 7), Ui.dp(this@SessionActivity, 12), Ui.dp(this@SessionActivity, 7))
+            isClickable = true; isFocusable = true
+            addView(lbl)
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                handler.removeCallbacks(autoHideRunnable)
+                showParkThoughtDialog()
+            }
+        }
+    }
+
     private fun buildStyleChip(scene: SessionSceneView): LinearLayout {
         val labelTv = Ui.noBreak(TextView(this).apply {
             text = scene.getStyle().label
@@ -1711,6 +1822,7 @@ class SessionActivity : Activity() {
         val end = Prefs.startSession(this, minutes, task)
         SessionAlarm.schedule(this, end)
         DndSync.sync(this, shouldBeActive = true)
+        AwarenessWidgetProvider.refreshAll(this)
     }
 
     private fun showCountdownStartUi() {
@@ -1851,6 +1963,9 @@ class SessionActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = Ui.dp(this@SessionActivity, 8)
+                })
+                addView(buildNotesChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = Ui.dp(this@SessionActivity, 8)
                 })
                 addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -2111,6 +2226,9 @@ class SessionActivity : Activity() {
                 chosenBreakMinutes = mins
             },
             darkMode = dark,
+            parkedThoughts = Prefs.parkedThoughts(this),
+            onRemoveThought = { idx -> Prefs.removeParkedThoughtAt(this, idx) },
+            onClearThoughts = { Prefs.clearParkedThoughts(this) },
             onExtendFocus = if (canExtendFocus) {
                 {
                     if (handled) return@SessionDoneView

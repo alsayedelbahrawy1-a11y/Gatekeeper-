@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">Awareness</string>
     <string name="accessibility_desc">Awareness uses Accessibility to detect when a blocked app opens and lock it until you check in, or close it again when your pass timer ends.</string>
+    <string name="widget_desc">Shows today focus progress and launches your focus session.</string>
+    <string name="shortcut_start_25">Start 25m</string>
+    <string name="shortcut_start_flow">Flow Session</string>
+    <string name="shortcut_lock_all">Lock All Apps</string>
 </resources>

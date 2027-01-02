@@ -189,14 +189,7 @@ class BlockActivity : Activity() {
             breathPromptRef?.text = breathPromptText
             val total = breathTotalMs.coerceAtLeast(1000L).toFloat()
             val frac = (1f - (leftMs.toFloat() / total)).coerceIn(0f, 1f)
-            breathFillRef?.let { bar ->
-                val parentW = (bar.parent as? View)?.width ?: 0
-                if (parentW > 0) {
-                    val lp = bar.layoutParams
-                    lp.width = (parentW * frac).toInt().coerceAtLeast(Ui.dp(this@BlockActivity, 4))
-                    bar.layoutParams = lp
-                }
-            }
+            (breathFillRef as? UrgeWaveView)?.setProgress(frac)
             val wave = kotlin.math.sin((System.currentTimeMillis() % 3200L) / 3200.0 * Math.PI * 2.0).toFloat()
             val ringScale = 0.86f + (0.5f + 0.5f * wave) * 0.20f
             breathRingRef?.scaleX = ringScale
@@ -588,10 +581,16 @@ class BlockActivity : Activity() {
                 } catch (_: Throwable) {
                     1
                 }
-                val (targetMs, prompt) = when {
-                    opensToday >= 6 -> BREATH_LONG_MS to "Still want to open $appLabel right now?"
-                    opensToday >= 3 -> BREATH_MID_MS to "You have checked this a few times today. Pause for a moment."
-                    else -> BREATH_SHORT_MS to "Take a calm breath before asking."
+                val tier = Prefs.appFriction(appCtx, pkg)
+                val (targetMs, prompt) = when (tier) {
+                    AppFriction.UTILITY -> BREATH_SHORT_MS to "Quick utility check \u2014 state one clear action."
+                    AppFriction.DEEP -> maxOf(10_000L, if (opensToday >= 6) BREATH_LONG_MS else 10_000L) to
+                        "Deep friction app \u2014 notice the urge rise and fall."
+                    AppFriction.STANDARD -> when {
+                        opensToday >= 6 -> BREATH_LONG_MS to "Still want to open $appLabel right now?"
+                        opensToday >= 3 -> BREATH_MID_MS to "You have checked this a few times today. Pause for a moment."
+                        else -> BREATH_SHORT_MS to "Take a calm breath before asking."
+                    }
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || tok != requestToken || breathDone) return@runOnUiThread
@@ -643,6 +642,12 @@ class BlockActivity : Activity() {
             return
         }
 
+        val activeCurfew = Prefs.activeGuardWindowNow(this)
+        if (activeCurfew != null) {
+            buildCurfewLockScreen(activeCurfew)
+            return
+        }
+
         val holdLeft = getHoldUntil(targetPkg) - System.currentTimeMillis()
         if (holdLeft > 0L) {
             buildHoldScreen(holdLeft)
@@ -679,6 +684,54 @@ class BlockActivity : Activity() {
         }
 
         buildInputScreen()
+    }
+
+    private class UrgeWaveView(context: Context, private val waveColor: Int) : View(context) {
+        private var progress = 0f
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = Ui.dpf(context, 1.8f); strokeCap = Paint.Cap.ROUND; color = waveColor
+        }
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = Ui.dpf(context, 1.0f); color = Color.argb(64, Color.red(waveColor), Color.green(waveColor), Color.blue(waveColor))
+        }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = waveColor }
+        private val path = Path()
+
+        fun setProgress(frac: Float) {
+            progress = frac.coerceIn(0f, 1f)
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            if (w <= 4f || h <= 4f) return
+            val baseY = h * 0.78f; val amp = h * 0.56f
+            path.reset()
+            var x = 0f
+            while (x <= w) {
+                val u = (x / w).coerceIn(0f, 1f)
+                val crest = kotlin.math.sin(u * Math.PI).toFloat()
+                val y = baseY - crest * crest * amp
+                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                x += 4f
+            }
+            canvas.drawPath(path, bgPaint)
+            val endX = w * progress
+            if (endX > 2f) {
+                path.reset(); x = 0f
+                while (x <= endX) {
+                    val u = (x / w).coerceIn(0f, 1f)
+                    val crest = kotlin.math.sin(u * Math.PI).toFloat()
+                    val y = baseY - crest * crest * amp
+                    if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                    x += 4f
+                }
+                canvas.drawPath(path, linePaint)
+                val cu = progress.coerceIn(0f, 1f)
+                val cs = kotlin.math.sin(cu * Math.PI).toFloat()
+                canvas.drawCircle(endX, baseY - cs * cs * amp, Ui.dpf(context, 3.2f), dotPaint)
+            }
+        }
     }
 
     private class PulsingDotsView(context: Context, dotColor: Int) : View(context) {
@@ -909,7 +962,7 @@ class BlockActivity : Activity() {
         val stampOverlayBg = if (Ui.isLight) Color.parseColor("#EC191D16") else Color.parseColor("#ECEAE4D2")
         val stampOverlay = TextView(this).apply {
             text = "DONE"
-            typeface = android.graphics.Typeface.MONOSPACE
+            typeface = Ui.MONO
             textSize = 12f
             letterSpacing = 0.14f
             setTextColor(Ui.TICKET_GREEN)
@@ -1367,6 +1420,72 @@ class BlockActivity : Activity() {
         Ui.applyStatusBarInset(root)
     }
 
+    private fun buildCurfewLockScreen(window: GuardWindow) {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.25f)
+        }
+        outer.addView(buildTopBar())
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 24), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 20))
+        }
+        val endStr = String.format(Locale.US, "%02d:%02d", window.endHour, window.endMin)
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = TicketBackgroundDrawable(this@BlockActivity, Ui.TICKET_BG)
+            setPadding(Ui.dp(this@BlockActivity, 22), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 22), Ui.dp(this@BlockActivity, 20))
+            addView(Ui.capsLabel(this@BlockActivity, window.label, Ui.TICKET_MUTED, 10f))
+            addView(TextView(this@BlockActivity).apply {
+                text = "Protected window"
+                typeface = Ui.SERIF
+                textSize = 28f
+                setTextColor(Ui.TICKET_FG)
+                setPadding(0, Ui.dp(this@BlockActivity, 6), 0, Ui.dp(this@BlockActivity, 6))
+            })
+            addView(TextView(this@BlockActivity).apply {
+                text = "$appLabel is locked until $endStr. No check-in review runs during this scheduled window."
+                typeface = Ui.SANS
+                textSize = 13f
+                setTextColor(Ui.TICKET_MUTED)
+            })
+        })
+        getHadithFor(Hadith.HadithMoment.LATE_NIGHT)?.let { entry ->
+            body.addView(buildHadithMomentCard(entry, "Value of time"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@BlockActivity, 14)
+            })
+        }
+        body.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        body.addView(Ui.creamButton(this, "Back to Home") { goHomeAndFinish() })
+        body.addView(Ui.ghostButton(this, "Emergency unlock ($EMERGENCY_PASS_MIN min)", Ui.DIM) {
+            UnblockChallenge.request(
+                this,
+                appLabel,
+                onPassed = {
+                    if (isFinishing || isDestroyed) return@request
+                    pendingPassCheckInId = HistoryStore.newCheckInId(targetPkg)
+                    pendingPassReason = "Emergency unlock during ${window.label}"
+                    pendingPassGranted = false
+                    pendingPassOfferedAtMs = System.currentTimeMillis()
+                    passMinutes = EMERGENCY_PASS_MIN
+                    passReply = "Emergency unlock approved for $EMERGENCY_PASS_MIN minutes."
+                    passIsEmergency = true
+                    buildPassScreen(EMERGENCY_PASS_MIN, passReply!!, emergency = true)
+                },
+                eyebrow = "Scheduled guard",
+                title = "Emergency unlock for $appLabel",
+                description = "$EMERGENCY_PASS_MIN-minute override during ${window.label}.",
+                confirmLabel = "Unlock ${EMERGENCY_PASS_MIN}m",
+                allowBiometric = false
+            )
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@BlockActivity, 6) })
+        outer.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(outer)
+        applyBarsForContent(!Ui.isLight)
+        Ui.applyStatusBarInset(outer)
+    }
+
     private fun buildInputScreen() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1532,18 +1651,18 @@ class BlockActivity : Activity() {
             })
             headerRow.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            val trackBgCol = if (Ui.isLight) Ui.SURFACE_3 else Color.parseColor("#242A21")
-            val track = FrameLayout(this).apply {
-                background = Ui.roundRect(trackBgCol, Ui.dpf(this@BlockActivity, 3f))
-            }
-            val fill = View(this).apply {
-                background = Ui.roundRect(Ui.SAGE, Ui.dpf(this@BlockActivity, 3f))
-            }
-            track.addView(fill, FrameLayout.LayoutParams(0, Ui.dp(this, 5)))
+            val waveView = UrgeWaveView(this, Ui.SAGE)
             breathCard.addView(headerRow)
-            breathCard.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 5)).apply {
-                topMargin = Ui.dp(this@BlockActivity, 12)
-                bottomMargin = Ui.dp(this@BlockActivity, 12)
+            breathCard.addView(waveView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 36)).apply {
+                topMargin = Ui.dp(this@BlockActivity, 10)
+            })
+            breathCard.addView(TextView(this).apply {
+                text = "An urge is a wave \u2014 watch it pass."
+                typeface = Ui.SANS
+                textSize = 11f
+                setTextColor(Ui.DIM)
+                gravity = Gravity.CENTER
+                setPadding(0, Ui.dp(this@BlockActivity, 2), 0, Ui.dp(this@BlockActivity, 10))
             })
             breathCard.addView(Ui.creamButton(this, "Go back") { goHomeAndFinish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)))
 
@@ -1551,7 +1670,7 @@ class BlockActivity : Activity() {
             breathLabelRef = labelTv
             breathPromptRef = promptTv
             breathRingRef = ringView
-            breathFillRef = fill
+            breathFillRef = waveView
             list.addView(breathCard)
         } else if (!breathDone && (chatMessages.isNotEmpty() || lastError != null)) {
             breathDone = true
@@ -1850,7 +1969,7 @@ class BlockActivity : Activity() {
         )
         val pullPctTv = TextView(this).apply {
             text = "DRAG"
-            typeface = android.graphics.Typeface.MONOSPACE
+            typeface = Ui.MONO
             textSize = 9.5f
             setTextColor(Ui.TICKET_MUTED)
         }
@@ -2297,6 +2416,34 @@ class BlockActivity : Activity() {
 
         list.addView(ticket)
 
+        if (escalated && canPivotToFocus) {
+            list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.cardBg(this@BlockActivity, Ui.SAGE_SOFT, 16, Ui.SAGE_BORDER)
+                setPadding(Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11), Ui.dp(this@BlockActivity, 14), Ui.dp(this@BlockActivity, 11))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@BlockActivity, 8)
+                }
+                addView(TextView(this@BlockActivity).apply {
+                    text = "3 refusals this hour \u2014 pivot to 20m calm focus?"
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 12f
+                    setTextColor(Ui.TEXT)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@BlockActivity, 8) })
+                addView(Ui.pillAction(this@BlockActivity, "Start 20m", Ui.CTA_BG, Ui.CTA_FG, null) {
+                    noteHoldDeflectionIfActive()
+                    val go = Intent(this@BlockActivity, SessionActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(SessionActivity.EXTRA_START_MINUTES, 20)
+                        putExtra(SessionActivity.EXTRA_START_TASK, Prefs.continueTask(this@BlockActivity))
+                    }
+                    startActivity(go)
+                    finish()
+                })
+            })
+        }
+
         val moment = when {
             escalated -> Hadith.HadithMoment.ESCALATED_HOLD
             isLateNightNow() -> Hadith.HadithMoment.LATE_NIGHT
@@ -2450,7 +2597,8 @@ class BlockActivity : Activity() {
                 isLateNight = isLateNightNow(),
                 trustRankLabel = ArchiveStore.trustRank(appCtx).label,
                 openAppsNow = openNow,
-                todayFocusTasks = todayTasks
+                todayFocusTasks = todayTasks,
+                frictionTier = Prefs.appFriction(appCtx, pkg).key
             )
             val res = GeminiClient.ask(
                 apiKey, label, sentTurns, ctxInfo, allowClarify,
@@ -2492,7 +2640,12 @@ class BlockActivity : Activity() {
                         }
                         else -> {
                             val baseHold = Prefs.baseHoldMinutes(this)
-                            val holdMin = Prefs.recordDenialAndGetHoldMinutes(this, targetPkg)
+                            val rawHold = Prefs.recordDenialAndGetHoldMinutes(this, targetPkg)
+                            val holdMin = when (Prefs.appFriction(this, targetPkg)) {
+                                AppFriction.DEEP -> maxOf(rawHold, baseHold * 2).coerceAtMost(15)
+                                AppFriction.UTILITY -> minOf(rawHold, 3)
+                                AppFriction.STANDARD -> rawHold
+                            }
                             val until = System.currentTimeMillis() + holdMin * 60_000L
                             setHoldUntil(targetPkg, until, escalated = holdMin > baseHold)
                             val fullReason = conversationTurns.filter { it.fromUser }.joinToString(" / ") { it.text }

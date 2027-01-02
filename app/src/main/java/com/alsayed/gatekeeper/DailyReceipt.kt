@@ -215,6 +215,33 @@ object DailyReceipt {
         return (cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)).coerceIn(0, 1439)
     }
 
+    fun buildTimelineForDate(context: Context, date: String): List<TimelineEvent> {
+        val sessions = HistoryStore.sessionsForDate(context, date).sortedBy { it.timestamp }
+        val checkIns = HistoryStore.checkInsForDate(context, date)
+        val decisionEvents = checkIns.filter { it.decision != "BLOCK" }
+        val out = ArrayList<TimelineEvent>(sessions.size + checkIns.size)
+        for (s in sessions) {
+            val endMin = minuteOfDay(s.timestamp)
+            val startMin = (endMin - s.minutes.coerceAtLeast(1)).coerceIn(0, endMin)
+            out.add(TimelineEvent("FOCUS", startMin, endMin.coerceAtLeast(startMin + 1)))
+        }
+        for (c in checkIns) {
+            val m = minuteOfDay(c.timestamp)
+            if (c.decision == "BLOCK") {
+                val matchedSoon = decisionEvents.any { d ->
+                    d.pkg == c.pkg && d.timestamp >= c.timestamp && d.timestamp - c.timestamp <= 5 * 60_000L
+                }
+                if (matchedSoon) continue
+                out.add(TimelineEvent("HELD", m, (m + 1).coerceAtMost(1440)))
+            } else if (c.decision == "YES") {
+                out.add(TimelineEvent("PASS", m, (m + c.minutes.coerceAtLeast(1)).coerceAtMost(1440)))
+            } else {
+                out.add(TimelineEvent("HELD", m, (m + 1).coerceAtMost(1440)))
+            }
+        }
+        return out
+    }
+
     fun buildModel(context: Context, date: String): ReceiptModel {
         val dayStats = HistoryStore.dayStatsForDate(context, date)
         val sessions = HistoryStore.sessionsForDate(context, date).sortedBy { it.timestamp }
@@ -461,7 +488,8 @@ object DailyReceipt {
         model: ReceiptModel,
         showStamps: Boolean,
         darkTicket: Boolean = Ui.isLight,
-        forExport: Boolean = false
+        forExport: Boolean = false,
+        hideTask: Boolean = true
     ): Bitmap {
         Ui.initFonts(context)
         val pal = paletteForKey(model.paperKey)
@@ -635,7 +663,7 @@ object DailyReceipt {
             )
             canvas.save()
             canvas.translate(matX + matPad, y + matPad)
-            SessionStamp.draw(canvas, daySpec, sw, sh, hideTask = true)
+            SessionStamp.draw(canvas, daySpec, sw, sh, hideTask = hideTask)
             canvas.restore()
 
             y += matH + 14f * scale
@@ -719,16 +747,18 @@ object DailyReceipt {
         uri: Uri,
         model: ReceiptModel,
         showStamps: Boolean,
-        darkTicket: Boolean = Ui.isLight
+        darkTicket: Boolean = Ui.isLight,
+        hideTask: Boolean = true
     ): Result<Unit> = TicketShare.savePngToUri(context, uri, "Could not save receipt.") {
-        renderBitmap(context, model, showStamps, darkTicket, forExport = true)
+        renderBitmap(context, model, showStamps, darkTicket, forExport = true, hideTask = hideTask)
     }
 
     fun shareReceipt(
         activity: Activity,
         model: ReceiptModel,
         showStamps: Boolean,
-        darkTicket: Boolean = Ui.isLight
+        darkTicket: Boolean = Ui.isLight,
+        hideTask: Boolean = true
     ) {
         val safeDate = Ui.safeFileToken(model.date, "receipt")
         TicketShare.sharePng(
@@ -737,17 +767,17 @@ object DailyReceipt {
             clipLabel = "Awareness Receipt",
             chooserTitle = "Share Daily Receipt",
             errorFallback = "Could not share receipt"
-        ) { ctx -> renderBitmap(ctx, model, showStamps, darkTicket, forExport = true) }
+        ) { ctx -> renderBitmap(ctx, model, showStamps, darkTicket, forExport = true, hideTask = hideTask) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     fun showPreviewDialog(
         activity: Activity,
         date: String,
-        onRequestSaveWeekly: ((WeeklyDigestModel, Boolean) -> Unit)? = null,
+        onRequestSaveWeekly: ((WeeklyDigestModel, Boolean, Boolean) -> Unit)? = null,
         onPriorityChanged: (() -> Unit)? = null,
         onDismissed: (() -> Unit)? = null,
-        onRequestSave: (ReceiptModel, Boolean, Boolean) -> Unit
+        onRequestSave: (ReceiptModel, Boolean, Boolean, Boolean) -> Unit
     ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val appCtx = activity.applicationContext
@@ -755,6 +785,7 @@ object DailyReceipt {
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         var currentDate = if (Ui.isValidDateKey(date) && date <= todayKey) date else todayKey
         val showStamps = false
+        var hideTask = true
         var loadedModel: ReceiptModel? = null
         var dailyLoading = false
         var shownBitmap: Bitmap? = null
@@ -879,7 +910,7 @@ object DailyReceipt {
             val token = ++renderToken
             Thread {
                 val bmp = try {
-                    renderBitmap(appCtx, m, showStamps, darkTicket, forExport = false)
+                    renderBitmap(appCtx, m, showStamps, darkTicket, forExport = false, hideTask = hideTask)
                 } catch (_: Throwable) {
                     null
                 } ?: return@Thread
@@ -954,7 +985,7 @@ object DailyReceipt {
             val token = ++renderToken
             Thread {
                 val bmp = try {
-                    WeeklyDigest.renderBitmap(appCtx, wm, darkTicket, forExport = false)
+                    WeeklyDigest.renderBitmap(appCtx, wm, darkTicket, forExport = false, hideTask = hideTask)
                 } catch (_: Throwable) {
                     null
                 } ?: return@Thread
@@ -1058,16 +1089,32 @@ object DailyReceipt {
         dwSeg.addView(daySegBtn)
         dwSeg.addView(weekSegBtn)
 
-        val autoPaperLbl = Ui.noBreak(TextView(activity).apply {
-            text = "Auto paper \u00B7 % of goal"
+        val privacyBtn = Ui.noBreak(TextView(activity).apply {
+            text = "Task hidden"
             typeface = Ui.MONO
             textSize = 9.5f
-            setTextColor(Ui.MUTED)
+            setTextColor(Ui.SAGE)
+            background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(activity, 99f), Ui.SAGE_BORDER, strokePx)
+            setPadding(Ui.dp(activity, 10), Ui.dp(activity, 5), Ui.dp(activity, 10), Ui.dp(activity, 5))
+            isClickable = true; isFocusable = true
+            setOnClickListener {
+                IconAnim.tapBounce(this)
+                hideTask = !hideTask
+                text = if (hideTask) "Task hidden" else "Task shown"
+                setTextColor(if (hideTask) Ui.SAGE else Ui.TEXT)
+                background = Ui.roundRect(
+                    if (hideTask) Ui.SAGE_SOFT else Ui.SURFACE_2,
+                    Ui.dpf(activity, 99f),
+                    if (hideTask) Ui.SAGE_BORDER else Ui.LINE_STRONG,
+                    strokePx
+                )
+                if (showingWeekly) renderWeekly() else rerender()
+            }
         })
 
         modeRow.addView(dwSeg)
         modeRow.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        modeRow.addView(autoPaperLbl)
+        modeRow.addView(privacyBtn)
         card.addView(modeRow, 1)
 
         daySegBtn.setOnClickListener {
@@ -1189,13 +1236,13 @@ object DailyReceipt {
                     if (showingWeekly) {
                         val wm = loadedWeeklyModel ?: return@creamButton
                         if (onRequestSaveWeekly != null) {
-                            onRequestSaveWeekly(wm, darkTicket)
+                            onRequestSaveWeekly(wm, darkTicket, hideTask)
                         } else {
-                            WeeklyDigest.shareDigest(activity, wm, darkTicket)
+                            WeeklyDigest.shareDigest(activity, wm, darkTicket, hideTask)
                         }
                     } else {
                         val m = loadedModel ?: return@creamButton
-                        onRequestSave(m, showStamps, darkTicket)
+                        onRequestSave(m, showStamps, darkTicket, hideTask)
                     }
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48)).apply {
                     topMargin = Ui.dp(activity, 12)
@@ -1204,10 +1251,10 @@ object DailyReceipt {
                     sheet.dismiss()
                     if (showingWeekly) {
                         val wm = loadedWeeklyModel ?: return@pillAction
-                        WeeklyDigest.shareDigest(activity, wm, darkTicket)
+                        WeeklyDigest.shareDigest(activity, wm, darkTicket, hideTask)
                     } else {
                         val m = loadedModel ?: return@pillAction
-                        shareReceipt(activity, m, showStamps, darkTicket)
+                        shareReceipt(activity, m, showStamps, darkTicket, hideTask)
                     }
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)).apply {
                     topMargin = Ui.dp(activity, 8)

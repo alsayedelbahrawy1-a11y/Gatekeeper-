@@ -243,7 +243,7 @@ class BookViewerView(
             val tv = Ui.noBreak(TextView(context).apply {
                 text = label
                 typeface = Ui.MONO
-                textSize = 8.8f
+                textSize = 9.5f
                 gravity = Gravity.CENTER
                 alpha = if (enabled) 1f else 0.30f
                 setPadding(Ui.dp(context, 8), Ui.dp(context, 4), Ui.dp(context, 8), Ui.dp(context, 4))
@@ -289,7 +289,7 @@ class BookViewerView(
         })
         folioTv = Ui.noBreak(TextView(context).apply {
             typeface = Ui.MONO
-            textSize = 8.8f
+            textSize = 9.5f
             gravity = Gravity.CENTER
             setTextColor(Ui.DIM)
         })
@@ -420,7 +420,7 @@ class BookViewerView(
             addView(Ui.noBreak(TextView(context).apply {
                 text = "${summary.format.editionName().uppercase(Locale.US)} \u00B7 ${summary.stampCount} STAMPS \u00B7 ${Ui.formatDuration(summary.totalMinutes)}"
                 typeface = Ui.MONO
-                textSize = 8.4f
+                textSize = 9.5f
                 letterSpacing = 0.10f
                 setTextColor(Color.argb(150, 244, 222, 154))
                 setPadding(0, Ui.dp(context, 14), 0, 0)
@@ -470,7 +470,7 @@ class BookViewerView(
         col.addView(Ui.noBreak(TextView(context).apply {
             text = "${Ui.formatDuration(summary.totalMinutes)} \u00B7 ${summary.stampCount} stamps \u00B7 $goalDays goal days"
             typeface = Ui.MONO
-            textSize = 9.2f
+            textSize = 9.5f
             setTextColor(Ui.MUTED)
         }))
         col.addView(View(context).apply { setBackgroundColor(Ui.LINE_STRONG) }, LayoutParams(Ui.dp(context, 140), hairline()).apply {
@@ -495,7 +495,7 @@ class BookViewerView(
                 addView(Ui.noBreak(TextView(context).apply {
                     text = plate.shortLabel
                     typeface = Ui.MONO
-                    textSize = 7.4f
+                    textSize = 9.5f
                     setTextColor(if (plate.tier == 3) Ui.GOLD else Ui.MUTED)
                     setPadding(0, Ui.dp(context, 4), 0, 0)
                 }))
@@ -594,13 +594,13 @@ class BookViewerView(
                 addView(TextView(context).apply {
                     text = "${BookPageLoader.motifLabel(nb)}  (${ranges[i]})"
                     typeface = Ui.MONO
-                    textSize = 9.2f
+                    textSize = 9.5f
                     setTextColor(if (sealed) Ui.TEXT else Ui.MUTED)
                 }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                 addView(TextView(context).apply {
                     text = if (sealed) "SEALED" else "OPEN"
                     typeface = Ui.MONO
-                    textSize = 8.2f
+                    textSize = 9.5f
                     setTextColor(if (sealed) Ui.GOLD else Ui.DIM)
                 })
             })
@@ -650,7 +650,7 @@ class BookViewerView(
                 addView(Ui.noBreak(TextView(context).apply {
                     text = "${BookPageLoader.motifLabel(page.notebook)} (${page.posInNotebook}/${page.daysInNotebook})"
                     typeface = Ui.MONO
-                    textSize = 8.4f
+                    textSize = 9.5f
                     setTextColor(Ui.SAGE)
                 }))
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -669,7 +669,7 @@ class BookViewerView(
             col.addView(Ui.noBreak(TextView(context).apply {
                 text = "FIRST DAY COVER \u00B7 OPENING STAMP"
                 typeface = Ui.MONO
-                textSize = 8f
+                textSize = 9.5f
                 letterSpacing = 0.10f
                 setTextColor(Ui.SAGE)
                 background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(context, 4f), Ui.SAGE_BORDER, hairline())
@@ -696,7 +696,7 @@ class BookViewerView(
                     addView(TextView(context).apply {
                         text = "${Ui.formatDuration(dayTotalMin)} \u00B7 ${page.specs.size} unbroken blocks \u00B7 0 pass"
                         typeface = Ui.MONO
-                        textSize = 8f
+                        textSize = 9.5f
                         setTextColor(0xFFC9A452.toInt())
                     })
                 }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -759,13 +759,13 @@ class BookViewerView(
                             addView(Ui.noBreak(TextView(context).apply {
                                 text = "SE-TENANT PAIR"
                                 typeface = Ui.MONO
-                                textSize = 8f
+                                textSize = 9.5f
                                 setTextColor(Ui.GOLD)
                             }), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                             addView(Ui.noBreak(TextView(context).apply {
                                 text = "${a.minutes + b.minutes}m \u00B7 0 pass"
                                 typeface = Ui.MONO
-                                textSize = 8f
+                                textSize = 9.5f
                                 setTextColor(Ui.MUTED)
                             }))
                         })
@@ -785,7 +785,7 @@ class BookViewerView(
             col.addView(Ui.noBreak(TextView(context).apply {
                 text = page.echoLine
                 typeface = Ui.MONO
-                textSize = 8.4f
+                textSize = 9.5f
                 setTextColor(Ui.MUTED)
                 setPadding(0, Ui.dp(context, 6), 0, 0)
             }))
@@ -830,13 +830,13 @@ class BookViewerView(
                 addView(Ui.noBreak(TextView(context).apply {
                     text = spec.timeWindow
                     typeface = Ui.MONO
-                    textSize = 7.8f
+                    textSize = 9.5f
                     setTextColor(Ui.DIM)
                 }), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                 addView(Ui.noBreak(TextView(context).apply {
                     text = if (isImperf) "IMPERF" else "G${spec.grade} \u00B7 ${spec.minutes}m"
                     typeface = Ui.MONO
-                    textSize = 7.8f
+                    textSize = 9.5f
                     setTextColor(if (isImperf || spec.grade == 5) Ui.GOLD else Ui.MUTED)
                 }))
             })

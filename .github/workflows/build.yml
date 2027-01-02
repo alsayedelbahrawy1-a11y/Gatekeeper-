@@ -39,7 +39,7 @@ jobs:
           echo "--- badging"
           "$AAPT2" dump badging "$APK" | head -5
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='87' versionName='7.6.24'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='88' versionName='7.6.25'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -124,7 +124,7 @@ jobs:
           else
             echo "FAIL: countdown notification title missing from the dex"; exit 1
           fi
-          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Ember" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "+5m focus" "Receipts" "Weekly Digest" "Sealed Dispatch" "Draft" "catalog.json" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
+          for s in "minute focus session" "Session complete" "Nice work" "Focus logged" " left" "Hold to end" "In progress" "Start next session" "Activity Log" "Backup & Restore" "Auto Do Not Disturb" "Breathing pause" "Take a breath" "Emergency unlock" "Break finished" "Ambient Audio" "Save Preset" "New preset" "Working on (optional)" "No apps" "Mist" "Orbits" "Break complete" "Skip break" "Stop alarm" "Start next session" "Did you stick to it?" "Cutoff" "Drifted" "Daily Receipt" "DAILY RECEIPT" "Daily Receipt notification" "DAY TIMELINE" "Daily Hadith" "REFLECT" "Rest shield" "Breathe in" "Save PNG" "AWARENESS" "GUARD YOUR FOCUS" "Still Ripples" "Resonance" "Most tempted" "Keep Focus sessions dark" "Season Note" "Day protected" "FLOW" "counting up" "Hold to finish" "Flow session" "Appearance" "Light" "Dark" "System" "+5m focus" "Receipts" "Weekly Digest" "Sealed Dispatch" "Draft" "catalog.json" "Relief Atlas" "Specimen Sheet" "AWARENESS"; do
             if strings /tmp/apkdex/classes*.dex | grep -q "$s"; then
               echo "ok: \"$s\" is in the dex"
             else
@@ -157,17 +157,18 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.24
-          name: Awareness 7.6.24 Session
+          tag_name: v7.6.25
+          name: Awareness 7.6.25 Session
           body: |
-            نسخة 7.6.24: أرقام الساعة مبقتش تتقص، والكتاب والريسيت بقوا أهدى في الشكل.
-            - **الساعة:** المقاسات بقت 78 و58 في البورتريه، و58 و46 في اللاندسكيب، و92 و68 على التابلت. والحساب بقى يقلّل الحجم لو الأرقام مش داخلة في العرض، فمفيش رقم بيتقص في أي وضع.
-            - **اللاندسكيب:** مشهد الـ Flow والـ Session بقى بيقصّ الرسم على مساحته بالظبط، فالرسم مش بيعدي على الساعة. والـ Ripples بقت بيضاوية واسعة، والـ Ember بقى أوسع وأطول.
-            - **السحب:** السحب الأفقي جوه قايمة بتتحرك أفقي (الـ presets والمهام الأخيرة) بقى للقايمة، مش للتابات.
-            - **التابات والأيقونات:** أيقونتين جداد للريسيت والأرشيف، والتاب اللي هو هو بيفضل في مكانه.
-            - **الكارد:** عنوان الـ hero صغر لـ 46، والـ presets والمهام الأخيرة بقوا صف بيسحب أفقيًا، وكارت الإعدادات مش بيرجع لأول الصفحة بعد أي تعديل.
-            - **الحديث:** الكارت بقى يقول «قال النبي ﷺ: ...» والدرجة والكتاب بالعربي، ومفيش سطر مصدر فاضي.
-            - **الويكلي:** لون Best Day بقى ياقوتي على الذهبي.
-            - **الفوتر:** الريسيت والويكلي بيكتبوا اسم التطبيق ورقم النسخة اللي بيتقرا من الـbuild نفسه، فمستحيل يطلع رقم قديم.
-            - **الكتاب:** الكعب المختار في الرف بقى ليه حد ذهبي 1.2dp.
+            نسخة 7.6.25: ودجت على الشاشة الرئيسية، اختصارات سريعة، نافذة حظر بمواعيد، تصدير CSV، ومشهد Resonance الجديد.
+            - **الودجت:** ودجت صغير على الهوم بيعرض تركيز النهاردة ونسبة الهدف، وزرار واحد بيفتح الجلسة الشغالة أو يبدأ آخر بريست، وبيفضل مظبوط حتى لو التطبيق اتقفل ورجع.
+            - **الاختصارات:** ضغطة طويلة على أيقونة التطبيق بتطلع Start 25m وFlow Session وLock All Apps.
+            - **قفل بمواعيد (Curfew):** تقدر تحدد نوافذ ساعات معيّنة فيها كل التطبيقات المحجوبة مقفولة، والشاشة بتقول النافذة دي امتى بتخلص.
+            - **تصدير البيانات:** CSV وMarkdown لجلساتك من الإعدادات، جنب النسخة الاحتياطية.
+            - **بصمة اختيارية:** لو فعّلتها من الإعدادات، فك الحجب ممكن يتأكد بالبصمة بدل كتابة الكود. الطوارئ والحجب المشدّد بيفضلوا بالكود بالحرف، ومفيش مكتبة جديدة.
+            - **الخط الزمني:** شريط 24 ساعة في تاب Stats تحت الخريطة، بيوضح ساعات التركيز الحقيقية لليوم المختار.
+            - **مشهد Resonance:** بدل Ember، وموجته أهدى وبيتنفس مع الوقت. اسم الستايل القديم في الإعدادات بيتحوّل تلقائيًا فمفيش حاجة بتضيع.
+            - **داخل الجلسة:** شيب أفكار مؤقتة (Parked Thoughts) بيتجمع في الجلسة وبيظهر في شاشة الخلاص، ووضع مشدّد يمنع الإيقاف من غير الكود، ووقت تذكير الراحة بقى تختاره بنفسك.
+            - **شاشة الحجب:** موجة الرغبة، وتحويل لتهدئة لما الوضع يشدّ، ومستوى احتكاك لكل تطبيق بيتحوّل للجيتكيبر، وسطر «السبب» بقى بيوصلك لخطوة أولى مكتوبة.
+            - **الوضوح:** ألوان AA في الوضع الفاتح والغامق، وحواف كروت أضيق، وكل خط صغير تحت 9.5sp اترفع، ورف الكتب في الوضع الفاتح بقى خشب وكتان، والتاب اسمه Library.
           files: app/build/outputs/apk/debug/app-debug.apk

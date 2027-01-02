@@ -95,6 +95,13 @@ data class TaskSummary(
     val done: Boolean
 )
 
+data class CalibrationStats(
+    val completedCount: Int,
+    val partialCount: Int,
+    val avgPlannedMin: Int,
+    val avgActualMin: Int
+)
+
 data class LifetimeStats(
     val totalFocusMinutes: Int,
     val totalSessions: Int,
@@ -1135,6 +1142,62 @@ object HistoryStore {
             prevMs = curMs
         }
         return best
+    }
+
+    fun calibrationStats(context: Context, daysBack: Int = 30): CalibrationStats {
+        val cutMs = System.currentTimeMillis() - daysBack.coerceAtLeast(1) * DAY_MS
+        synchronized(lock) {
+            val sessions = parseSessionsLocked(context).filter { it.timestamp >= cutMs && it.plannedMinutes > 0 }
+            if (sessions.isEmpty()) return CalibrationStats(0, 0, 0, 0)
+            val completed = sessions.count { !it.partial }
+            val partial = sessions.count { it.partial }
+            val avgPlanned = (sessions.sumOf { it.plannedMinutes }.toFloat() / sessions.size).toInt()
+            val avgActual = (sessions.sumOf { it.minutes }.toFloat() / sessions.size).toInt()
+            return CalibrationStats(completed, partial, avgPlanned, avgActual)
+        }
+    }
+
+    fun taskCalibration(context: Context, task: String): Pair<Int, Int>? {
+        val clean = task.trim().lowercase(Locale.ROOT)
+        if (clean.length < 2) return null
+        synchronized(lock) {
+            val matched = parseSessionsLocked(context)
+                .filter { it.plannedMinutes > 0 && it.task.trim().lowercase(Locale.ROOT) == clean }
+                .sortedByDescending { it.timestamp }
+                .take(6)
+            if (matched.size < 2) return null
+            val avgPlanned = (matched.sumOf { it.plannedMinutes }.toFloat() / matched.size).toInt()
+            val avgActual = (matched.sumOf { it.minutes }.toFloat() / matched.size).toInt()
+            return avgPlanned to avgActual
+        }
+    }
+
+    fun appPassTrend7d(context: Context, pkg: String): Int? = appPassTrendMap7d(context)[pkg]
+
+    fun appPassTrendMap7d(context: Context): Map<String, Int> {
+        val now = System.currentTimeMillis()
+        val cut7 = now - 7L * DAY_MS
+        val cut14 = now - 14L * DAY_MS
+        synchronized(lock) {
+            val curr = HashMap<String, Int>()
+            val prev = HashMap<String, Int>()
+            for (c in parseCheckInsLocked(context)) {
+                if (c.decision != "YES") continue
+                when {
+                    c.timestamp >= cut7 -> curr[c.pkg] = (curr[c.pkg] ?: 0) + c.minutes
+                    c.timestamp >= cut14 -> prev[c.pkg] = (prev[c.pkg] ?: 0) + c.minutes
+                }
+            }
+            val pkgs = curr.keys + prev.keys
+            val out = HashMap<String, Int>(pkgs.size)
+            for (p in pkgs) {
+                val cVal = curr[p] ?: 0
+                val pVal = prev[p] ?: 0
+                if (pVal <= 0) continue
+                out[p] = Math.round(((cVal - pVal) * 100f) / pVal.toFloat())
+            }
+            return out
+        }
     }
 
     fun lifetimeStats(context: Context): LifetimeStats {

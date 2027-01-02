@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_meridian"
+        android:shortcutId="start_25"
+        android:shortcutShortLabel="@string/shortcut_start_25">
+        <intent
+            android:action="com.alsayed.gatekeeper.SHORTCUT_START_25"
+            android:targetClass="com.alsayed.gatekeeper.MainActivity"
+            android:targetPackage="com.alsayed.gatekeeper" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_meridian"
+        android:shortcutId="start_flow"
+        android:shortcutShortLabel="@string/shortcut_start_flow">
+        <intent
+            android:action="com.alsayed.gatekeeper.SHORTCUT_START_FLOW"
+            android:targetClass="com.alsayed.gatekeeper.MainActivity"
+            android:targetPackage="com.alsayed.gatekeeper" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_meridian"
+        android:shortcutId="lock_all"
+        android:shortcutShortLabel="@string/shortcut_lock_all">
+        <intent
+            android:action="com.alsayed.gatekeeper.SHORTCUT_LOCK_ALL"
+            android:targetClass="com.alsayed.gatekeeper.MainActivity"
+            android:targetPackage="com.alsayed.gatekeeper" />
+    </shortcut>
+</shortcuts>

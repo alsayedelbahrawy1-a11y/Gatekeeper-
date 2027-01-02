@@ -489,12 +489,12 @@ class ArchiveActivity : Activity() {
                     setPadding(Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 11))
                     isClickable = true
                     setOnClickListener { Toast.makeText(this@ArchiveActivity, if (ok) "${st.title}: earned" else st.requirement, Toast.LENGTH_SHORT).show() }
-                    addView(TextView(this).apply {
+                    addView(TextView(this@ArchiveActivity).apply {
                         text = st.symbol; typeface = Ui.MONO; textSize = 11f; gravity = Gravity.CENTER; setTextColor(if (ok) Ui.SAGE else Ui.DIM)
                         background = Ui.roundRect(if (ok) Ui.SAGE_SOFT else Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 20f), if (ok) Ui.SAGE_BORDER else Ui.LINE_STRONG, hairline())
                     }, LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 40), Ui.dp(this@ArchiveActivity, 40)))
-                    addView(TextView(this).apply { text = st.title; typeface = Ui.SANS_MEDIUM; textSize = 11.5f; setTextColor(if (ok) Ui.TEXT else Ui.DIM); setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0) })
-                    addView(TextView(this).apply {
+                    addView(TextView(this@ArchiveActivity).apply { text = st.title; typeface = Ui.SANS_MEDIUM; textSize = 11.5f; setTextColor(if (ok) Ui.TEXT else Ui.DIM); setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0) })
+                    addView(TextView(this@ArchiveActivity).apply {
                         text = if (ok) { val cal = Calendar.getInstance().apply { timeInMillis = st.unlockedAtMs }; "${cal.get(Calendar.DAY_OF_MONTH)} ${BookShelfStore.formatMonthName(cal.get(Calendar.MONTH) + 1)}" } else "locked"
                         typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.MUTED)
                     })

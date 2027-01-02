@@ -153,11 +153,24 @@ class DispatchActivity : Activity() {
             typeface = Ui.SANS
             textSize = 13f
             setTextColor(Ui.MUTED)
-            setPadding(0, 0, 0, Ui.dp(this@DispatchActivity, 18))
+            setPadding(0, 0, 0, Ui.dp(this@DispatchActivity, if (isLand) 10 else 18))
         })
 
         var torn = false
-        val tearView = DispatchTearView(this, dispatch) {
+        var tearStarted = false
+        var mountNowBtn: View? = null
+        val ticketH = if (isLand) 152 else 198
+        val tearView = DispatchTearView(
+            this,
+            dispatch,
+            ticketHeightDp = ticketH,
+            onTearStarted = {
+                tearStarted = true
+                mountNowBtn?.isEnabled = false
+                mountNowBtn?.alpha = 0.35f
+            }
+        ) {
+            if (torn) return@DispatchTearView null
             torn = true
             val result = ArchiveStore.tearDispatch(this, dispatch.id)
             runOnUiThread {
@@ -175,10 +188,11 @@ class DispatchActivity : Activity() {
             textSize = 11.5f
             setTextColor(Ui.DIM)
             gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(this@DispatchActivity, 14), 0, 0)
+            setPadding(0, Ui.dp(this@DispatchActivity, if (isLand) 8 else 14), 0, 0)
         })
-        midBody.addView(Ui.ghostButton(this, "Mount now", Ui.GOLD) {
-            if (!torn && !isFinishing && !isDestroyed) {
+        val mountBtn = Ui.ghostButton(this, "Mount now", Ui.GOLD) {
+            if (!tearStarted && !torn && !isFinishing && !isDestroyed) {
+                tearStarted = true
                 torn = true
                 val res = ArchiveStore.tearDispatch(this, dispatch.id)
                 if (res != null) {
@@ -192,7 +206,9 @@ class DispatchActivity : Activity() {
                     showNextOrEmpty()
                 }
             }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        }
+        mountNowBtn = mountBtn
+        midBody.addView(mountBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = Ui.dp(this@DispatchActivity, 6)
         })

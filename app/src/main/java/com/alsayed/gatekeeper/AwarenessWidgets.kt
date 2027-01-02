@@ -28,10 +28,13 @@ object AwarenessWidgets {
     }
 
     fun refreshAll(context: Context) {
-        val app = context.applicationContext
-        val mgr = try { AppWidgetManager.getInstance(app) } catch (_: Throwable) { null } ?: return
-        refreshNew(app, mgr)
-        AwarenessWidgetProvider.refreshAll(app)
+        try {
+            val app = context.applicationContext
+            val mgr = AppWidgetManager.getInstance(app) ?: return
+            refreshNew(app, mgr)
+            AwarenessWidgetProvider.refreshLegacyOnly(app)
+        } catch (_: Throwable) {
+        }
     }
 
     /** Updates only the four new widgets; safe to call from the legacy provider without recursion. */

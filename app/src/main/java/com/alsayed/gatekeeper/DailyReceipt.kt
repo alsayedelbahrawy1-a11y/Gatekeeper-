@@ -1261,13 +1261,15 @@ object DailyReceipt {
         }
 
         val isLandDlg = activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val maxScrollH = (Ui.usableHeightPx(activity) * (if (isLandDlg) 0.78f else 0.48f)).roundToInt()
+        val maxScrollH = (Ui.usableHeightPx(activity) * (if (isLandDlg) 0.66f else 0.48f)).roundToInt()
+        var landSideCol: LinearLayout? = null
         if (isLandDlg) {
             card.addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(scroller, LinearLayout.LayoutParams(0, maxScrollH, 1.1f).apply { marginEnd = Ui.dp(activity, 14) })
                 val sideCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; tag = "dlg_side" }
+                landSideCol = sideCol
                 addView(sideCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             })
         } else {
@@ -1335,8 +1337,9 @@ object DailyReceipt {
             showExportSheet()
         }
         exportBtnRef = exportBtn
-        card.addView(exportBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)).apply {
-            topMargin = Ui.dp(activity, 12)
+        val actionHost = landSideCol ?: card
+        actionHost.addView(exportBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)).apply {
+            topMargin = Ui.dp(activity, if (landSideCol != null) 0 else 12)
         })
         refreshActionAvailability()
 
@@ -1379,11 +1382,11 @@ object DailyReceipt {
         }
         sealCardRef = sealCard
         refreshSealVisibility()
-        card.addView(sealCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        actionHost.addView(sealCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(activity, 10)
         })
 
-        card.addView(priorityCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        actionHost.addView(priorityCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(activity, 10)
         })
 

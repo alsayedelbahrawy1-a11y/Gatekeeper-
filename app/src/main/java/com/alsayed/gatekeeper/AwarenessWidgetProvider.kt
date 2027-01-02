@@ -18,11 +18,13 @@ class AwarenessWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun refreshAll(context: Context) {
+            AwarenessWidgets.refreshAll(context)
+        }
+
+        fun refreshLegacyOnly(context: Context) {
             try {
                 val app = context.applicationContext
                 val mgr = AppWidgetManager.getInstance(app) ?: return
-                // Keep the four newer widgets in step with the legacy one.
-                try { AwarenessWidgets.refreshNew(app, mgr) } catch (_: Throwable) { }
                 val ids = mgr.getAppWidgetIds(ComponentName(app, AwarenessWidgetProvider::class.java))
                 if (ids == null || ids.isEmpty()) return
                 for (id in ids) updateOne(app, mgr, id)

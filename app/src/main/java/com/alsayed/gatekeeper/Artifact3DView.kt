@@ -41,7 +41,12 @@ class Artifact3DView(context: Context) : SurfaceView(context) {
         return try {
             Utils.init()
             val bytes = context.applicationContext.assets.open(assetPath).use { it.readBytes() }
-            if (bytes.isEmpty()) return false
+            if (bytes.size < 12 ||
+                bytes[0] != 'g'.code.toByte() ||
+                bytes[1] != 'l'.code.toByte() ||
+                bytes[2] != 'T'.code.toByte() ||
+                bytes[3] != 'F'.code.toByte()
+            ) return false
             val buffer = ByteBuffer.allocateDirect(bytes.size).apply {
                 order(ByteOrder.nativeOrder())
                 put(bytes)

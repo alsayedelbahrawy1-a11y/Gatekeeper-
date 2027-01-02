@@ -413,9 +413,7 @@ class BlockActivity : Activity() {
         handler.removeCallbacks(breakTick)
         handler.removeCallbacks(breathTick)
         // رجعنا للشاشة بعد ما البريك خلص وهو في الخلفية: بنطلّق نهايته بدل ما تسكت.
-        if (Prefs.isBreakActive(this) &&
-            Prefs.getBreakEnd(this) in 1L..System.currentTimeMillis()
-        ) {
+        if (Prefs.getBreakEnd(this) in 1L..System.currentTimeMillis()) {
             SessionEndDispatch.alertBreakIfDue(this)
         }
         if (needsRebuildOnResume) {
@@ -628,6 +626,9 @@ class BlockActivity : Activity() {
         stampAnimLock = false
 
         completeExpiredSessionIfNeeded()
+        if (Prefs.getBreakEnd(this) in 1L..System.currentTimeMillis()) {
+            SessionEndDispatch.alertBreakIfDue(this)
+        }
 
         if (Prefs.isAnySessionLive(this)) {
             buildSessionLockScreen()
@@ -1344,6 +1345,7 @@ class BlockActivity : Activity() {
             SessionAlarm.cancelBreak(this@BlockActivity)
             SessionEndNotifier.cancelBreakEnd(this@BlockActivity)
             Prefs.endBreak(this@BlockActivity)
+            AwarenessWidgets.refreshAll(this@BlockActivity)
             buildScreen()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(this@BlockActivity, 6)
@@ -1443,6 +1445,10 @@ class BlockActivity : Activity() {
             background = AmbientBackgroundDrawable(Ui.circadianGlowColor(), Ui.BG, 0.25f)
         }
         outer.addView(buildTopBar())
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+        }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 24), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 20))
@@ -1472,9 +1478,14 @@ class BlockActivity : Activity() {
                 topMargin = Ui.dp(this@BlockActivity, 14)
             })
         }
-        body.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        body.addView(Ui.creamButton(this, "Back to Home") { goHomeAndFinish() })
-        body.addView(Ui.ghostButton(this, "Emergency unlock ($EMERGENCY_PASS_MIN min)", Ui.DIM) {
+        scroll.addView(body)
+        outer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 8), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 18))
+        }
+        footer.addView(Ui.creamButton(this, "Back to Home") { goHomeAndFinish() })
+        footer.addView(Ui.ghostButton(this, "Emergency unlock ($EMERGENCY_PASS_MIN min)", Ui.DIM) {
             UnblockChallenge.request(
                 this,
                 appLabel,
@@ -1496,7 +1507,7 @@ class BlockActivity : Activity() {
                 allowBiometric = false
             )
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@BlockActivity, 6) })
-        outer.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        outer.addView(footer)
         setContentView(outer)
         applyBarsForContent(!Ui.isLight)
         Ui.applyStatusBarInset(outer)
@@ -2367,13 +2378,14 @@ class BlockActivity : Activity() {
             }
         })
 
-        val timerTv = TextView(this).apply {
+        val isNarrowHold = Ui.usableWidthPx(this) < Ui.dp(this, 360)
+        val timerTv = Ui.fitSingleLine(TextView(this).apply {
             text = Ui.formatClockShort(holdLeftMs)
             typeface = Ui.SERIF
             textSize = 28f
             fontFeatureSettings = "tnum"
             setTextColor(Ui.TICKET_FG)
-        }
+        }, 18, 28)
         holdTimerTv = timerTv
 
         val okBtn = Ui.noBreak(TextView(this).apply {
@@ -2388,7 +2400,7 @@ class BlockActivity : Activity() {
                 20f,
                 rippleColor = if (Ui.isLight) Color.argb(30, 22, 24, 15) else Color.argb(42, 243, 239, 226)
             )
-            setPadding(Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, 20), Ui.dp(this@BlockActivity, 10))
+            setPadding(Ui.dp(this@BlockActivity, if (isNarrowHold) 16 else 20), Ui.dp(this@BlockActivity, 10), Ui.dp(this@BlockActivity, if (isNarrowHold) 16 else 20), Ui.dp(this@BlockActivity, 10))
             isClickable = true
             setOnClickListener {
                 IconAnim.tapBounce(this)
@@ -2411,7 +2423,7 @@ class BlockActivity : Activity() {
 
         val canPivotToFocus = !Prefs.isAnySessionLive(this) && !Prefs.isBreakActive(this) && Prefs.pendingBreakPlan(this) == null
         val focusInsteadBtn = if (canPivotToFocus) {
-            Ui.noBreak(TextView(this).apply {
+            Ui.fitSingleLine(TextView(this).apply {
                 text = "Focus instead"
                 typeface = Ui.SANS_MEDIUM
                 textSize = 12.5f
@@ -2432,20 +2444,27 @@ class BlockActivity : Activity() {
                     startActivity(openFocus)
                     finish()
                 }
-            })
+            }, 10, 13)
         } else null
 
         ticket.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(timerTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (focusInsteadBtn != null) {
+            addView(timerTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(this@BlockActivity, 8)
+            })
+            if (focusInsteadBtn != null && !isNarrowHold) {
                 addView(focusInsteadBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = Ui.dp(this@BlockActivity, 6)
                 })
             }
             addView(okBtn)
         })
+        if (focusInsteadBtn != null && isNarrowHold) {
+            ticket.addView(focusInsteadBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@BlockActivity, 8)
+            })
+        }
 
         list.addView(ticket)
 

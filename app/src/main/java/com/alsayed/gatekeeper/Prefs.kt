@@ -84,6 +84,7 @@ object Prefs {
     private const val KEY_TOMORROW_FIRST_STEP = "tomorrow_first_step"
     private const val KEY_TOMORROW_PRIORITY_DAY = "tomorrow_priority_target_day"
     private const val KEY_ACTIVE_CUE_LINE = "active_cue_line"
+    private const val KEY_ACTIVE_CUE_DAY = "active_cue_day"
 
     private const val KEY_THOUGHT_PAD = "session_thought_pad_json"
     private const val KEY_SESSION_STRICT = "session_strict_mode"
@@ -344,7 +345,9 @@ object Prefs {
             .putString(KEY_SESSION_ID, "f_$now")
             .putString(KEY_SESSION_TASK, cleanTask)
             .putInt(KEY_STRICT_PAUSES_USED, 0)
-            .putBoolean(KEY_FLOW_HORIZON_FIRED, false)
+            .putBoolean(KEY_FLOW_HORIZON_FIRED, false).apply {
+                if (cleanTask.isNotEmpty()) remove(KEY_ACTIVE_CUE_LINE).remove(KEY_ACTIVE_CUE_DAY)
+            }
             .apply()
         return now
     }
@@ -594,7 +597,7 @@ object Prefs {
     fun setContinueTask(c: Context, task: String) {
         val clean = task.trim()
         if (clean.isEmpty()) {
-            sp(c).edit().remove(KEY_CONTINUE_TASK).apply()
+            sp(c).edit().remove(KEY_CONTINUE_TASK).remove(KEY_ACTIVE_CUE_LINE).remove(KEY_ACTIVE_CUE_DAY).apply()
         } else {
             sp(c).edit().putString(KEY_CONTINUE_TASK, clean).apply()
         }
@@ -603,8 +606,18 @@ object Prefs {
     fun tomorrowPriority(c: Context): String = sp(c).getString(KEY_TOMORROW_PRIORITY, "") ?: ""
     fun tomorrowCue(c: Context): String = sp(c).getString(KEY_TOMORROW_CUE, "") ?: ""
     fun tomorrowFirstStep(c: Context): String = sp(c).getString(KEY_TOMORROW_FIRST_STEP, "") ?: ""
-    fun activeCueLine(c: Context): String = sp(c).getString(KEY_ACTIVE_CUE_LINE, "") ?: ""
-    fun clearActiveCueLine(c: Context) { sp(c).edit().remove(KEY_ACTIVE_CUE_LINE).apply() }
+    fun activeCueLine(c: Context): String {
+        val s = sp(c)
+        val line = s.getString(KEY_ACTIVE_CUE_LINE, "") ?: ""
+        if (line.isBlank()) return ""
+        val day = s.getString(KEY_ACTIVE_CUE_DAY, "") ?: ""
+        if (day.isNotBlank() && day != dayKey()) {
+            clearActiveCueLine(c)
+            return ""
+        }
+        return line
+    }
+    fun clearActiveCueLine(c: Context) { sp(c).edit().remove(KEY_ACTIVE_CUE_LINE).remove(KEY_ACTIVE_CUE_DAY).apply() }
     fun tomorrowPriorityTargetDay(c: Context): String = sp(c).getString(KEY_TOMORROW_PRIORITY_DAY, "") ?: ""
 
     fun setTomorrowPriority(c: Context, text: String) {
@@ -654,7 +667,7 @@ object Prefs {
             .remove(KEY_TOMORROW_CUE)
             .remove(KEY_TOMORROW_FIRST_STEP)
             .remove(KEY_TOMORROW_PRIORITY_DAY)
-        if (combined.isNotEmpty()) ed.putString(KEY_ACTIVE_CUE_LINE, combined)
+        if (combined.isNotEmpty()) ed.putString(KEY_ACTIVE_CUE_LINE, combined).putString(KEY_ACTIVE_CUE_DAY, dayKey())
         ed.apply()
         return true
     }
@@ -721,6 +734,7 @@ object Prefs {
         editor.putString(KEY_SESSION_ID, sid)
         editor.putString(KEY_SESSION_TASK, cleanTask)
         editor.putInt(KEY_STRICT_PAUSES_USED, 0)
+        if (cleanTask.isNotEmpty()) editor.remove(KEY_ACTIVE_CUE_LINE).remove(KEY_ACTIVE_CUE_DAY)
         editor.apply()
         return end
     }
@@ -1311,9 +1325,11 @@ object Prefs {
         sp(c).edit().putBoolean(KEY_PENDING_BREAK_TASK_DONE, done).apply()
         if (sid.isNotBlank()) {
             HistoryStore.updateSessionTaskDone(c, sid, done)
+            ArchiveStore.refreshPendingBreakGrade(c, sid)
         }
         if (done) {
             setContinueTask(c, "")
+            clearActiveCueLine(c)
         } else if (task.isNotBlank()) {
             setContinueTask(c, task)
         }
@@ -2070,6 +2086,13 @@ object Prefs {
             put(KEY_WEEK_START, weekStartDay(c))
             put(KEY_CLOCK_24H, is24HourClock(c))
             put(KEY_FAV_HADITHS, s.getString(KEY_FAV_HADITHS, "") ?: "")
+            val frictionsObj = JSONObject()
+            for ((k, v) in s.all) {
+                if (k.startsWith(KEY_APP_FRICTION_PREFIX) && v is String) {
+                    frictionsObj.put(k.removePrefix(KEY_APP_FRICTION_PREFIX), v)
+                }
+            }
+            put("app_frictions", frictionsObj)
             if (includeApiKey) {
                 put(KEY_API, getApiKey(c))
             }
@@ -2175,6 +2198,13 @@ object Prefs {
         }
         if (obj.has(KEY_CLOCK_24H)) editor.putBoolean(KEY_CLOCK_24H, obj.optBoolean(KEY_CLOCK_24H, false))
         if (obj.has(KEY_FAV_HADITHS)) editor.putString(KEY_FAV_HADITHS, obj.optString(KEY_FAV_HADITHS, ""))
+        obj.optJSONObject("app_frictions")?.let { fObj ->
+            for (pkg in fObj.keys()) {
+                if (pkg.isNotBlank()) {
+                    editor.putString(KEY_APP_FRICTION_PREFIX + pkg, AppFriction.fromKey(fObj.optString(pkg, AppFriction.STANDARD.key)).key)
+                }
+            }
+        }
         if (obj.has(KEY_API)) {
             val k = obj.optString(KEY_API, "").trim()
             if (k.length >= 10) {

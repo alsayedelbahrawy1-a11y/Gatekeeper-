@@ -673,7 +673,7 @@ class OnboardingActivity : Activity() {
                     typeface = Ui.SANS; textSize = 11.5f; setTextColor(Ui.MUTED)
                     setPadding(0, Ui.dp(this@OnboardingActivity, 3), 0, Ui.dp(this@OnboardingActivity, 9))
                 })
-                val chipRow = LinearLayout(this@OnboardingActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                val chipRow = WrapLayout(this@OnboardingActivity, Ui.dp(this@OnboardingActivity, 7), Ui.dp(this@OnboardingActivity, 7))
                 val chips = ArrayList<Pair<String, TextView>>()
                 fun stylePack() {
                     chips.forEach { (k, tv) ->
@@ -682,15 +682,15 @@ class OnboardingActivity : Activity() {
                         tv.setTextColor(if (on) Ui.CTA_FG else Ui.MUTED)
                     }
                 }
-                listOf("study" to "Study (25/45/90m)", "calm" to "Calm (20/40m/\u221E)", "none" to "Start blank").forEachIndexed { idx, (k, lbl) ->
+                listOf("study" to "Study (25/45/90m)", "calm" to "Calm (20/40m/\u221E)", "none" to "Start blank").forEach { (k, lbl) ->
                     val tv = Ui.noBreak(TextView(this@OnboardingActivity).apply {
                         text = lbl; typeface = Ui.SANS_MEDIUM; textSize = 11f; gravity = Gravity.CENTER
-                        setPadding(Ui.dp(this@OnboardingActivity, 8), Ui.dp(this@OnboardingActivity, 7), Ui.dp(this@OnboardingActivity, 8), Ui.dp(this@OnboardingActivity, 7))
+                        setPadding(Ui.dp(this@OnboardingActivity, 12), Ui.dp(this@OnboardingActivity, 7), Ui.dp(this@OnboardingActivity, 12), Ui.dp(this@OnboardingActivity, 7))
                         isClickable = true
                         setOnClickListener { chosenPack = k; stylePack() }
                     })
                     chips.add(k to tv)
-                    chipRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 2) marginEnd = Ui.dp(this@OnboardingActivity, 6) })
+                    chipRow.addView(tv)
                 }
                 stylePack()
                 addView(chipRow)

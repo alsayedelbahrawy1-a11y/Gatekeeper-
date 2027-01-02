@@ -23,9 +23,10 @@
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
             android:letterSpacing="0.08"
+            android:ellipsize="end"
             android:maxLines="1"
             android:text="TODAY · GOAL 2H"
-            android:textColor="#FFA8AEA2"
+            android:textColor="@color/widget_muted"
             android:textSize="9.5sp" />
 
         <TextView
@@ -34,22 +35,27 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:fontFamily="serif"
+            android:ellipsize="end"
             android:maxLines="1"
             android:text="0m · 0%"
-            android:textColor="#FFF2F1E8"
+            android:textColor="@color/widget_text"
             android:textSize="20sp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/widget_cta"
         android:layout_width="wrap_content"
-        android:layout_height="36dp"
+        android:layout_height="wrap_content"
+        android:minHeight="32dp"
         android:background="@drawable/widget_cta_bg"
         android:fontFamily="sans-serif-medium"
         android:gravity="center"
+        android:maxLines="1"
         android:paddingLeft="14dp"
+        android:paddingTop="6dp"
         android:paddingRight="14dp"
+        android:paddingBottom="6dp"
         android:text="Focus"
-        android:textColor="#FF16180F"
+        android:textColor="@color/widget_cta_fg"
         android:textSize="12sp" />
 </LinearLayout>

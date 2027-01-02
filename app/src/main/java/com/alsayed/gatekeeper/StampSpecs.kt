@@ -141,7 +141,8 @@ object StampSpecs {
         val issue = issueFor(dateKey)
         val motif = motifFor(dateKey)
         val isClean = passes.isEmpty()
-        val stored = ArchiveStore.storedStampGrade(context, d.id)
+        val skipStored = d.id == Prefs.pendingBreakSessionId(context)
+        val stored = if (skipStored) null else ArchiveStore.storedStampGrade(context, d.id)
         val grade = stored ?: run {
             val clean90 = if (minutes >= 90 && isClean) {
                 clean90CountUpTo(context, dateKey, endMs, d.id, currentCountsAsClean90 = true)
@@ -210,6 +211,19 @@ object StampSpecs {
         return out
     }
 
+    fun computeFreshGrade(context: Context, s: SessionEntry): Int {
+        val endMs = s.timestamp
+        val startMs = endMs - s.minutes * 60_000L
+        val checks = checkInsInWindow(context, dateFmt.format(Date(startMs)), dateFmt.format(Date(endMs)))
+        var passes = 0
+        for (c in checks) {
+            if (c.timestamp in startMs..endMs && c.decision == "YES") passes++
+        }
+        val clean = passes == 0
+        val clean90 = if (s.minutes >= 90 && clean) clean90CountUpTo(context, s.date, endMs, s.id, currentCountsAsClean90 = true) else 0
+        return gradeFor(s.minutes, s.partial, passes, s.taskDone, clean90)
+    }
+
     private fun buildAndFreezeSessionSpec(context: Context, s: SessionEntry): StampSpec {
         val endMs = s.timestamp
         val startMs = endMs - s.minutes * 60_000L
@@ -228,12 +242,17 @@ object StampSpecs {
         val issue = issueFor(s.date)
         val motif = motifFor(s.date)
         val isClean = passes.isEmpty()
-        val frozenGrade = ArchiveStore.storedStampGrade(context, s.id) ?: run {
+        val stillPendingOutcome = (s.id == Prefs.pendingBreakSessionId(context)) || ArchiveStore.hasPendingDispatch(context, s.id)
+        val frozenGrade = if (stillPendingOutcome) {
             val clean90 = if (s.minutes >= 90 && isClean) {
                 clean90CountUpTo(context, s.date, endMs, s.id, currentCountsAsClean90 = true)
             } else 0
-            val computed = gradeFor(s.minutes, s.partial, passes.size, s.taskDone, clean90)
-            ArchiveStore.saveStampGradeIfAbsent(context, s.id, computed)
+            gradeFor(s.minutes, s.partial, passes.size, s.taskDone, clean90)
+        } else {
+            ArchiveStore.storedStampGrade(context, s.id) ?: run {
+                val clean90 = if (s.minutes >= 90 && isClean) clean90CountUpTo(context, s.date, endMs, s.id, currentCountsAsClean90 = true) else 0
+                ArchiveStore.saveStampGradeIfAbsent(context, s.id, gradeFor(s.minutes, s.partial, passes.size, s.taskDone, clean90))
+            }
         }
         return StampSpec(
             sessionId = s.id,

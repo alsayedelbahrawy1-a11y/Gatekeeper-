@@ -2,6 +2,7 @@ package com.alsayed.gatekeeper
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -18,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -31,14 +33,27 @@ class ArchiveActivity : Activity() {
     private var selectedBookKey = ""
     private var openBookKey: String? = null
     private var openBookPage = 0
-    private var sheetPick: String? = null
     private var lastSig = ""
     private var savedShelfScrollX = -1
-    private var contentHostRef: FrameLayout? = null
-    private var shelfViewRef: BookShelfView? = null
-    private var tabLabelViews: List<TextView> = emptyList()
-    private var pulledHostRef: FrameLayout? = null
-    private var slipHostRef: FrameLayout? = null
+    private val openDialogs = ArrayList<WeakReference<Dialog>>()
+
+    fun trackOwnedDialog(dlg: Dialog) {
+        openDialogs.removeAll { it.get() == null || it.get()?.isShowing != true }
+        openDialogs.add(WeakReference(dlg))
+    }
+
+    private fun dismissOwnedDialogs() {
+        for (ref in openDialogs) {
+            val d = ref.get() ?: continue
+            if (d.isShowing) {
+                try {
+                    d.dismiss()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        openDialogs.clear()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +98,11 @@ class ArchiveActivity : Activity() {
         if (lastSig.isNotEmpty() && sig != lastSig) {
             render()
         }
+    }
+
+    override fun onDestroy() {
+        dismissOwnedDialogs()
+        super.onDestroy()
     }
 
     private fun hairline(): Int = Ui.dpf(this, 0.75f).roundToInt().coerceAtLeast(1)
@@ -243,7 +263,6 @@ class ArchiveActivity : Activity() {
                 }
             }
         }
-        shelfViewRef = shelfView
         shelfScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
@@ -260,6 +279,7 @@ class ArchiveActivity : Activity() {
         }
 
         // 3/4 pulled-out hardcover preview
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val sealedCount = selectedBook.notebookSealed.count { it }
         val pulledCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -274,12 +294,15 @@ class ArchiveActivity : Activity() {
                     openBookPage = 0
                     render()
                 }
-            }, LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 108), Ui.dp(this@ArchiveActivity, 138)).apply {
-                marginEnd = Ui.dp(this@ArchiveActivity, 14)
+            }, LinearLayout.LayoutParams(
+                Ui.dp(this@ArchiveActivity, if (isLand) 84 else 108),
+                Ui.dp(this@ArchiveActivity, if (isLand) 108 else 138)
+            ).apply {
+                marginEnd = Ui.dp(this@ArchiveActivity, if (isLand) 11 else 14)
             })
             addView(LinearLayout(this@ArchiveActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(Ui.capsLabel(this@ArchiveActivity, "$sealedCount/4 Notebook Seal", if (sealedCount == 4) Ui.GOLD else Ui.MUTED, 9.5f))
+                addView(Ui.capsLabel(this@ArchiveActivity, "$sealedCount/4 Notebook Seal", if (sealedCount == 4) Ui.GOLD else Ui.MUTED, 9.0f))
                 addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
                     text = selectedBook.fullName
                     typeface = Ui.SERIF
@@ -295,7 +318,7 @@ class ArchiveActivity : Activity() {
                     setLineSpacing(Ui.dpf(this@ArchiveActivity, 2f), 1.25f)
                     setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, Ui.dp(this@ArchiveActivity, 10))
                 })
-                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
+                addView(Ui.fitSingleLine(TextView(this@ArchiveActivity).apply {
                     text = "OPEN BOOK \u2192"
                     typeface = Ui.MONO
                     textSize = 10f
@@ -309,15 +332,14 @@ class ArchiveActivity : Activity() {
                         openBookPage = 0
                         render()
                     }
-                }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                }, 8, 10), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (isLand) {
             val topPair = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(shelfFrame, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f).apply {
+                addView(shelfFrame, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.05f).apply {
                     marginEnd = Ui.dp(this@ArchiveActivity, 12)
                 })
                 addView(pulledCard, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -627,11 +649,16 @@ class ArchiveActivity : Activity() {
         }
         dlg.setContentView(wrap)
         dlg.show()
+        trackOwnedDialog(dlg)
         Ui.applyDialogSafeArea(this, dlg, wrap, scroller, 16, 12)
         Ui.animateDialogIn(card)
     }
 
     companion object {
+        fun trackIfOwned(context: Context, dialog: Dialog) {
+            (context as? ArchiveActivity)?.trackOwnedDialog(dialog)
+        }
+
         const val EXTRA_TAB = "extra_archive_tab"
         private const val STATE_TAB = "archive_tab"
         private const val STATE_BOOK_KEY = "archive_book_key"

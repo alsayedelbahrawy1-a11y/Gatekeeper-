@@ -663,12 +663,14 @@ class BreakView(
             )
             addView(eyebrowView)
             addView(countdownView)
+            val msgWidthPx = if (isLandscape) {
+                minOf(Ui.dp(activity, 360), (Ui.usableWidthPx(activity) * 0.54f).roundToInt().coerceAtLeast(Ui.dp(activity, 200)))
+            } else {
+                LayoutParams.MATCH_PARENT
+            }
             addView(
                 restMessage,
-                LinearLayout.LayoutParams(
-                    if (isLandscape) Ui.dp(activity, 360) else Ui.dp(activity, 296),
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
+                LinearLayout.LayoutParams(msgWidthPx, LinearLayout.LayoutParams.WRAP_CONTENT)
             )
             addView(track, LinearLayout.LayoutParams(trackTotalWidthPx, Ui.dp(activity, 3)))
         }

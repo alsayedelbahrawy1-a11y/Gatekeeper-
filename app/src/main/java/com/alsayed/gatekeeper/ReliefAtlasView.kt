@@ -125,11 +125,19 @@ class ReliefAtlasView(context: Context) : View(context) {
                 typeface = Ui.MONO
                 textSize = 9.5f * d
             }
-            monoText.textAlign = Paint.Align.LEFT
-            canvas.drawText("${relief.weekId} \u00B7 ${relief.dateRange.uppercase(java.util.Locale.US)}", padX, 15f * d, monoText)
-            monoText.textAlign = Paint.Align.RIGHT
+            val leftStr = "${relief.weekId} \u00B7 ${relief.dateRange.uppercase(java.util.Locale.US)}"
             val passTag = if (relief.passesTotal == 0) "0 PASSES" else "${relief.passesTotal} PASSES"
-            canvas.drawText("${relief.focusTotalDuration} \u00B7 $passTag", w - padX, 15f * d, monoText)
+            val rightStr = "${relief.focusTotalDuration} \u00B7 $passTag"
+            val availHeaderW = (w - padX * 2f - 8f * d).coerceAtLeast(1f)
+            val combinedW = monoText.measureText(leftStr) + monoText.measureText(rightStr)
+            if (combinedW > availHeaderW && combinedW > 0f) {
+                monoText.textSize = (9.5f * d * (availHeaderW / combinedW)).coerceAtLeast(7.2f * d)
+            }
+            monoText.textAlign = Paint.Align.LEFT
+            canvas.drawText(leftStr, padX, 15f * d, monoText)
+            monoText.textAlign = Paint.Align.RIGHT
+            canvas.drawText(rightStr, w - padX, 15f * d, monoText)
+            monoText.textSize = 9.5f * d
 
             monoText.textAlign = Paint.Align.CENTER
             listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18", 23 to "24").forEach { (hr, lbl) ->

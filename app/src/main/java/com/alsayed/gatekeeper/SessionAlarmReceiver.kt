@@ -92,6 +92,10 @@ class BootReceiver : BroadcastReceiver() {
             ReceiptAlarm.scheduleNext(app)
         } catch (_: Throwable) {
         }
+        try {
+            AwarenessWidgets.refreshAll(app)
+        } catch (_: Throwable) {
+        }
         val allowFgs = action != Intent.ACTION_BOOT_COMPLETED
         runAlertReceiver(this) { onDone ->
             SessionAlarm.rearm(app, onDone, allowForegroundService = allowFgs)

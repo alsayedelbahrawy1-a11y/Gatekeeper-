@@ -233,11 +233,10 @@ class BookShelfView(context: Context) : View(context) {
         val neededW = contentWidthPx()
         val mode = MeasureSpec.getMode(widthMeasureSpec)
         val specW = MeasureSpec.getSize(widthMeasureSpec)
-        val minViewport = (Ui.usableWidthPx(context) - Ui.dp(context, 40)).coerceAtLeast(1)
         val w = when (mode) {
             MeasureSpec.EXACTLY -> max(specW, neededW)
             MeasureSpec.AT_MOST -> max(specW, neededW)
-            else -> max(minViewport, neededW)
+            else -> neededW
         }
         setMeasuredDimension(w, Ui.dimenPx(context, R.dimen.book_shelf_height))
     }
@@ -554,7 +553,12 @@ class PulledBookPreviewView(context: Context) : View(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(Ui.dp(context, 108), Ui.dp(context, 138))
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(
+            if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY && w > 0) w else Ui.dp(context, 108),
+            if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY && h > 0) h else Ui.dp(context, 138)
+        )
     }
 
     override fun onDraw(canvas: Canvas) {

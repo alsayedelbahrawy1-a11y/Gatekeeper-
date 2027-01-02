@@ -236,6 +236,10 @@ object ArchiveStore {
         loadLocked(context).dispatches.size
     }
 
+    fun hasPendingDispatch(context: Context, sessionId: String): Boolean = synchronized(lock) {
+        sessionId.isNotBlank() && loadLocked(context).dispatches.any { it.id == sessionId }
+    }
+
     fun unlockedMap(context: Context): Map<String, ArchiveUnlock> = synchronized(lock) {
         LinkedHashMap(loadLocked(context).unlocked)
     }
@@ -482,7 +486,8 @@ object ArchiveStore {
             return@synchronized null
         }
         val now = System.currentTimeMillis()
-        st.mountedStamps[dispatch.id] = now
+        val stampTs = if (dispatch.earnedAtMs > 0L) dispatch.earnedAtMs else now
+        st.mountedStamps[dispatch.id] = stampTs
         if (!st.stampedGrades.containsKey(dispatch.id)) {
             st.stampedGrades[dispatch.id] = spec.grade.coerceIn(1, 5)
         }
@@ -525,6 +530,20 @@ object ArchiveStore {
         val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
         val prefix = fmt.format(Date())
         loadLocked(context).mountedStamps.values.count { fmt.format(Date(it)) == prefix }
+    }
+
+    /** Updates a just-completed pending-break session's torn grade if the user marks its task Done on SessionDoneView. */
+    fun refreshPendingBreakGrade(context: Context, sessionId: String) {
+        if (sessionId.isBlank() || sessionId != Prefs.pendingBreakSessionId(context)) return
+        val entry = try { HistoryStore.allSessions(context).firstOrNull { it.id == sessionId } } catch (_: Throwable) { null } ?: return
+        val updated = try { StampSpecs.computeFreshGrade(context, entry) } catch (_: Throwable) { return }.coerceIn(1, 5)
+        synchronized(lock) {
+            val st = loadLocked(context)
+            if (st.stampedGrades.containsKey(sessionId) && st.stampedGrades[sessionId] != updated) {
+                st.stampedGrades[sessionId] = updated
+                saveLocked(context, st)
+            }
+        }
     }
 
     /** Returns the frozen grade previously stored for [sessionId], or null if never earned/frozen. */

@@ -63,16 +63,18 @@ class MainActivity : Activity() {
     private var allApps: List<Pair<String, String>> = emptyList()
     private var searchQuery = ""
     private var editingApiKey = false
-    private var focusDurationMin = 25
     private var skipNextAppRefresh = false
     private var exportIncludeApiKey = false
     private var pendingReceiptModel: ReceiptModel? = null
+    private var pendingReceiptDate: String? = null
     private var pendingReceiptShowStamps = true
     private var pendingReceiptDarkTicket = false
     private var pendingReceiptHideTask = true
     private var pendingHadithEntry: Hadith.HadithEntry? = null
+    private var pendingHadithId: Int = 0
     private var pendingHadithDarkTicket = false
     private var pendingWeeklyModel: WeeklyDigestModel? = null
+    private var pendingWeeklyAnchor: String? = null
     private var pendingWeeklyDarkTicket = false
     private var pendingWeeklyHideTask = true
     private var appsTodayMap: Map<String, AppTodayStats> = emptyMap()
@@ -91,7 +93,6 @@ class MainActivity : Activity() {
     private var grpSessionsOpen = false
     private var grpSystemOpen = false
     private var landSettingsGroup = 0 // 0=Appearance, 1=Gatekeeper, 2=Protection, 3=Sessions, 4=System
-    private var accAdvancedOpen = false
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
     private var statsNavDir = 0 // +1 push, -1 pop
@@ -143,7 +144,6 @@ class MainActivity : Activity() {
     private val pageBuiltSigs = Array(5) { "" }
     private lateinit var tabContainers: List<LinearLayout>
     private var tabBarWrapRef: FrameLayout? = null
-    private var tabBarScrimRef: View? = null
     private var tabIndicatorRef: View? = null
     private var tabCellWidthPx: Int = 0
 
@@ -194,8 +194,10 @@ class MainActivity : Activity() {
                         tickerActive = true
                         handler.postDelayed(this, 1000L)
                     } else {
-                        if (!focusModeFlow && selectedCountdownPresetId != null) {
-                            focusEndsRef?.text = focusEndLabel(focusDurationMin)
+                        if (!focusModeFlow) {
+                            val selMin = Prefs.getTemplates(this@MainActivity)
+                                .firstOrNull { !it.isFlow && it.id == selectedCountdownPresetId }?.minutes
+                            if (selMin != null) focusEndsRef?.text = focusEndLabel(selMin)
                         }
                         val delay = (60_000L - (now % 60_000L) + 250L).coerceIn(1000L, 60_250L)
                         tickerActive = true
@@ -231,7 +233,6 @@ class MainActivity : Activity() {
             currentTab = savedInstanceState.getInt(STATE_TAB, currentTab).coerceIn(0, 4)
             selectedDayIdx = savedInstanceState.getInt(STATE_DAY_IDX, selectedDayIdx).coerceIn(0, 6)
             searchQuery = savedInstanceState.getString(STATE_SEARCH, searchQuery) ?: ""
-            focusDurationMin = savedInstanceState.getInt(STATE_FOCUS_MIN, focusDurationMin).coerceIn(1, 600)
             exportIncludeApiKey = savedInstanceState.getBoolean(STATE_EXPORT_KEY, false)
             focusModeFlow = savedInstanceState.getBoolean(STATE_FOCUS_FLOW, false)
             appsFilter = savedInstanceState.getInt(STATE_APPS_FILTER, appsFilter).coerceIn(0, 2)
@@ -247,10 +248,18 @@ class MainActivity : Activity() {
             grpSessionsOpen = savedInstanceState.getBoolean(STATE_GRP_SESSIONS, false)
             grpSystemOpen = savedInstanceState.getBoolean(STATE_GRP_SYSTEM, false)
             landSettingsGroup = savedInstanceState.getInt(STATE_LAND_SETTINGS_GRP, 0).coerceIn(0, 4)
-            accAdvancedOpen = savedInstanceState.getBoolean(STATE_ACC_ADVANCED, false)
             editingApiKey = savedInstanceState.getBoolean(STATE_EDITING_API, false)
             reliefOffsetWeeks = savedInstanceState.getInt(STATE_RELIEF_OFFSET, 0).coerceAtLeast(0)
             allAppsWindow30d = savedInstanceState.getBoolean(STATE_ALL_APPS_30D, true)
+            pendingReceiptDate = savedInstanceState.getString(STATE_PENDING_RECEIPT_DATE)
+            pendingReceiptShowStamps = savedInstanceState.getBoolean(STATE_PENDING_RECEIPT_STAMPS, true)
+            pendingWeeklyAnchor = savedInstanceState.getString(STATE_PENDING_WEEKLY_ANCHOR)
+            pendingHadithId = savedInstanceState.getInt(STATE_PENDING_HADITH_ID, 0)
+            pendingReceiptDarkTicket = savedInstanceState.getBoolean(STATE_PENDING_TICKET_DARK, false)
+            pendingWeeklyDarkTicket = pendingReceiptDarkTicket
+            pendingHadithDarkTicket = pendingReceiptDarkTicket
+            pendingReceiptHideTask = savedInstanceState.getBoolean(STATE_PENDING_TICKET_HIDE_TASK, true)
+            pendingWeeklyHideTask = pendingReceiptHideTask
             savedInstanceState.getStringArrayList(STATE_STATS_STACK)?.let { saved ->
                 if (saved.isNotEmpty()) {
                     statsStack.clear()
@@ -279,7 +288,8 @@ class MainActivity : Activity() {
                 pendingReceiptOpenDate = receiptDate
             } else if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false) == true) {
                 currentTab = SETTINGS_TAB
-                accAdvancedOpen = true
+                grpSystemOpen = true
+                landSettingsGroup = 4
                 accPermissionsOpen = true
                 pendingPermissionsScroll = true
             } else if (intent?.getBooleanExtra(EXTRA_SHOW_FOCUS, false) == true) {
@@ -318,7 +328,18 @@ class MainActivity : Activity() {
                 true
             }
             ACTION_SHORTCUT_START_FLOW -> {
-                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) return true
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || Prefs.pendingBreakPlan(this) != null) {
+                    Ui.openSmooth(this, Intent(this, SessionActivity::class.java))
+                    return true
+                }
+                val lastId = Prefs.lastPresetId(this, isFlow = true)
+                val tpl = Prefs.getTemplates(this).firstOrNull { it.isFlow && it.id == lastId }
+                if (tpl != null) {
+                    FlowScenePrefs.set(this, FlowScenePrefs.fromKey(tpl.sceneStyle))
+                    Prefs.setSessionStrict(this, tpl.strictMode)
+                    Prefs.setFlowHorizonMin(this, tpl.softHorizonMin)
+                    Prefs.setSessionSound(this, if (tpl.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(this).isBlank()) SessionSound.OFF else tpl.soundKey)
+                }
                 startActivity(Intent(this, SessionActivity::class.java).apply {
                     putExtra(SessionActivity.EXTRA_START_FLOW, true)
                     putExtra(SessionActivity.EXTRA_START_TASK, Prefs.continueTask(this@MainActivity))
@@ -326,7 +347,10 @@ class MainActivity : Activity() {
                 true
             }
             ACTION_SHORTCUT_START_25 -> {
-                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) return true
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || Prefs.pendingBreakPlan(this) != null) {
+                    Ui.openSmooth(this, Intent(this, SessionActivity::class.java))
+                    return true
+                }
                 startActivity(Intent(this, SessionActivity::class.java).apply {
                     putExtra(SessionActivity.EXTRA_START_MINUTES, 25)
                     putExtra(SessionActivity.EXTRA_START_TASK, Prefs.continueTask(this@MainActivity))
@@ -334,12 +358,16 @@ class MainActivity : Activity() {
                 true
             }
             ACTION_SHORTCUT_START_LAST -> {
-                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this)) return true
+                if (Prefs.isAnySessionLive(this) || Prefs.isBreakActive(this) || Prefs.pendingBreakPlan(this) != null) {
+                    Ui.openSmooth(this, Intent(this, SessionActivity::class.java))
+                    return true
+                }
                 val lastId = Prefs.lastPresetId(this, isFlow = false)
                 val tpl = Prefs.getTemplates(this).firstOrNull { !it.isFlow && it.id == lastId }
                 if (tpl != null) {
                     SessionScenePrefs.set(this, SessionScenePrefs.fromKey(tpl.sceneStyle))
                     Prefs.setSessionStrict(this, tpl.strictMode)
+                    Prefs.setSessionSound(this, if (tpl.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(this).isBlank()) SessionSound.OFF else tpl.soundKey)
                     startActivity(Intent(this, SessionActivity::class.java).apply {
                         putExtra(SessionActivity.EXTRA_START_MINUTES, tpl.minutes)
                         putExtra(SessionActivity.EXTRA_START_TASK, Prefs.continueTask(this@MainActivity))
@@ -358,7 +386,6 @@ class MainActivity : Activity() {
         outState.putInt(STATE_TAB, currentTab)
         outState.putInt(STATE_DAY_IDX, selectedDayIdx)
         outState.putString(STATE_SEARCH, searchQuery)
-        outState.putInt(STATE_FOCUS_MIN, focusDurationMin)
         outState.putBoolean(STATE_EXPORT_KEY, exportIncludeApiKey)
         outState.putBoolean(STATE_FOCUS_FLOW, focusModeFlow)
         outState.putInt(STATE_APPS_FILTER, appsFilter)
@@ -374,10 +401,15 @@ class MainActivity : Activity() {
         outState.putBoolean(STATE_GRP_SESSIONS, grpSessionsOpen)
         outState.putBoolean(STATE_GRP_SYSTEM, grpSystemOpen)
         outState.putInt(STATE_LAND_SETTINGS_GRP, landSettingsGroup)
-        outState.putBoolean(STATE_ACC_ADVANCED, accAdvancedOpen)
         outState.putBoolean(STATE_EDITING_API, editingApiKey)
         outState.putInt(STATE_RELIEF_OFFSET, reliefOffsetWeeks)
         outState.putBoolean(STATE_ALL_APPS_30D, allAppsWindow30d)
+        outState.putString(STATE_PENDING_RECEIPT_DATE, pendingReceiptDate)
+        outState.putBoolean(STATE_PENDING_RECEIPT_STAMPS, pendingReceiptShowStamps)
+        outState.putString(STATE_PENDING_WEEKLY_ANCHOR, pendingWeeklyAnchor)
+        outState.putInt(STATE_PENDING_HADITH_ID, pendingHadithId)
+        outState.putBoolean(STATE_PENDING_TICKET_DARK, pendingReceiptDarkTicket || pendingWeeklyDarkTicket || pendingHadithDarkTicket)
+        outState.putBoolean(STATE_PENDING_TICKET_HIDE_TASK, pendingReceiptHideTask && pendingWeeklyHideTask)
         outState.putStringArrayList(STATE_STATS_STACK, ArrayList(statsStack.map { s ->
             when (s) {
                 is StatsScreen.Overview -> "o"
@@ -460,7 +492,8 @@ class MainActivity : Activity() {
             return
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_PERMISSIONS, false)) {
-            accAdvancedOpen = true
+            grpSystemOpen = true
+            landSettingsGroup = 4
             accPermissionsOpen = true
             pendingPermissionsScroll = true
             selectTab(SETTINGS_TAB, smooth = false)
@@ -558,8 +591,11 @@ class MainActivity : Activity() {
                 safeTarget,
                 onRequestSaveWeekly = { weeklyModel, darkTicket, hideTask ->
                     pendingWeeklyModel = weeklyModel
+                    pendingWeeklyAnchor = weeklyModel.endDate
                     pendingWeeklyDarkTicket = darkTicket
+                    pendingReceiptDarkTicket = darkTicket
                     pendingWeeklyHideTask = hideTask
+                    pendingReceiptHideTask = hideTask
                     val safeEnd = Ui.safeFileToken(weeklyModel.endDate, "digest")
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -584,9 +620,11 @@ class MainActivity : Activity() {
                 }
             ) { model, showStamps, darkTicket, hideTask ->
                 pendingReceiptModel = model
+                pendingReceiptDate = model.date
                 pendingReceiptShowStamps = showStamps
                 pendingReceiptDarkTicket = darkTicket
                 pendingReceiptHideTask = hideTask
+                pendingWeeklyHideTask = hideTask
                 val safeDate = Ui.safeFileToken(model.date, "receipt")
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -606,7 +644,9 @@ class MainActivity : Activity() {
         trackDialog(
             HadithTicket.showReadingDialog(this, entry) { item, darkTicket ->
                 pendingHadithEntry = item
+                pendingHadithId = item.id
                 pendingHadithDarkTicket = darkTicket
+                pendingReceiptDarkTicket = darkTicket
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "image/png"
@@ -622,11 +662,17 @@ class MainActivity : Activity() {
     }
 
     private fun handleHadithSave(uri: Uri) {
-        val entry = pendingHadithEntry ?: return
+        val entrySnap = pendingHadithEntry
+        val savedId = pendingHadithId
         val darkTicket = pendingHadithDarkTicket
         val appCtx = applicationContext
         Thread {
-            val res = HadithTicket.savePngToUri(appCtx, uri, entry, darkTicket)
+            val entry = entrySnap ?: if (savedId > 0) Hadith.entries(appCtx).firstOrNull { it.id == savedId } else null
+            val res = if (entry != null) {
+                HadithTicket.savePngToUri(appCtx, uri, entry, darkTicket)
+            } else {
+                Result.failure(IllegalStateException("Hadith data unavailable."))
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 res.onSuccess {
@@ -645,12 +691,19 @@ class MainActivity : Activity() {
     }
 
     private fun handleReceiptSave(uri: Uri) {
-        val model = pendingReceiptModel ?: return
+        val modelSnap = pendingReceiptModel
+        val savedDate = pendingReceiptDate
         val shSt = pendingReceiptShowStamps
         val dkTicket = pendingReceiptDarkTicket
+        val hideTask = pendingReceiptHideTask
         val appCtx = applicationContext
         Thread {
-            val res = DailyReceipt.savePngToUri(appCtx, uri, model, shSt, dkTicket, pendingReceiptHideTask)
+            val model = modelSnap ?: savedDate?.let { try { DailyReceipt.buildModel(appCtx, it) } catch (_: Throwable) { null } }
+            val res = if (model != null) {
+                DailyReceipt.savePngToUri(appCtx, uri, model, shSt, dkTicket, hideTask)
+            } else {
+                Result.failure(IllegalStateException("Receipt data unavailable."))
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 res.onSuccess {
@@ -669,11 +722,18 @@ class MainActivity : Activity() {
     }
 
     private fun handleWeeklyReceiptSave(uri: Uri) {
-        val model = pendingWeeklyModel ?: return
+        val modelSnap = pendingWeeklyModel
+        val savedAnchor = pendingWeeklyAnchor
         val dkTicket = pendingWeeklyDarkTicket
+        val hideTask = pendingWeeklyHideTask
         val appCtx = applicationContext
         Thread {
-            val res = WeeklyDigest.savePngToUri(appCtx, uri, model, dkTicket, pendingWeeklyHideTask)
+            val model = modelSnap ?: savedAnchor?.let { try { WeeklyDigest.buildModel(appCtx, it) } catch (_: Throwable) { null } }
+            val res = if (model != null) {
+                WeeklyDigest.savePngToUri(appCtx, uri, model, dkTicket, hideTask)
+            } else {
+                Result.failure(IllegalStateException("Weekly digest data unavailable."))
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 res.onSuccess {
@@ -763,6 +823,7 @@ class MainActivity : Activity() {
                     }
                     restoredDialog.show()
                     trackDialog(restoredDialog)
+                    AwarenessWidgets.refreshAll(this)
                     invalidateAllPages()
                     refreshTab()
                 }.onFailure { err ->
@@ -1109,7 +1170,6 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
         // Kept null/hidden: real DST_IN alpha mask replaces solid Ui.BG band over radial circadian glow.
-        tabBarScrimRef = null
 
         val tabBarWrap = FrameLayout(this).apply {
             setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 14))
@@ -1384,6 +1444,10 @@ class MainActivity : Activity() {
                 listOf(
                     TAB_LAYOUT_REV,
                     themeKey,
+                    Prefs.getApiKey(this).length >= 10,
+                    Prefs.getName(this),
+                    Prefs.dailyGoalMinutes(this),
+                    IconThemeSwitcher.current(this).key,
                     permsReady,
                     permsTotal,
                     AppPermissions.dndPolicyState(this).name,
@@ -1508,7 +1572,6 @@ class MainActivity : Activity() {
         Ui.applyImeBottomPadding(scroll) { imeVisible ->
             val vis = if (imeVisible) View.GONE else View.VISIBLE
             tabBarWrapRef?.visibility = vis
-            tabBarScrimRef?.visibility = vis
         }
         return scroll to body
     }
@@ -1538,14 +1601,17 @@ class MainActivity : Activity() {
 
         // الجزء العلوي الثابت: الهيدر + الدائرة + سطر الإحصاء + زرار Start Focus Session.
         val cfg = resources.configuration
-        val compactHeight = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
-            cfg.screenHeightDp < 600
+        val isLandToday = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val compactHeight = !isLandToday && cfg.screenHeightDp < 600
         val padH = Ui.dimenPx(act, R.dimen.screen_pad_h)
 
         val pinnedTop = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            val hPad = if (compactHeight) 0 else padH
-            setPadding(hPad, Ui.dp(act, if (compactHeight) 4 else 12), hPad, Ui.dp(act, if (compactHeight) 14 else 10))
+            when {
+                isLandToday -> setPadding(0, Ui.dp(act, 4), 0, Ui.dp(act, 84))
+                compactHeight -> setPadding(0, Ui.dp(act, 4), 0, Ui.dp(act, 14))
+                else -> setPadding(padH, Ui.dp(act, 12), padH, Ui.dp(act, 10))
+            }
         }
 
         val header = LinearLayout(act).apply {
@@ -1565,7 +1631,7 @@ class MainActivity : Activity() {
             addView(Ui.singleLineEllipsize(TextView(act).apply {
                 text = Ui.timeGreeting(name)
                 typeface = Ui.SERIF
-                textSize = 25f
+                textSize = if (isLandToday) 20f else 25f
                 setTextColor(Ui.TEXT)
                 setPadding(0, Ui.dp(act, 1), 0, 0)
             }))
@@ -1579,13 +1645,18 @@ class MainActivity : Activity() {
             )
         }, LinearLayout.LayoutParams(Ui.dp(act, 44), Ui.dp(act, 44)))
         pinnedTop.addView(header)
+        if (isLandToday) pinnedTop.addView(View(act), LinearLayout.LayoutParams(1, 0, 1f))
 
-        val ringSize = Ui.dp(act, if (compactHeight) 136 else 180)
+        val ringSize = when {
+            isLandToday -> (Ui.usableHeightPx(act) - Ui.dp(act, 232)).coerceIn(Ui.dp(act, 72), Ui.dp(act, 128))
+            compactHeight -> Ui.dp(act, 136)
+            else -> Ui.dp(act, 180)
+        }
         val ringFrame = FrameLayout(act).apply {
             layoutParams = LinearLayout.LayoutParams(ringSize, ringSize).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = Ui.dp(act, 4)
-                bottomMargin = Ui.dp(act, 8)
+                topMargin = Ui.dp(act, if (isLandToday) 2 else 4)
+                bottomMargin = Ui.dp(act, if (isLandToday) 4 else 8)
             }
         }
         val ring = RingMeterView(act)
@@ -1596,10 +1667,16 @@ class MainActivity : Activity() {
         val pctRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            val pctSp = when {
+                isLandToday && ringSize < Ui.dp(act, 92) -> 22f
+                isLandToday -> 28f
+                compactHeight -> 34f
+                else -> 44f
+            }
             val pctNumberTv = Ui.noBreak(TextView(act).apply {
                 text = pct.toString()
                 typeface = Ui.SERIF
-                textSize = if (compactHeight) 34f else 44f
+                textSize = pctSp
                 setTextColor(if (isZeroFocus) Ui.MUTED else Ui.TEXT)
                 alpha = if (isZeroFocus) 0.62f else 1f
                 includeFontPadding = false
@@ -1609,10 +1686,10 @@ class MainActivity : Activity() {
             addView(Ui.noBreak(TextView(act).apply {
                 text = "%"
                 typeface = Ui.SERIF
-                textSize = if (compactHeight) 16f else 20f
+                textSize = if (isLandToday) 13f else if (compactHeight) 16f else 20f
                 setTextColor(if (isZeroFocus) Ui.DIM else Ui.SAGE)
                 alpha = if (isZeroFocus) 0.62f else 1f
-                setPadding(Ui.dp(act, 2), Ui.dp(act, 5), 0, 0)
+                setPadding(Ui.dp(act, 2), Ui.dp(act, if (isLandToday) 3 else 5), 0, 0)
             }))
         }
 
@@ -1620,7 +1697,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             addView(pctRow)
-            addView(Ui.noBreak(TextView(act).apply {
+            addView(Ui.fitSingleLine(TextView(act).apply {
                 text = when {
                     pct >= 100 -> "Goal reached"
                     isZeroFocus -> "${Ui.formatDuration(goalMin)} goal"
@@ -1630,8 +1707,8 @@ class MainActivity : Activity() {
                 textSize = 11.5f
                 setTextColor(if (pct >= 100) Ui.GREEN else Ui.MUTED)
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(act, 5), 0, 0)
-            }))
+                setPadding(Ui.dp(act, 4), Ui.dp(act, if (isLandToday) 2 else 5), Ui.dp(act, 4), 0)
+            }, 8, 11))
         }
         ringFrame.addView(
             centerBox,
@@ -1716,9 +1793,9 @@ class MainActivity : Activity() {
             }
         }
         sessionCtaTextRef = sessionBtn.getChildAt(1) as? TextView
-        pinnedTop.addView(sessionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 52)))
+        if (isLandToday) pinnedTop.addView(View(act), LinearLayout.LayoutParams(1, 0, 1f))
+        pinnedTop.addView(sessionBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, if (isLandToday) 44 else 52)))
 
-        val isLandToday = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         if (!isLandToday && !compactHeight) {
             outer.addView(pinnedTop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
@@ -1772,7 +1849,8 @@ class MainActivity : Activity() {
                 isClickable = true
                 setOnClickListener {
                     IconAnim.tapBounce(this)
-                    accAdvancedOpen = true
+                    grpSystemOpen = true
+                    landSettingsGroup = 4
                     accPermissionsOpen = true
                     selectTab(SETTINGS_TAB, smooth = false)
                     scrollToPermissions()
@@ -2353,6 +2431,7 @@ class MainActivity : Activity() {
                 Ui.SAGE_BORDER
             ) {
                 trackDialog(Ui.showGoalEditorDialog(act) {
+                    AwarenessWidgets.refreshAll(act)
                     invalidatePage(TODAY_TAB)
                     invalidatePage(STATS_TAB)
                     rebuildPage(STATS_TAB)
@@ -3164,6 +3243,15 @@ class MainActivity : Activity() {
             this.adapter = adapter
             itemAnimator = null
             setHasFixedSize(false)
+            if (isLandApps) {
+                addItemDecoration(object : RecyclerView.ItemDecoration() {
+                    override fun getItemOffsets(outRect: android.graphics.Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                        val spanIdx = (view.layoutParams as? androidx.recyclerview.widget.GridLayoutManager.LayoutParams)?.spanIndex ?: 0
+                        val halfGap = Ui.dp(act, 5)
+                        outRect.set(if (spanIdx == 0) 0 else halfGap, 0, if (spanIdx == 1) 0 else halfGap, Ui.dp(act, 8))
+                    }
+                })
+            }
             isVerticalScrollBarEnabled = false
             clipToPadding = false
             setPadding(0, 0, 0, Ui.dp(act, 108))
@@ -3264,6 +3352,7 @@ class MainActivity : Activity() {
         emptyTv?.visibility = View.GONE
         recycler?.visibility = View.VISIBLE
         val nowMs = System.currentTimeMillis()
+        val isLandApps = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val lastIdx = filtered.lastIndex
         val rows = filtered.mapIndexed { idx, (label, pkg) ->
             val isProtected = selectedPackages.contains(pkg)
@@ -3282,7 +3371,7 @@ class MainActivity : Activity() {
                 "" to Ui.DIM
             }
             val posKind = when {
-                filtered.size == 1 -> 3
+                isLandApps || filtered.size == 1 -> 3
                 idx == 0 -> 1
                 idx == lastIdx -> 2
                 else -> 0
@@ -3670,7 +3759,6 @@ class MainActivity : Activity() {
                     selectedFlowPresetId = savedId
                 } else {
                     selectedCountdownPresetId = savedId
-                    focusDurationMin = finalMin
                 }
                 Prefs.setLastPresetId(act, isFlow, savedId)
                 dialog.dismiss()
@@ -3856,7 +3944,7 @@ class MainActivity : Activity() {
             setPadding(0, Ui.dp(act, 4), 0, Ui.dp(act, 2))
         })
         val endsTv = Ui.singleLineEllipsize(TextView(act).apply { typeface = Ui.SANS; textSize = 12f; setTextColor(Ui.MUTED); gravity = Gravity.CENTER })
-        val pillsRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, Ui.dp(act, 10), 0, 0) }
+        val pillsRow = WrapLayout(act, Ui.dp(act, 7), Ui.dp(act, 7)).apply { setPadding(0, Ui.dp(act, 10), 0, 0) }
         heroCard.addView(heroCaps); heroCard.addView(heroTv); heroCard.addView(endsTv); heroCard.addView(pillsRow)
 
         lateinit var refreshFocusUi: () -> Unit
@@ -3966,8 +4054,8 @@ class MainActivity : Activity() {
                 heroCard.background = Ui.cardBg(act, sceneTintFor(flow, sel.sceneStyle), 16, Ui.SAGE_BORDER)
                 heroCaps.text = sel.name
                 if (flow) { heroTv.text = "\u221E"; endsTv.text = "Counts up from 00:00 \u2014 finish whenever ready"; focusEndsRef = null }
-                else { focusDurationMin = sel.minutes; heroTv.text = Ui.formatDuration(sel.minutes); endsTv.text = focusEndLabel(sel.minutes); focusEndsRef = endsTv }
-                pillsRow.addView(metaPill("Scene \u00B7 ${sceneLabelFor(flow, sel.sceneStyle)}"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = Ui.dp(act, 7) })
+                else { heroTv.text = Ui.formatDuration(sel.minutes); endsTv.text = focusEndLabel(sel.minutes); focusEndsRef = endsTv }
+                pillsRow.addView(metaPill("Scene \u00B7 ${sceneLabelFor(flow, sel.sceneStyle)}"))
                 pillsRow.addView(metaPill("Sound \u00B7 ${SessionSound.label(act, sel.soundKey)}"))
                 pillsRow.visibility = View.VISIBLE
             } else {
@@ -4093,7 +4181,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = if (expanded) View.VISIBLE else View.GONE
             alpha = if (expanded) 1f else 0f
-            setPadding(Ui.dp(act, 16), Ui.dp(act, 4), Ui.dp(act, 16), Ui.dp(act, 16))
+            setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 10), Ui.dp(act, 14))
         }
         val bodyDivider = View(act).apply {
             setBackgroundColor(Ui.LINE)
@@ -4298,6 +4386,30 @@ class MainActivity : Activity() {
             addView(Ui.toggleSwitch(act, Prefs.isKeepFocusDarkEnabled(act)) { on ->
                 Prefs.setKeepFocusDarkEnabled(act, on)
             })
+        })
+        appearanceCard.addView(Ui.divider(act, 12))
+        val curIconMode = IconThemeSwitcher.current(act)
+        appearanceCard.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(act).apply { text = "App icon"; typeface = Ui.SANS_MEDIUM; textSize = 12.5f; setTextColor(Ui.TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            AppIconMode.values().forEachIndexed { idx, mode ->
+                val active = curIconMode == mode
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = mode.label; typeface = Ui.SANS_MEDIUM; textSize = 11.5f
+                    setTextColor(if (active) Ui.CTA_FG else Ui.MUTED)
+                    background = Ui.roundRect(if (active) Ui.CTA_BG else Ui.SURFACE_2, Ui.dpf(act, 99f))
+                    setPadding(Ui.dp(act, 10), Ui.dp(act, 5), Ui.dp(act, 10), Ui.dp(act, 5))
+                    isClickable = true
+                    setOnClickListener {
+                        if (curIconMode != mode) {
+                            IconAnim.tapBounce(this)
+                            IconThemeSwitcher.apply(act, mode)
+                            Toast.makeText(act, "App icon: ${mode.label}", Toast.LENGTH_SHORT).show()
+                            rebuildSettingsPreservingScroll()
+                        }
+                    }
+                }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (idx < 2) marginEnd = Ui.dp(act, 5) })
+            }
         })
         appearanceCard.addView(Ui.divider(act, 12))
         appearanceCard.addView(LinearLayout(act).apply {
@@ -4560,42 +4672,64 @@ class MainActivity : Activity() {
         guardCard.addView(Ui.capsLabel(act, "Scheduled Curfew Windows", Ui.MUTED, 9.5f))
         val windows = Prefs.guardWindows(act).toMutableList()
         windows.forEachIndexed { wIdx, win ->
-            val rangeBtn = Ui.noBreak(TextView(act).apply {
-                text = String.format(Locale.US, "%02d:%02d\u2013%02d:%02d", win.startHour, win.startMin, win.endHour, win.endMin)
+            lateinit var rangeBtn: TextView
+            rangeBtn = Ui.noBreak(TextView(act).apply {
+                text = "${Ui.formatTimeOfDay(win.startHour, win.startMin)}\u2013${Ui.formatTimeOfDay(win.endHour, win.endMin)}"
                 typeface = Ui.MONO; textSize = 10f; setTextColor(Ui.SAGE)
                 background = Ui.roundRect(Ui.SAGE_SOFT, Ui.dpf(act, 99f), Ui.SAGE_BORDER, Ui.dp(act, 1).coerceAtLeast(1))
                 setPadding(Ui.dp(act, 9), Ui.dp(act, 4), Ui.dp(act, 9), Ui.dp(act, 4))
                 isClickable = true
-                setOnClickListener {
-                    TimePickerDialog(act, { _, sh, sm ->
-                        TimePickerDialog(act, { _, eh, em ->
+                fun openPickers() {
+                    val is24 = Prefs.is24HourClock(act)
+                    val p1 = TimePickerDialog(act, { _, sh, sm ->
+                        val p2 = TimePickerDialog(act, { _, eh, em ->
                             windows[wIdx] = windows[wIdx].copy(startHour = sh, startMin = sm, endHour = eh, endMin = em)
                             Prefs.saveGuardWindows(act, windows)
-                            text = String.format(Locale.US, "%02d:%02d\u2013%02d:%02d", sh, sm, eh, em)
-                        }, windows[wIdx].endHour, windows[wIdx].endMin, true).show()
-                    }, windows[wIdx].startHour, windows[wIdx].startMin, true).show()
+                            rangeBtn.text = "${Ui.formatTimeOfDay(sh, sm)}\u2013${Ui.formatTimeOfDay(eh, em)}"
+                        }, windows[wIdx].endHour, windows[wIdx].endMin, is24)
+                        p2.show()
+                        trackDialog(p2)
+                    }, windows[wIdx].startHour, windows[wIdx].startMin, is24)
+                    p1.show()
+                    trackDialog(p1)
+                }
+                setOnClickListener {
+                    val activeNow = Prefs.activeGuardWindowNow(act)
+                    if (windows[wIdx].enabled && activeNow?.label == windows[wIdx].label) {
+                        UnblockChallenge.request(
+                            act, windows[wIdx].label, onPassed = { openPickers() },
+                            eyebrow = "Guard setting", title = "Edit active ${windows[wIdx].label}",
+                            description = "Changing an active curfew window has to be confirmed by hand.", confirmLabel = "Edit"
+                        )
+                    } else openPickers()
                 }
             })
             guardCard.addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, Ui.dp(act, 8), 0, 0)
-                addView(TextView(act).apply { text = win.label; typeface = Ui.SANS_MEDIUM; textSize = 12.5f; setTextColor(Ui.TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(act).apply { text = win.label; typeface = Ui.SANS_MEDIUM; textSize = 12.5f; setTextColor(Ui.TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(act, 6) })
                 addView(rangeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = Ui.dp(act, 8) })
                 addView(Ui.toggleSwitch(act, win.enabled) { on ->
-                    windows[wIdx] = windows[wIdx].copy(enabled = on)
-                    Prefs.saveGuardWindows(act, windows)
+                    if (on) {
+                        windows[wIdx] = windows[wIdx].copy(enabled = true)
+                        Prefs.saveGuardWindows(act, windows)
+                    } else {
+                        UnblockChallenge.request(
+                            act, windows[wIdx].label,
+                            onPassed = { windows[wIdx] = windows[wIdx].copy(enabled = false); Prefs.saveGuardWindows(act, windows) },
+                            onClosed = { rebuildSettingsPreservingScroll() },
+                            eyebrow = "Guard setting", title = "Turn off ${windows[wIdx].label}",
+                            description = "Weakening a guard setting has to be confirmed by hand.", confirmLabel = "Turn off"
+                        )
+                    }
                 })
             })
         }
 
         gProtection.addView(guardCard, cardLp(14))
 
-        val advBadgeText = when {
-            permsReady < permsTotal -> "Perms $permsReady/$permsTotal"
-            Prefs.getApiKey(act).length < 10 -> "No API key"
-            else -> "System"
-        }
-        val advBadgeView = if (permsReady < permsTotal || Prefs.getApiKey(act).length < 10) {
+        val advBadgeText = if (permsReady < permsTotal) "Perms $permsReady/$permsTotal" else "System"
+        val advBadgeView = if (permsReady < permsTotal) {
             Ui.statusBadge(act, advBadgeText, false)
         } else {
             neutralPillBadge(advBadgeText)
@@ -4799,12 +4933,12 @@ class MainActivity : Activity() {
                 row.addView(LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, 0, Ui.dp(act, 8), 0)
-                    addView(Ui.singleLineEllipsize(TextView(act).apply {
+                    addView(TextView(act).apply {
                         text = title
                         typeface = Ui.SANS_MEDIUM
                         textSize = 13.5f
                         setTextColor(Ui.TEXT)
-                    }))
+                    })
                     addView(TextView(act).apply {
                         text = desc
                         typeface = Ui.SANS
@@ -4857,12 +4991,12 @@ class MainActivity : Activity() {
                 row.addView(LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, 0, Ui.dp(act, 8), 0)
-                    addView(Ui.singleLineEllipsize(TextView(act).apply {
+                    addView(TextView(act).apply {
                         text = title
                         typeface = Ui.SANS_MEDIUM
                         textSize = 13.5f
                         setTextColor(Ui.TEXT)
-                    }))
+                    })
                     addView(TextView(act).apply {
                         text = desc
                         typeface = Ui.SANS
@@ -5104,12 +5238,12 @@ class MainActivity : Activity() {
                     }
                 }
                 GatekeeperTone.values().forEachIndexed { idx, t ->
-                    val tv = Ui.noBreak(TextView(act).apply {
+                    val tv = Ui.fitSingleLine(TextView(act).apply {
                         text = t.label; typeface = Ui.SANS_MEDIUM; textSize = 11f; gravity = Gravity.CENTER
                         setPadding(Ui.dp(act, 8), Ui.dp(act, 6), Ui.dp(act, 8), Ui.dp(act, 6))
                         isClickable = true
                         setOnClickListener { curTone = t; Prefs.setGatekeeperTone(act, t); styleTones() }
-                    })
+                    }, 8, 11)
                     toneChips.add(t to tv)
                     toneRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 2) marginEnd = Ui.dp(act, 6) })
                 }
@@ -5132,12 +5266,12 @@ class MainActivity : Activity() {
                     }
                 }
                 GatekeeperLanguage.values().forEachIndexed { idx, l ->
-                    val tv = Ui.noBreak(TextView(act).apply {
+                    val tv = Ui.fitSingleLine(TextView(act).apply {
                         text = l.label; typeface = Ui.SANS_MEDIUM; textSize = 11f; gravity = Gravity.CENTER
                         setPadding(Ui.dp(act, 8), Ui.dp(act, 6), Ui.dp(act, 8), Ui.dp(act, 6))
                         isClickable = true
                         setOnClickListener { curLang = l; Prefs.setGatekeeperLang(act, l); styleLangs() }
-                    })
+                    }, 8, 11)
                     langChips.add(l to tv)
                     langRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 2) marginEnd = Ui.dp(act, 6) })
                 }
@@ -5365,6 +5499,10 @@ class MainActivity : Activity() {
                 addView(detailScroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.70f))
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             selectGroup(landSettingsGroup, animate = false)
+            Ui.applyImeBottomPadding(root) { imeVisible ->
+                val vis = if (imeVisible) View.GONE else View.VISIBLE
+                tabBarWrapRef?.visibility = vis
+            }
             setPageView(SETTINGS_TAB, root)
         } else {
             val states = booleanArrayOf(grpAppearanceOpen, grpGatekeeperOpen, grpProtectionOpen, grpSessionsOpen, grpSystemOpen)
@@ -5432,7 +5570,6 @@ class MainActivity : Activity() {
         private const val STATE_TAB = "main_tab"
         private const val STATE_DAY_IDX = "main_day_idx"
         private const val STATE_SEARCH = "main_search"
-        private const val STATE_FOCUS_MIN = "main_focus_min"
         private const val STATE_EXPORT_KEY = "main_export_include_key"
         private const val STATE_FOCUS_FLOW = "main_focus_flow"
         private const val STATE_APPS_FILTER = "state_apps_filter"
@@ -5448,11 +5585,16 @@ class MainActivity : Activity() {
         private const val STATE_GRP_SESSIONS = "main_grp_sessions"
         private const val STATE_GRP_SYSTEM = "main_grp_system"
         private const val STATE_LAND_SETTINGS_GRP = "main_land_settings_grp"
-        private const val STATE_ACC_ADVANCED = "main_acc_advanced"
         private const val STATE_EDITING_API = "main_editing_api"
         private const val STATE_RELIEF_OFFSET = "main_relief_offset"
         private const val STATE_ALL_APPS_30D = "main_all_apps_30d"
         private const val STATE_STATS_STACK = "main_stats_stack"
+        private const val STATE_PENDING_RECEIPT_DATE = "main_pending_receipt_date"
+        private const val STATE_PENDING_RECEIPT_STAMPS = "main_pending_receipt_stamps"
+        private const val STATE_PENDING_WEEKLY_ANCHOR = "main_pending_weekly_anchor"
+        private const val STATE_PENDING_HADITH_ID = "main_pending_hadith_id"
+        private const val STATE_PENDING_TICKET_DARK = "main_pending_ticket_dark"
+        private const val STATE_PENDING_TICKET_HIDE_TASK = "main_pending_ticket_hide_task"
         private const val PAYLOAD_ICON = "payload_icon"
 
     }

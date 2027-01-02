@@ -2,6 +2,15 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.30 - 2027-01-02
+- The home widgets now refresh whenever the app changes state, not only when a session ends: starting, pausing, ending, a break beginning or finishing, and the countdown being parked all push an update, so a widget is never showing yesterday's number.
+- Three widget layouts were re-padded: the awareness card, the pulse card and the week card line up their text the same way at every cell size.
+- The session clock fits itself to the width it has, measuring the text and shrinking only when it would overflow, so long times no longer clip in landscape.
+- A break that ended while the app was in the background is settled as soon as the block screen or the session comes back, instead of waiting for the next resume.
+- The archive grades pending breaks from the data it has now rather than a cached grade, so a finished break shows the right grade on the first look.
+- Pending dispatch state survives a restart: the weekly digest anchor, the receipt date and stamps, the hadith of the day, and the ticket's hide and dark choices are remembered while the envelope is being prepared.
+- Dialogs opened by the session are tracked and closed with it, and the parked-thought dialog is kept as a single instance instead of stacking.
+- The daily cue line clears itself with the day it belongs to, and the guard window chips say plainly which window they turn off.
 ## 7.6.29 - 2027-01-02
 - Settings is five groups instead of one long page: Appearance, Gatekeeper, Protection, Sessions, System. Each opens on its own, carries a one-word badge for its state, and every setting that was there before is still there, in the group it belongs to.
 - In landscape Settings is a rail of those five names with the chosen group's cards beside it, so nothing needs scrolling past.

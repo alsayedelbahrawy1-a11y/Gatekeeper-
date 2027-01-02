@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -213,13 +214,24 @@ object MonthlyPlates {
         })
         card.addView(Ui.creamButton(context, "Done") { dlg.dismiss() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(context, 46)))
 
+        val scroller = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
         val wrap = FrameLayout(context).apply {
             setPadding(Ui.dp(context, 20), 0, Ui.dp(context, 20), 0)
-            addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroller, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         dlg.setContentView(wrap)
         dlg.show()
-        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        ArchiveActivity.trackIfOwned(context, dlg)
+        val act = context as? android.app.Activity
+        if (act != null) {
+            Ui.applyDialogSafeArea(act, dlg, wrap, scroller, 18, 12)
+        } else {
+            dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        Ui.animateDialogIn(card)
     }
 }
 

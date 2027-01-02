@@ -194,6 +194,7 @@ class ReceiptAlarmReceiver : BroadcastReceiver() {
             try {
                 ReceiptAlarm.postNow(app)
                 ReceiptAlarm.scheduleNext(app)
+                AwarenessWidgets.refreshAll(app)
             } catch (_: Throwable) {
             } finally {
                 finish()

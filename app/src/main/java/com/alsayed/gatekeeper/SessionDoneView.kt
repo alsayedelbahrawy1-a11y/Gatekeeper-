@@ -227,13 +227,24 @@ class SessionDoneView(
         }
         val appsChip = pillChip(activity, "Apps locked")
 
-        val chipsRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(breakChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)).apply {
-                marginEnd = Ui.dp(activity, 8)
-            })
-            addView(appsChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)))
+        val chipsRow: View = if (isLandscape) {
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                Ui.fitSingleLine(breakLabelTv, 9, 12)
+                Ui.fitSingleLine(appsChip, 9, 12)
+                addView(breakChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)).apply {
+                    marginEnd = Ui.dp(activity, 8)
+                })
+                addView(appsChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30)))
+            }
+        } else {
+            WrapLayout(activity, Ui.dp(activity, 8), Ui.dp(activity, 8)).apply {
+                breakChip.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30))
+                appsChip.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30))
+                addView(breakChip)
+                addView(appsChip)
+            }
         }
 
         val markColorMode = if (darkMode) MeridianColorMode.DARK else MeridianColorMode.LIGHT
@@ -413,9 +424,10 @@ class SessionDoneView(
                 taskPanel.addView(nextTaskInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = Ui.dp(activity, 9)
                 })
+                val landPanelW = minOf(Ui.dp(activity, 440), (Ui.usableWidthPx(activity) * 0.68f).roundToInt().coerceAtLeast(Ui.dp(activity, 240)))
                 heroBlock.addView(
                     taskPanel,
-                    LinearLayout.LayoutParams(Ui.dp(activity, 440), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    LinearLayout.LayoutParams(landPanelW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                         topMargin = Ui.dp(activity, 10)
                     }
                 )

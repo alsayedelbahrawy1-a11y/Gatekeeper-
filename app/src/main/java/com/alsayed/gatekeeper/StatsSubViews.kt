@@ -208,13 +208,14 @@ object StatsSubViews {
         val scroll = ScrollView(ctx).apply {
             isVerticalScrollBarEnabled = false
         }
+        val padH = Ui.dimenPx(ctx, R.dimen.screen_pad_h)
         val body = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(
-                Ui.dp(ctx, 20),
+                padH,
                 Ui.dp(ctx, 14),
-                Ui.dp(ctx, 20),
+                padH,
                 Ui.dp(ctx, 108)
             )
         }
@@ -283,19 +284,19 @@ object StatsSubViews {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(ctx, Ui.SURFACE, 18)
             setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 14), Ui.dp(ctx, 16), Ui.dp(ctx, 14))
-            addView(Ui.noBreak(TextView(ctx).apply {
+            addView(Ui.fitSingleLine(TextView(ctx).apply {
                 text = value
                 typeface = Ui.SERIF
                 textSize = 26f
                 setTextColor(color)
-            }))
-            addView(Ui.noBreak(TextView(ctx).apply {
+            }, 18, 26))
+            addView(Ui.fitSingleLine(TextView(ctx).apply {
                 text = label
                 typeface = Ui.SANS
                 textSize = 11.5f
                 setTextColor(Ui.MUTED)
                 setPadding(0, Ui.dp(ctx, 4), 0, 0)
-            }))
+            }, 9, 12))
         }
     }
 
@@ -312,7 +313,8 @@ object StatsSubViews {
 
     private fun formatTimeNice(ts: Long): String {
         return try {
-            SimpleDateFormat("MMM d \u00B7 h:mm a", Locale.US).format(Date(ts))
+            val pattern = if (Ui.use24HourClock) "MMM d \u00B7 HH:mm" else "MMM d \u00B7 h:mm a"
+            SimpleDateFormat(pattern, Locale.US).format(Date(ts))
         } catch (_: Throwable) {
             ""
         }
@@ -706,7 +708,7 @@ object StatsSubViews {
             }
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             AppFriction.values().forEachIndexed { idx, tier ->
-                val tv = Ui.noBreak(TextView(ctx).apply {
+                val tv = Ui.fitSingleLine(TextView(ctx).apply {
                     text = tier.label
                     typeface = Ui.SANS_MEDIUM
                     textSize = 11f
@@ -719,7 +721,7 @@ object StatsSubViews {
                         styleChips()
                         onChangeFriction(tier)
                     }
-                })
+                }, 8, 11)
                 chipViews.add(tier to tv)
                 row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (idx < AppFriction.values().lastIndex) marginEnd = Ui.dp(ctx, 6)
@@ -850,12 +852,12 @@ object StatsSubViews {
                 logRowsHolder.addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(Ui.noBreak(TextView(ctx).apply {
+                    addView(Ui.singleLineEllipsize(TextView(ctx).apply {
                         text = formatTimeNice(entry.timestamp)
                         typeface = Ui.SANS
                         textSize = 11.5f
                         setTextColor(Ui.DIM)
-                    }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(ctx, 6) })
                     if (isYes && !entry.emergency && entry.outcome.isNotBlank()) {
                         val (oTxt, oColor, oBg) = when (entry.outcome) {
                             HistoryStore.OUTCOME_DONE -> Triple("Done \u2713", Ui.GREEN, if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#1A2719"))

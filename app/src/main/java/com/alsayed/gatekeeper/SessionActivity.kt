@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextPaint
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -49,6 +50,7 @@ class SessionActivity : Activity() {
     private var breakFinishedUiShown = false
     private var sceneView: SessionSceneView? = null
     private var permissionsDialog: Dialog? = null
+    private var parkThoughtDialog: Dialog? = null
     private var pendingPermissionsRecap = false
     private var pendingPermissionCheckAfterRitual = false
 
@@ -130,22 +132,23 @@ class SessionActivity : Activity() {
             val maxByH = Ui.usableHeightPx(this) * 0.24f
             if (maxByH > 0f && targetSize > maxByH) targetSize = maxByH
         }
-        if (targetSize != lastClockTextSizePx) {
-            lastClockTextSizePx = targetSize
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetSize)
+        val maxW = if (isLandscape()) {
+            Ui.usableWidthPx(this) * 0.38f
+        } else {
+            (Ui.usableWidthPx(this) - Ui.dimenPx(this, R.dimen.session_pad_h) * 2 - Ui.dp(this, 24)).toFloat() / ZEN_CLOCK_SCALE
+        }
+        val probePaint = TextPaint(tv.paint).apply { textSize = targetSize }
+        val measured = probePaint.measureText(clock)
+        val finalSize = if (maxW > 0f && measured > maxW && measured > 1f) {
+            (targetSize * (maxW / measured)).coerceAtLeast(Ui.dpf(this, 24f))
+        } else {
+            targetSize
+        }
+        if (finalSize != lastClockTextSizePx) {
+            lastClockTextSizePx = finalSize
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, finalSize)
         }
         tv.text = clock
-        if (isLandscape()) {
-            val maxW = Ui.usableWidthPx(this) * 0.38f
-            val measured = tv.paint.measureText(clock)
-            if (measured > maxW && measured > 1f) {
-                val fitSize = (targetSize * (maxW / measured)).coerceAtLeast(Ui.dpf(this, 24f))
-                if (fitSize < lastClockTextSizePx) {
-                    lastClockTextSizePx = fitSize
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, fitSize)
-                }
-            }
-        }
     }
 
     /** حركة موحدة لمكان وحجم الساعة قبل وبعد إخفاء الأزرار في جميع الأوضاع. */
@@ -310,12 +313,15 @@ class SessionActivity : Activity() {
                 holdEndActive = false
                 btn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 val action = holdEndAction
-                holdEndAction = null
                 if (Prefs.isSessionStrict(this@SessionActivity)) {
+                    cancelHoldToEnd()
                     UnblockChallenge.request(
                         this@SessionActivity,
                         "Strict session",
-                        onPassed = { if (action != null) action() else performEndEarly() },
+                        onPassed = {
+                            holdEndAction = null
+                            if (action != null) action() else performEndEarly()
+                        },
                         eyebrow = "Strict commitment",
                         title = "End strict block early?",
                         description = "This preset is set to Strict Block. Type the short confirmation code to exit early.",
@@ -324,6 +330,7 @@ class SessionActivity : Activity() {
                         allowBiometric = false
                     )
                 } else {
+                    holdEndAction = null
                     if (action != null) action() else performEndEarly()
                 }
                 return
@@ -359,6 +366,7 @@ class SessionActivity : Activity() {
         SessionCountdownNotifier.cancelPauseNudge(this)
         DndSync.restoreIfNeeded(this)
         Prefs.endSessionEarlyAndRecord(this)
+        AwarenessWidgets.refreshAll(this)
         val back = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(MainActivity.EXTRA_SKIP_SPLASH, true)
@@ -526,15 +534,19 @@ class SessionActivity : Activity() {
                 if (countdownTv == null || flowSceneRef == null) {
                     renderFlowActive()
                 } else {
+                    val flowPaused = Prefs.isFlowPaused(this)
                     flowSceneRef?.startAnimating()
-                    flowSceneRef?.setPaused(Prefs.isFlowPaused(this))
+                    flowSceneRef?.setPaused(flowPaused)
+                    pauseIconRef?.setState(if (flowPaused) IconKind.PLAY else IconKind.PAUSE, sessionFgText(), true)
                     updateFlowDisplay()
-                    handler.post(flowTick)
-                    if (Prefs.isFlowPaused(this)) {
+                    applyHeroVisualState(animate = true)
+                    handler.removeCallbacks(flowTick)
+                    if (flowPaused) {
                         handler.removeCallbacks(autoHideRunnable)
                         setChromeVisible(visible = true, animate = true)
-                    } else if (!controlsHidden) {
-                        scheduleAutoHide()
+                    } else {
+                        handler.post(flowTick)
+                        if (!controlsHidden) scheduleAutoHide()
                     }
                 }
             }
@@ -553,6 +565,14 @@ class SessionActivity : Activity() {
                 }
             }
             breakOverlay != null -> {
+                val skippedExternally = Prefs.alertedBreakEnd(this) == 0L &&
+                    !BreakAlarmService.isRinging() &&
+                    !Prefs.isBreakAlarmRinging(this) &&
+                    Prefs.getBreakEnd(this) <= 0L
+                if (skippedExternally) {
+                    finishBreak()
+                    return
+                }
                 if (!breakFinishedUiShown) {
                     SessionEndDispatch.alertBreakIfDue(this)
                     breakFinishedUiShown = true
@@ -831,6 +851,15 @@ class SessionActivity : Activity() {
         if (active) {
             handler.removeCallbacks(tick)
             handler.post(tick)
+            if (pendingPermissionCheckAfterRitual) {
+                pendingPermissionCheckAfterRitual = false
+                if (askNotificationPermissionIfNeeded()) {
+                    pendingPermissionsRecap = true
+                } else {
+                    handler.removeCallbacks(recapRunnable)
+                    handler.postDelayed(recapRunnable, 500L)
+                }
+            }
         }
     }
 
@@ -878,16 +907,10 @@ class SessionActivity : Activity() {
         }
         header.addView(row1)
 
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val row2 = WrapLayout(this, Ui.dp(this, 8), Ui.dp(this, 8)).apply {
             setPadding(0, Ui.dp(this@SessionActivity, 10), 0, 0)
-            addView(buildStyleChip(scene), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
-            })
-            addView(buildSoundChip(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(this@SessionActivity, 8)
-            })
+            addView(buildStyleChip(scene))
+            addView(buildSoundChip())
             addView(buildNotesChip())
         }
         header.addView(row2)
@@ -1651,6 +1674,7 @@ class SessionActivity : Activity() {
         flowSceneRef?.stopAnimating()
         flowSceneRef = null
         sceneView = null
+        AwarenessWidgets.refreshAll(this)
         if (plan == null) {
             SessionCountdownNotifier.cancel(this)
             Toast.makeText(this, "Nothing to log yet", Toast.LENGTH_SHORT).show()
@@ -1759,7 +1783,11 @@ class SessionActivity : Activity() {
         dlg.setContentView(wrap)
         dlg.show()
         Ui.applyDialogSafeArea(this, dlg, wrap, card, 16, 12)
-        dlg.setOnDismissListener { if (!isSessionCurrentlyPaused()) scheduleAutoHide() }
+        parkThoughtDialog = dlg
+        dlg.setOnDismissListener {
+            if (parkThoughtDialog === dlg) parkThoughtDialog = null
+            if (!isSessionCurrentlyPaused()) scheduleAutoHide()
+        }
     }
 
     private fun buildNotesChip(): LinearLayout {
@@ -1945,6 +1973,9 @@ class SessionActivity : Activity() {
     override fun onDestroy() {
         permissionsDialog?.dismiss()
         permissionsDialog = null
+        parkThoughtDialog?.dismiss()
+        parkThoughtDialog = null
+        UnblockChallenge.dismissIfFor(this)
         pendingRitualCommit = null
         pendingRitualUi = null
         launchRitualRef?.cancel()
@@ -2231,12 +2262,14 @@ class SessionActivity : Activity() {
                 val breakEnd = Prefs.startBreak(this, chosenBreakMinutes, effectiveLong)
                 SessionAlarm.scheduleBreak(this, breakEnd)
                 GatekeeperService.instance?.ensureTickerRunning()
+                AwarenessWidgets.refreshAll(this)
                 showBreakScreen()
             },
             onSkip = {
                 if (handled) return@SessionDoneView
                 handled = true
                 Prefs.clearPendingBreak(this)
+                AwarenessWidgets.refreshAll(this)
                 renderSetup()
             },
             sessionTask = sessionTask,
@@ -2388,6 +2421,7 @@ class SessionActivity : Activity() {
                 SessionAlarm.cancelBreak(this)
                 SessionEndNotifier.cancelBreakEnd(this)
                 Prefs.endBreak(this)
+                AwarenessWidgets.refreshAll(this)
                 breakOverlay = null
                 breakFinishedUiShown = false
                 startSessionMinutes(Prefs.lastSessionMinutes(this), Prefs.continueTask(this))
@@ -2483,6 +2517,7 @@ class SessionActivity : Activity() {
         SessionAlarm.cancelBreak(this)
         SessionEndNotifier.cancelBreakEnd(this)
         Prefs.endBreak(this)
+        AwarenessWidgets.refreshAll(this)
         breakOverlay?.let { view -> (view.parent as? ViewGroup)?.removeView(view) }
         breakOverlay = null
         breakFinishedUiShown = false

@@ -608,10 +608,18 @@ object HadithTicket {
             setPadding(0, Ui.dp(activity, 12), 0, 0)
         }
 
+        val segBg = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1))
+            setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
+            addView(tabCurrentBtn)
+            addView(tabSavedBtn)
+        }
+
         fun refreshBookmarkTabs() {
             val favIds = Prefs.favoriteHadithIds(activity)
             tabSavedBtn.text = "Saved (${favIds.size})"
-            modeRow.visibility = if (favIds.isNotEmpty() || showingSavedList) View.VISIBLE else View.GONE
+            segBg.visibility = if (favIds.isNotEmpty() || showingSavedList) View.VISIBLE else View.GONE
             tabCurrentBtn.background = if (!showingSavedList) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f)) else null
             tabCurrentBtn.setTextColor(if (!showingSavedList) Ui.TEXT else Ui.MUTED)
             tabSavedBtn.background = if (showingSavedList) Ui.roundRect(Ui.SURFACE_3, Ui.dpf(activity, 99f)) else null
@@ -619,6 +627,7 @@ object HadithTicket {
             scroller.visibility = if (showingSavedList) View.GONE else View.VISIBLE
             savedScroll.visibility = if (showingSavedList) View.VISIBLE else View.GONE
             paperBtn.visibility = if (showingSavedList) View.GONE else View.VISIBLE
+            modeRow.visibility = if (segBg.visibility == View.VISIBLE || paperBtn.visibility == View.VISIBLE) View.VISIBLE else View.GONE
             favBtn.visibility = if (showingSavedList) View.GONE else View.VISIBLE
             actionRow.visibility = if (showingSavedList) View.GONE else View.VISIBLE
         }
@@ -708,20 +717,12 @@ object HadithTicket {
         }
         tabCurrentBtn.setOnClickListener { showingSavedList = false; refreshBookmarkTabs() }
         tabSavedBtn.setOnClickListener { showingSavedList = true; populateSavedList(); refreshBookmarkTabs() }
-        val segBg = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(activity, 99f), Ui.LINE, Ui.dpf(activity, 0.75f).roundToInt().coerceAtLeast(1))
-            setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3))
-            addView(tabCurrentBtn)
-            addView(tabSavedBtn)
-        }
         modeRow.setPadding(0, Ui.dp(activity, 8), 0, 0)
         modeRow.addView(segBg)
+        modeRow.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        modeRow.addView(paperBtn)
 
         headerRow.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        headerRow.addView(paperBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = Ui.dp(activity, 6)
-        })
         headerRow.addView(favBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = Ui.dp(activity, 6)
         })

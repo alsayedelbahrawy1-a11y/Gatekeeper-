@@ -973,7 +973,7 @@ class DrainBarView(ctx: Context) : View(ctx) {
             textSize = 50f
             setTextColor(TEXT)
             gravity = Gravity.CENTER
-            noBreak(this)
+            fitSingleLine(this, 26, 50)
         }
 
         val subLbl = TextView(ctx).apply {
@@ -1113,11 +1113,11 @@ class DrainBarView(ctx: Context) : View(ctx) {
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                addView(bigVal)
+                addView(bigVal, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                 addView(subLbl)
-            }, LinearLayout.LayoutParams(dp(ctx, 150), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(ctx, 12)
-                marginEnd = dp(ctx, 12)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(ctx, 8)
+                marginEnd = dp(ctx, 8)
             })
             addView(stepBtn("+", 15), LinearLayout.LayoutParams(dp(ctx, 46), dp(ctx, 46)))
         }

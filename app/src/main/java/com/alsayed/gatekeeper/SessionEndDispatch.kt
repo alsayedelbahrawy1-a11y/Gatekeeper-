@@ -10,8 +10,10 @@ object SessionEndDispatch {
     fun alertIfDue(context: Context, onComplete: (() -> Unit)?): Boolean {
         val plan = Prefs.claimAndCompleteSessionEnd(context) ?: return false
         SessionAlarm.cancel(context)
+        SessionCountdownNotifier.cancel(context)
         DndSync.restoreIfNeeded(context)
         SessionEndNotifier.post(context, plan.minutes, plan.isLong)
+        AwarenessWidgets.refreshAll(context)
         try {
             SessionEndAlert.fire(context, onComplete)
         } catch (_: Throwable) {
@@ -34,6 +36,7 @@ object SessionEndDispatch {
         val (breakMinutes, isLong) = Prefs.claimAndEndBreakPlan(context) ?: return false
         SessionAlarm.cancelBreak(context)
         BreakAlarmService.start(context, breakMinutes, allowForegroundService, isLong)
+        AwarenessWidgets.refreshAll(context)
         onComplete?.invoke()
         return true
     }

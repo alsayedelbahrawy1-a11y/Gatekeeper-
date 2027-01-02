@@ -25,6 +25,8 @@ import kotlin.math.abs
 class DispatchTearView(
     context: Context,
     private val dispatch: PendingDispatch,
+    private val ticketHeightDp: Int = 198,
+    private val onTearStarted: (() -> Unit)? = null,
     private val onTearComplete: () -> TearResult?
 ) : FrameLayout(context) {
 
@@ -37,7 +39,8 @@ class DispatchTearView(
         ArchiveAudio.warmUp(context)
         TicketTearAudio.warmUp()
 
-        val ticketH = Ui.dp(context, 198)
+        val compact = ticketHeightDp <= 165
+        val ticketH = Ui.dp(context, ticketHeightDp)
         val notchR = Ui.dpf(context, 9f)
         val outerR = Ui.dpf(context, 22f)
         val strokeW = Ui.dpf(context, 0.9f).coerceAtLeast(1f)
@@ -82,7 +85,8 @@ class DispatchTearView(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = HalfTicketDrawable(true, paperBg, paperDiv, outerR, notchR, strokeW)
-            setPadding(Ui.dp(context, 18), Ui.dp(context, 18), Ui.dp(context, 16), Ui.dp(context, 18))
+            val padV = Ui.dp(context, if (compact) 11 else 18)
+            setPadding(Ui.dp(context, 18), padV, Ui.dp(context, 16), padV)
         }
         mainPart.addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -107,11 +111,12 @@ class DispatchTearView(
             }
             addView(
                 MeridianMarkView(context, MeridianState.IDLE, 1f, MeridianColorMode.CREAM_ON_INK),
-                FrameLayout.LayoutParams(Ui.dp(context, 30), Ui.dp(context, 30), Gravity.CENTER)
+                FrameLayout.LayoutParams(Ui.dp(context, if (compact) 23 else 30), Ui.dp(context, if (compact) 23 else 30), Gravity.CENTER)
             )
         }
         mainPart.addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
-        mainPart.addView(sealHost, LinearLayout.LayoutParams(Ui.dp(context, 62), Ui.dp(context, 62)))
+        val sealSize = Ui.dp(context, if (compact) 46 else 62)
+        mainPart.addView(sealHost, LinearLayout.LayoutParams(sealSize, sealSize))
         mainPart.addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
 
         mainPart.addView(LinearLayout(context).apply {
@@ -138,9 +143,10 @@ class DispatchTearView(
             background = Ui.roundRect(pullBg, Ui.dpf(context, 22f))
             addView(
                 VectorIconView(context, IconKind.ARROW_RIGHT, pullFg, strokeDp = 2.1f),
-                FrameLayout.LayoutParams(Ui.dp(context, 17), Ui.dp(context, 17), Gravity.CENTER)
+                FrameLayout.LayoutParams(Ui.dp(context, if (compact) 15 else 17), Ui.dp(context, if (compact) 15 else 17), Gravity.CENTER)
             )
         }
+        val pullCircleSize = Ui.dp(context, if (compact) 36 else 44)
         val pullPctTv = Ui.noBreak(TextView(context).apply {
             text = "DRAG"
             typeface = Ui.MONO
@@ -154,9 +160,9 @@ class DispatchTearView(
             isClickable = true
             isFocusable = true
             addView(Ui.capsLabel(context, "Pull", paperMuted, 9.5f))
-            addView(pullCircle, LinearLayout.LayoutParams(Ui.dp(context, 44), Ui.dp(context, 44)).apply {
-                topMargin = Ui.dp(context, 8)
-                bottomMargin = Ui.dp(context, 6)
+            addView(pullCircle, LinearLayout.LayoutParams(pullCircleSize, pullCircleSize).apply {
+                topMargin = Ui.dp(context, if (compact) 5 else 8)
+                bottomMargin = Ui.dp(context, if (compact) 4 else 6)
             })
             addView(pullPctTv)
         }
@@ -165,7 +171,7 @@ class DispatchTearView(
         ticketRow.addView(stubPart, LinearLayout.LayoutParams(0, ticketH, 0.28f))
         addView(ticketRow, LayoutParams(LayoutParams.MATCH_PARENT, ticketH))
 
-        val seamDotCount = 12
+        val seamDotCount = if (compact) 9 else 12
         val seamDots = ArrayList<View>(seamDotCount)
         val seamCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -240,6 +246,7 @@ class DispatchTearView(
         fun finishTear() {
             if (tearCompleted) return
             tearCompleted = true
+            onTearStarted?.invoke()
             TicketTearAudio.playPaperRip()
             stubPart.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pullPctTv.text = "OPEN"

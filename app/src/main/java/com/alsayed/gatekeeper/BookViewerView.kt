@@ -492,13 +492,13 @@ class BookViewerView(
                 isClickable = true
                 setOnClickListener { MonthlyPlates.showPlateDialog(context, plate, summary.fullName) }
                 addView(MonthlyPlateView(context).apply { setPlate(plate) }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-                addView(Ui.noBreak(TextView(context).apply {
+                addView(Ui.fitSingleLine(TextView(context).apply {
                     text = plate.shortLabel
                     typeface = Ui.MONO
                     textSize = 9.5f
                     setTextColor(if (plate.tier == 3) Ui.GOLD else Ui.MUTED)
                     setPadding(0, Ui.dp(context, 4), 0, 0)
-                }))
+                }, 7, 10))
             }
             platesRow.addView(cell, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (idx < bookPlates.plates.lastIndex) marginEnd = Ui.dp(context, 5)
@@ -591,12 +591,12 @@ class BookViewerView(
                     setTextColor(if (sealed) Ui.GOLD else Ui.DIM)
                     setPadding(0, 0, Ui.dp(context, 8), 0)
                 })
-                addView(TextView(context).apply {
+                addView(Ui.singleLineEllipsize(TextView(context).apply {
                     text = "${BookPageLoader.motifLabel(nb)}  (${ranges[i]})"
                     typeface = Ui.MONO
                     textSize = 9.5f
                     setTextColor(if (sealed) Ui.TEXT else Ui.MUTED)
-                }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                }), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(context, 6) })
                 addView(TextView(context).apply {
                     text = if (sealed) "SEALED" else "OPEN"
                     typeface = Ui.MONO
@@ -774,7 +774,12 @@ class BookViewerView(
                         bottomMargin = Ui.dp(context, 9)
                     })
                 } else {
-                    col.addView(buildStampTile(a, innerW - Ui.dp(context, 12)), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    val maxH = (Ui.usableHeightPx(context) * 0.54f).roundToInt().coerceAtLeast(Ui.dp(context, 140))
+                    val maxWForH = (maxH / SessionStamp.aspect(a.format)).roundToInt().coerceAtLeast(Ui.dp(context, 120))
+                    val tileW = minOf(innerW - Ui.dp(context, 12), maxWForH)
+                    val wrapLp = if (tileW < innerW - Ui.dp(context, 12)) tileW + Ui.dp(context, 10) else LayoutParams.MATCH_PARENT
+                    col.addView(buildStampTile(a, tileW), LayoutParams(wrapLp, LayoutParams.WRAP_CONTENT).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
                         bottomMargin = Ui.dp(context, 9)
                     })
                 }
@@ -942,6 +947,7 @@ class BookViewerView(
         }
         dlg.setContentView(wrapper)
         dlg.show()
+        ArchiveActivity.trackIfOwned(context, dlg)
         val act = context as? android.app.Activity
         if (act != null) {
             Ui.applyDialogSafeArea(act, dlg, wrapper, scroller, 16, 12)

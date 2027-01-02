@@ -24,8 +24,6 @@ class ArchiveInspectActivity : Activity() {
     private var foilCardRef: View? = null
     private var sheenOverlayRef: FoilSheenView? = null
     private var artifact3dRef: Artifact3DView? = null
-    private var tiltX = 0f
-    private var tiltY = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -155,7 +153,7 @@ class ArchiveInspectActivity : Activity() {
 
         midBody.addView(cardHost)
         midBody.addView(TextView(this).apply {
-            text = "Drag to orbit 360\u00B7 pinch to zoom"
+            text = "Drag to orbit 360\u00B0 \u00B7 pinch to zoom"
             typeface = Ui.SANS
             textSize = 11f
             setTextColor(Ui.DIM)

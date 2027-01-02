@@ -144,6 +144,7 @@ class MainActivity : Activity() {
     private val pageBuiltSigs = Array(5) { "" }
     private lateinit var tabContainers: List<LinearLayout>
     private var tabBarWrapRef: FrameLayout? = null
+    private var tabBarScrimRef: View? = null
     private var tabIndicatorRef: View? = null
     private var tabCellWidthPx: Int = 0
 

@@ -971,6 +971,28 @@ object DailyReceipt {
             }.start()
         }
 
+        fun renderWeekly() {
+            val wm = loadedWeeklyModel ?: return
+            val token = ++renderToken
+            Thread {
+                val bmp = try {
+                    WeeklyDigest.renderBitmap(appCtx, wm, darkTicket, forExport = false, hideTask = hideTask)
+                } catch (_: Throwable) {
+                    null
+                } ?: return@Thread
+                activity.runOnUiThread {
+                    if (!dialog.isShowing || token != renderToken) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                        return@runOnUiThread
+                    }
+                    val old = shownBitmap
+                    shownBitmap = bmp
+                    previewImg.setImageBitmap(bmp)
+                    if (old != null && old !== bmp && !old.isRecycled) old.recycle()
+                }
+            }.start()
+        }
+
         fun loadWeekAnchor(targetAnchor: String, slideDir: Int) {
             val clamped = if (targetAnchor > todayKey) todayKey else targetAnchor
             currentDate = clamped
@@ -1014,28 +1036,6 @@ object DailyReceipt {
             IconAnim.tapBounce(nextDayBtn)
             if (showingWeekly) loadWeekAnchor(shiftDateKey(currentDate, 7), slideDir = 1)
             else loadDate(shiftDateKey(currentDate, 1), slideDir = 1)
-        }
-
-        fun renderWeekly() {
-            val wm = loadedWeeklyModel ?: return
-            val token = ++renderToken
-            Thread {
-                val bmp = try {
-                    WeeklyDigest.renderBitmap(appCtx, wm, darkTicket, forExport = false, hideTask = hideTask)
-                } catch (_: Throwable) {
-                    null
-                } ?: return@Thread
-                activity.runOnUiThread {
-                    if (!dialog.isShowing || token != renderToken) {
-                        if (!bmp.isRecycled) bmp.recycle()
-                        return@runOnUiThread
-                    }
-                    val old = shownBitmap
-                    shownBitmap = bmp
-                    previewImg.setImageBitmap(bmp)
-                    if (old != null && old !== bmp && !old.isRecycled) old.recycle()
-                }
-            }.start()
         }
 
         val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop

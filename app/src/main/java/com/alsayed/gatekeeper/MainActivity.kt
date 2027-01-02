@@ -85,6 +85,12 @@ class MainActivity : Activity() {
     private var accSeasonOpen = false
     private var accGeminiOpen = false
     private var accBackupOpen = false
+    private var grpAppearanceOpen = false
+    private var grpGatekeeperOpen = false
+    private var grpProtectionOpen = false
+    private var grpSessionsOpen = false
+    private var grpSystemOpen = false
+    private var landSettingsGroup = 0 // 0=Appearance, 1=Gatekeeper, 2=Protection, 3=Sessions, 4=System
     private var accAdvancedOpen = false
 
     private val statsStack = ArrayList<StatsScreen>().apply { add(StatsScreen.Overview) }
@@ -235,6 +241,12 @@ class MainActivity : Activity() {
             accSeasonOpen = savedInstanceState.getBoolean(STATE_ACC_SEASON, false)
             accGeminiOpen = savedInstanceState.getBoolean(STATE_ACC_GEMINI, false)
             accBackupOpen = savedInstanceState.getBoolean(STATE_ACC_BACKUP, false)
+            grpAppearanceOpen = savedInstanceState.getBoolean(STATE_GRP_APPEARANCE, false)
+            grpGatekeeperOpen = savedInstanceState.getBoolean(STATE_GRP_GATEKEEPER, false)
+            grpProtectionOpen = savedInstanceState.getBoolean(STATE_GRP_PROTECTION, false)
+            grpSessionsOpen = savedInstanceState.getBoolean(STATE_GRP_SESSIONS, false)
+            grpSystemOpen = savedInstanceState.getBoolean(STATE_GRP_SYSTEM, false)
+            landSettingsGroup = savedInstanceState.getInt(STATE_LAND_SETTINGS_GRP, 0).coerceIn(0, 4)
             accAdvancedOpen = savedInstanceState.getBoolean(STATE_ACC_ADVANCED, false)
             editingApiKey = savedInstanceState.getBoolean(STATE_EDITING_API, false)
             reliefOffsetWeeks = savedInstanceState.getInt(STATE_RELIEF_OFFSET, 0).coerceAtLeast(0)
@@ -356,6 +368,12 @@ class MainActivity : Activity() {
         outState.putBoolean(STATE_ACC_SEASON, accSeasonOpen)
         outState.putBoolean(STATE_ACC_GEMINI, accGeminiOpen)
         outState.putBoolean(STATE_ACC_BACKUP, accBackupOpen)
+        outState.putBoolean(STATE_GRP_APPEARANCE, grpAppearanceOpen)
+        outState.putBoolean(STATE_GRP_GATEKEEPER, grpGatekeeperOpen)
+        outState.putBoolean(STATE_GRP_PROTECTION, grpProtectionOpen)
+        outState.putBoolean(STATE_GRP_SESSIONS, grpSessionsOpen)
+        outState.putBoolean(STATE_GRP_SYSTEM, grpSystemOpen)
+        outState.putInt(STATE_LAND_SETTINGS_GRP, landSettingsGroup)
         outState.putBoolean(STATE_ACC_ADVANCED, accAdvancedOpen)
         outState.putBoolean(STATE_EDITING_API, editingApiKey)
         outState.putInt(STATE_RELIEF_OFFSET, reliefOffsetWeeks)
@@ -3713,246 +3731,144 @@ class MainActivity : Activity() {
 
     private fun renderFocusTab() {
         val act = this
-        val (scroll, body) = newTabScroll()
+        val isLand = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val padH = Ui.dimenPx(act, R.dimen.screen_pad_h)
         val pendingBreak = Prefs.pendingBreakPlan(act) != null
         val breakLive = Prefs.isBreakActive(act)
         val sessionLive = Prefs.isSessionActive(act) || Prefs.isSessionPaused(act) || breakLive || pendingBreak ||
             Prefs.isFlowActive(act) || Prefs.isFlowPaused(act)
 
-        body.addView(Ui.singleLineEllipsize(TextView(act).apply {
-            text = "Focus"
-            typeface = Ui.SERIF
-            textSize = 29f
-            setTextColor(Ui.TEXT)
-        }))
-        body.addView(TextView(act).apply {
-            text = "Write your task, pick a preset, then start."
-            typeface = Ui.SANS
-            textSize = 13.5f
-            setTextColor(Ui.MUTED)
-            setPadding(0, Ui.dp(act, 4), 0, 0)
+        val titleTv = Ui.singleLineEllipsize(TextView(act).apply {
+            text = "Focus"; typeface = Ui.SERIF; textSize = if (isLand) 24f else 29f; setTextColor(Ui.TEXT)
         })
+        val subtitleTv = TextView(act).apply {
+            text = "Write your task, pick a preset, then start."
+            typeface = Ui.SANS; textSize = if (isLand) 12f else 13.5f; setTextColor(Ui.MUTED)
+            setPadding(0, Ui.dp(act, 2), 0, 0)
+        }
 
         val modeWrap = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 99f), Ui.LINE, Ui.dp(act, 1).coerceAtLeast(1))
+            background = Ui.roundRect(Ui.SURFACE, Ui.dpf(act, 99f), Ui.LINE, Ui.hairlinePx(act))
             setPadding(Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3), Ui.dp(act, 3))
         }
         val countSeg = Ui.noBreak(TextView(act).apply {
-            text = "Countdown"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
-            setPadding(Ui.dp(act, 16), Ui.dp(act, 7), Ui.dp(act, 16), Ui.dp(act, 7))
-            isClickable = true
+            text = "Countdown"; typeface = Ui.SANS_MEDIUM; textSize = 12.5f
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 7), Ui.dp(act, 16), Ui.dp(act, 7)); isClickable = true
         })
         val flowSeg = Ui.noBreak(TextView(act).apply {
-            text = "Flow \u221E"
-            typeface = Ui.SANS_MEDIUM
-            textSize = 12.5f
-            setPadding(Ui.dp(act, 16), Ui.dp(act, 7), Ui.dp(act, 16), Ui.dp(act, 7))
-            isClickable = true
+            text = "Flow \u221E"; typeface = Ui.SANS_MEDIUM; textSize = 12.5f
+            setPadding(Ui.dp(act, 16), Ui.dp(act, 7), Ui.dp(act, 16), Ui.dp(act, 7)); isClickable = true
         })
-        modeWrap.addView(countSeg)
-        modeWrap.addView(flowSeg)
-        body.addView(LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(modeWrap)
+        modeWrap.addView(countSeg); modeWrap.addView(flowSeg)
+        val modeRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; addView(modeWrap)
             if (sessionLive) visibility = View.GONE
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(act, 16)
-        })
+        }
 
         Prefs.consumeTomorrowPriorityIfDue(act)
 
-        // 1) Task field first (auto-populated from Tomorrow's Priority each morning).
         val taskField = if (!sessionLive) {
             EditText(act).apply {
-                hint = "Working on (optional)..."
-                setHintTextColor(Ui.DIM)
-                setTextColor(Ui.TEXT)
-                typeface = Ui.SANS
-                textSize = 14f
-                isSingleLine = true
-                setText(Prefs.continueTask(act))
-                setSelection(text.length)
-                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 16f), Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
-                setPadding(Ui.dp(act, 14), Ui.dp(act, 11), Ui.dp(act, 14), Ui.dp(act, 11))
+                hint = "Working on (optional)..."; setHintTextColor(Ui.DIM); setTextColor(Ui.TEXT)
+                typeface = Ui.SANS; textSize = 14f; isSingleLine = true
+                setText(Prefs.continueTask(act)); setSelection(text.length)
+                background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 16f), Ui.LINE_STRONG, Ui.hairlinePx(act))
+                setPadding(Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 14), Ui.dp(act, 10))
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        Prefs.setContinueTask(act, s?.toString() ?: "")
-                    }
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { Prefs.setContinueTask(act, s?.toString() ?: "") }
                     override fun afterTextChanged(s: Editable?) {}
-                })
-            }.also {
-                body.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = Ui.dp(act, 14)
                 })
             }
         } else null
 
-        if (taskField != null) {
-            val cueLine = Prefs.activeCueLine(act)
-            if (cueLine.isNotBlank()) {
-                body.addView(Ui.noBreak(TextView(act).apply {
-                    text = cueLine
-                    typeface = Ui.SANS_MEDIUM
-                    textSize = 11.5f
-                    setTextColor(Ui.SAGE)
-                    setPadding(Ui.dp(act, 4), Ui.dp(act, 6), 0, 0)
-                }))
-            }
-            val calHintTv = Ui.noBreak(TextView(act).apply {
-                typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.ALLOW); visibility = View.GONE
+        val cueLineTv = if (taskField != null && Prefs.activeCueLine(act).isNotBlank()) {
+            Ui.noBreak(TextView(act).apply {
+                text = Prefs.activeCueLine(act); typeface = Ui.SANS_MEDIUM; textSize = 11.5f; setTextColor(Ui.SAGE)
                 setPadding(Ui.dp(act, 4), Ui.dp(act, 5), 0, 0)
             })
-            body.addView(calHintTv)
+        } else null
+
+        val calHintTv = if (taskField != null) {
+            Ui.noBreak(TextView(act).apply {
+                typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.ALLOW); visibility = View.GONE
+                setPadding(Ui.dp(act, 4), Ui.dp(act, 4), 0, 0)
+            })
+        } else null
+
+        val recentRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val recentScroll = HorizontalScrollView(act).apply {
+            isHorizontalScrollBarEnabled = false; visibility = View.GONE; addView(recentRow)
+            setOnTouchListener { v, _ -> if (canScrollHorizontally(1) || canScrollHorizontally(-1)) v.parent?.requestDisallowInterceptTouchEvent(true); false }
+        }
+
+        if (taskField != null) {
             fun refreshCal(raw: String) {
                 val cal = HistoryStore.taskCalibration(act, raw)
                 if (cal != null && cal.first != cal.second) {
-                    calHintTv.text = "Past runs: planned ${cal.first}m \u00B7 actual ${cal.second}m"
-                    calHintTv.visibility = View.VISIBLE
-                } else calHintTv.visibility = View.GONE
+                    calHintTv?.text = "Past runs: planned ${cal.first}m \u00B7 actual ${cal.second}m"
+                    calHintTv?.visibility = View.VISIBLE
+                } else calHintTv?.visibility = View.GONE
             }
             refreshCal(taskField.text.toString())
-            taskField.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshCal(s?.toString() ?: "") }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-            val recentRow = LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            val recentScroll = HorizontalScrollView(act).apply {
-                isHorizontalScrollBarEnabled = false
-                visibility = View.GONE
-                addView(recentRow)
-                setOnTouchListener { v, _ ->
-                    if (canScrollHorizontally(1) || canScrollHorizontally(-1)) {
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                    false
-                }
-            }
-            body.addView(recentScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(act, 9)
-            })
             var hasRecentChips = false
-            fun syncRecentVis() {
-                recentScroll.visibility = if (hasRecentChips && taskField.text.isNullOrBlank()) View.VISIBLE else View.GONE
-            }
+            fun syncRecentVis() { recentScroll.visibility = if (hasRecentChips && taskField.text.isNullOrBlank()) View.VISIBLE else View.GONE }
             taskField.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    syncRecentVis()
-                }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshCal(s?.toString() ?: ""); syncRecentVis() }
                 override fun afterTextChanged(s: Editable?) {}
             })
             val fTok = ++focusLoadToken
             val appCtx = applicationContext
             Thread {
-                val seen = HashSet<String>()
-                val recent = ArrayList<String>(3)
-                val all = try {
-                    HistoryStore.allSessions(appCtx)
-                } catch (_: Throwable) {
-                    emptyList()
-                }
+                val seen = HashSet<String>(); val recent = ArrayList<String>(3)
+                val all = try { HistoryStore.allSessions(appCtx) } catch (_: Throwable) { emptyList() }
                 for (s in all) {
                     val clean = s.task.trim()
                     if (clean.isEmpty()) continue
-                    val key = clean.lowercase(Locale.ROOT)
-                    if (seen.add(key)) {
-                        if (!s.taskDone) recent.add(clean)
-                        if (recent.size >= 3) break
-                    }
+                    if (seen.add(clean.lowercase(Locale.ROOT))) { if (!s.taskDone) recent.add(clean); if (recent.size >= 3) break }
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || fTok != focusLoadToken) return@runOnUiThread
                     recentRow.removeAllViews()
                     recent.forEachIndexed { rIdx, task ->
                         recentRow.addView(Ui.noBreak(TextView(act).apply {
-                            text = task
-                            typeface = Ui.SANS_MEDIUM
-                            textSize = 11.5f
-                            setTextColor(Ui.MUTED)
+                            text = task; typeface = Ui.SANS_MEDIUM; textSize = 11.5f; setTextColor(Ui.MUTED)
                             Ui.applySmartDirection(this, task)
-                            background = Ui.rippleRect(act, Ui.SURFACE, 99f, Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
-                            setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6))
-                            isClickable = true
-                            isFocusable = true
-                            setOnClickListener {
-                                IconAnim.tapBounce(this)
-                                taskField.setText(task)
-                                taskField.setSelection(taskField.text.length)
-                            }
-                        }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                            if (rIdx < recent.lastIndex) marginEnd = Ui.dp(act, 7)
-                        })
+                            background = Ui.rippleRect(act, Ui.SURFACE, 99f, Ui.LINE_STRONG, Ui.hairlinePx(act))
+                            setPadding(Ui.dp(act, 12), Ui.dp(act, 6), Ui.dp(act, 12), Ui.dp(act, 6)); isClickable = true; isFocusable = true
+                            setOnClickListener { IconAnim.tapBounce(this); taskField.setText(task); taskField.setSelection(taskField.text.length) }
+                        }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (rIdx < recent.lastIndex) marginEnd = Ui.dp(act, 7) })
                     }
-                    hasRecentChips = recent.isNotEmpty()
-                    syncRecentVis()
+                    hasRecentChips = recent.isNotEmpty(); syncRecentVis()
                 }
             }.start()
         }
 
-        // 2) كارت المعاينة (Hero) يعرض تفاصيل البريست المختار (الزمن / الخلفية / الصوت).
         val heroCard = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(Ui.dp(act, 18), Ui.dp(act, 15), Ui.dp(act, 18), Ui.dp(act, 15))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Ui.dp(act, 16), Ui.dp(act, if (isLand) 12 else 15), Ui.dp(act, 16), Ui.dp(act, if (isLand) 12 else 15))
         }
-        val heroCaps = Ui.capsLabel(act, "Selected Preset", Ui.SAGE)
+        val heroCaps = Ui.capsLabel(act, "Selected Preset", Ui.SAGE, 9.5f)
         val heroTv = Ui.noBreak(TextView(act).apply {
-            typeface = Ui.SERIF
-            textSize = 46f
-            setTextColor(Ui.TEXT)
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(act, 6), 0, Ui.dp(act, 4))
+            typeface = Ui.SERIF; textSize = if (isLand) 38f else 46f; setTextColor(Ui.TEXT); gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(act, 4), 0, Ui.dp(act, 2))
         })
-        val endsTv = Ui.singleLineEllipsize(TextView(act).apply {
-            typeface = Ui.SANS
-            textSize = 12.5f
-            setTextColor(Ui.MUTED)
-            gravity = Gravity.CENTER
-        })
-        val pillsRow = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, Ui.dp(act, 12), 0, 0)
-        }
-        heroCard.addView(heroCaps)
-        heroCard.addView(heroTv)
-        heroCard.addView(endsTv)
-        heroCard.addView(pillsRow)
-        body.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(act, 14)
-            bottomMargin = Ui.dp(act, 12)
-        })
+        val endsTv = Ui.singleLineEllipsize(TextView(act).apply { typeface = Ui.SANS; textSize = 12f; setTextColor(Ui.MUTED); gravity = Gravity.CENTER })
+        val pillsRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, Ui.dp(act, 10), 0, 0) }
+        heroCard.addView(heroCaps); heroCard.addView(heroTv); heroCard.addView(endsTv); heroCard.addView(pillsRow)
 
-        // 3) قسم الـ Presets (بدون أزرار 25/50/90/Custom وبدون افتراضيات وبدون كارت apps blocked).
         lateinit var refreshFocusUi: () -> Unit
-        val presetsHeading = Ui.capsLabel(act, "Countdown Presets", Ui.MUTED)
+        val presetsHeading = Ui.capsLabel(act, "Countdown Presets", Ui.MUTED, 9.5f)
         val newPresetBtn = Ui.pillAction(act, "+ New preset", Ui.SAGE_SOFT, Ui.SAGE, Ui.SAGE_BORDER) {
-            showPresetEditorDialog(existing = null, isFlow = focusModeFlow) {
-                refreshFocusUi()
-            }
+            showPresetEditorDialog(existing = null, isFlow = focusModeFlow) { refreshFocusUi() }
         }
         val presetsHeaderRow = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, Ui.dp(act, 10))
-            addView(presetsHeading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(newPresetBtn)
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, Ui.dp(act, 10))
+            addView(presetsHeading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(newPresetBtn)
         }
-        val presetsHolder = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        if (!sessionLive) {
-            body.addView(presetsHeaderRow)
-            body.addView(presetsHolder)
-        }
+        val presetsHolder = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
 
         val startCtaLabel = when {
             pendingBreak -> "Session complete \u00B7 Break"
@@ -3961,61 +3877,65 @@ class MainActivity : Activity() {
             focusModeFlow -> "Start Flow Session"
             else -> "Start Focus Session"
         }
-
         val startBtn = Ui.creamButton(act, startCtaLabel, IconKind.PLAY) {
-            if (sessionLive) {
-                startActivity(Intent(act, SessionActivity::class.java))
-                return@creamButton
-            }
+            if (sessionLive) { Ui.openSmooth(act, Intent(act, SessionActivity::class.java)); return@creamButton }
             val list = Prefs.getTemplates(act).filter { it.isFlow == focusModeFlow }
             val selId = if (focusModeFlow) selectedFlowPresetId else selectedCountdownPresetId
             val sel = list.firstOrNull { it.id == selId }
             if (sel == null) {
                 Toast.makeText(act, "Create or select a preset first", Toast.LENGTH_SHORT).show()
-                showPresetEditorDialog(existing = null, isFlow = focusModeFlow) {
-                    renderFocusTab()
-                }
+                showPresetEditorDialog(existing = null, isFlow = focusModeFlow) { renderFocusTab() }
                 return@creamButton
             }
             Prefs.setSessionStrict(act, sel.strictMode)
-            if (focusModeFlow) {
-                FlowScenePrefs.set(act, FlowScenePrefs.fromKey(sel.sceneStyle))
-                Prefs.setFlowHorizonMin(act, sel.softHorizonMin)
-            } else {
-                SessionScenePrefs.set(act, SessionScenePrefs.fromKey(sel.sceneStyle))
-            }
-            val safeSound = if (sel.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(act).isBlank()) {
-                SessionSound.OFF
-            } else sel.soundKey
-            Prefs.setSessionSound(act, safeSound)
+            if (focusModeFlow) { FlowScenePrefs.set(act, FlowScenePrefs.fromKey(sel.sceneStyle)); Prefs.setFlowHorizonMin(act, sel.softHorizonMin) }
+            else { SessionScenePrefs.set(act, SessionScenePrefs.fromKey(sel.sceneStyle)) }
+            Prefs.setSessionSound(act, if (sel.soundKey == SessionSound.CUSTOM && Prefs.soundCustomUri(act).isBlank()) SessionSound.OFF else sel.soundKey)
             val task = taskField?.text?.toString() ?: Prefs.continueTask(act)
-            val openIntent = Intent(act, SessionActivity::class.java).apply {
-                if (focusModeFlow) {
-                    putExtra(SessionActivity.EXTRA_START_FLOW, true)
-                } else {
-                    putExtra(SessionActivity.EXTRA_START_MINUTES, sel.minutes)
-                }
+            Ui.openSmooth(act, Intent(act, SessionActivity::class.java).apply {
+                if (focusModeFlow) putExtra(SessionActivity.EXTRA_START_FLOW, true) else putExtra(SessionActivity.EXTRA_START_MINUTES, sel.minutes)
                 putExtra(SessionActivity.EXTRA_START_TASK, task)
-            }
-            startActivity(openIntent)
+            })
         }
         val startBtnText = startBtn.getChildAt(1) as? TextView
-        body.addView(startBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 54)).apply {
-            topMargin = Ui.dp(act, 14)
-        })
 
         fun metaPill(label: String): TextView = Ui.noBreak(TextView(act).apply {
-            text = label
-            typeface = Ui.SANS_MEDIUM
-            textSize = 11.5f
-            setTextColor(Ui.TEXT)
-            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 99f), Ui.LINE_STRONG, Ui.dp(act, 1).coerceAtLeast(1))
-            setPadding(Ui.dp(act, 12), Ui.dp(act, 5), Ui.dp(act, 12), Ui.dp(act, 5))
+            text = label; typeface = Ui.SANS_MEDIUM; textSize = 11f; setTextColor(Ui.TEXT)
+            background = Ui.roundRect(Ui.SURFACE_2, Ui.dpf(act, 99f), Ui.LINE_STRONG, Ui.hairlinePx(act))
+            setPadding(Ui.dp(act, 11), Ui.dp(act, 4), Ui.dp(act, 11), Ui.dp(act, 4))
         })
+
+        fun buildPresetChip(tpl: SessionTemplate, isSel: Boolean, flow: Boolean, fillWidth: Boolean): LinearLayout {
+            val chipText = if (flow) "${tpl.name} \u00B7 ${sceneLabelFor(true, tpl.sceneStyle)}" else "${tpl.name} \u00B7 ${Ui.formatDuration(tpl.minutes)}"
+            return LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = Ui.roundRect(if (isSel) Ui.CTA_BG else Ui.SURFACE, Ui.dpf(act, if (fillWidth) 16f else 99f), if (isSel) Ui.CTA_BG else Ui.LINE_STRONG, Ui.hairlinePx(act))
+                setPadding(Ui.dp(act, 13), Ui.dp(act, if (fillWidth) 11 else 8), Ui.dp(act, 8), Ui.dp(act, if (fillWidth) 11 else 8))
+                isClickable = true; isLongClickable = true
+                setOnClickListener {
+                    IconAnim.tapBounce(this)
+                    if (flow) selectedFlowPresetId = tpl.id else selectedCountdownPresetId = tpl.id
+                    Prefs.setLastPresetId(act, flow, tpl.id); refreshFocusUi()
+                }
+                setOnLongClickListener { showPresetEditorDialog(tpl, isFlow = flow) { refreshFocusUi() }; true }
+                addView(
+                    Ui.singleLineEllipsize(TextView(act).apply { text = chipText; typeface = Ui.SANS_MEDIUM; textSize = 12f; setTextColor(if (isSel) Ui.CTA_FG else Ui.TEXT) }),
+                    if (fillWidth) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    else LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                )
+                addView(Ui.noBreak(TextView(act).apply {
+                    text = "Edit"; typeface = Ui.SANS_MEDIUM; textSize = 10f
+                    setTextColor(if (isSel) Ui.CTA_FG else Ui.MUTED); alpha = if (isSel) 0.78f else 0.9f
+                    background = Ui.roundRect(if (isSel) Color.argb(36, 128, 128, 128) else Ui.SURFACE_2, Ui.dpf(act, 99f))
+                    setPadding(Ui.dp(act, 8), Ui.dp(act, 3), Ui.dp(act, 8), Ui.dp(act, 3)); isClickable = true
+                    setOnClickListener { showPresetEditorDialog(tpl, isFlow = flow) { refreshFocusUi() } }
+                }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = Ui.dp(act, 7) })
+            }
+        }
 
         refreshFocusUi = focusUi@ {
             if (sessionLive) {
-                heroCard.background = Ui.cardBg(act, if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182319"), 24, Ui.SAGE_BORDER)
+                heroCard.background = Ui.cardBg(act, if (Ui.isLight) Ui.SAGE_SOFT else Color.parseColor("#182319"), 16, Ui.SAGE_BORDER)
                 val liveStatus = when {
                     pendingBreak -> Triple("SESSION COMPLETE", "Done", "Ready for your break")
                     breakLive -> Triple(if (Prefs.isLongBreak(act)) "LONG BREAK" else "BREAK", Ui.formatClock(Prefs.breakLeftMs(act)), "Apps stay locked during break")
@@ -4024,162 +3944,72 @@ class MainActivity : Activity() {
                     Prefs.isSessionActive(act) -> Triple("SESSION ACTIVE", Ui.formatClock(Prefs.sessionLeftMs(act)), "${Ui.formatDuration(Prefs.getSessionMinutes(act))} focus \u00B7 apps locked")
                     else -> Triple("SESSION PAUSED", Ui.formatClock(Prefs.pausedLeftMs(act)), "${Ui.formatDuration(Prefs.getSessionMinutes(act))} focus \u00B7 paused")
                 }
-                heroCaps.text = liveStatus.first
-                heroTv.text = liveStatus.second
-                endsTv.text = liveStatus.third
-                pillsRow.visibility = View.GONE
-                focusEndsRef = null
-                focusLiveClockRef = if (pendingBreak) null else heroTv
+                heroCaps.text = liveStatus.first; heroTv.text = liveStatus.second; endsTv.text = liveStatus.third
+                pillsRow.visibility = View.GONE; focusEndsRef = null; focusLiveClockRef = if (pendingBreak) null else heroTv
                 return@focusUi
             }
             focusLiveClockRef = null
             val flow = focusModeFlow
             val activeBg = Ui.roundRect(Ui.SURFACE_3, Ui.dpf(act, 99f))
-            countSeg.background = if (!flow) activeBg else null
-            countSeg.setTextColor(if (!flow) Ui.TEXT else Ui.MUTED)
-            flowSeg.background = if (flow) activeBg else null
-            flowSeg.setTextColor(if (flow) Ui.TEXT else Ui.MUTED)
+            countSeg.background = if (!flow) activeBg else null; countSeg.setTextColor(if (!flow) Ui.TEXT else Ui.MUTED)
+            flowSeg.background = if (flow) activeBg else null; flowSeg.setTextColor(if (flow) Ui.TEXT else Ui.MUTED)
 
             val list = Prefs.getTemplates(act).filter { it.isFlow == flow }
             val currentSelId = if (flow) selectedFlowPresetId else selectedCountdownPresetId
             val sel = list.firstOrNull { it.id == currentSelId }
-            if (sel == null) {
-                if (flow) selectedFlowPresetId = null else selectedCountdownPresetId = null
-                Prefs.setLastPresetId(act, flow, null)
-            }
+            if (sel == null) { if (flow) selectedFlowPresetId = null else selectedCountdownPresetId = null; Prefs.setLastPresetId(act, flow, null) }
 
             presetsHeading.text = if (flow) "Flow Presets" else "Countdown Presets"
-            if (!sessionLive) {
-                startBtnText?.text = if (flow) "Start Flow Session" else "Start Focus Session"
-            }
-
+            startBtnText?.text = if (flow) "Start Flow Session" else "Start Focus Session"
             pillsRow.removeAllViews()
             if (sel != null) {
                 heroCard.background = Ui.cardBg(act, sceneTintFor(flow, sel.sceneStyle), 16, Ui.SAGE_BORDER)
                 heroCaps.text = sel.name
-                if (flow) {
-                    heroTv.text = "\u221E"
-                    endsTv.text = "Counts up from 00:00 \u2014 finish whenever ready"
-                    focusEndsRef = null
-                } else {
-                    focusDurationMin = sel.minutes
-                    heroTv.text = Ui.formatDuration(sel.minutes)
-                    endsTv.text = focusEndLabel(sel.minutes)
-                    focusEndsRef = endsTv
-                }
-                pillsRow.addView(metaPill("Scene \u00B7 ${sceneLabelFor(flow, sel.sceneStyle)}"),
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        marginEnd = Ui.dp(act, 7)
-                    })
+                if (flow) { heroTv.text = "\u221E"; endsTv.text = "Counts up from 00:00 \u2014 finish whenever ready"; focusEndsRef = null }
+                else { focusDurationMin = sel.minutes; heroTv.text = Ui.formatDuration(sel.minutes); endsTv.text = focusEndLabel(sel.minutes); focusEndsRef = endsTv }
+                pillsRow.addView(metaPill("Scene \u00B7 ${sceneLabelFor(flow, sel.sceneStyle)}"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = Ui.dp(act, 7) })
                 pillsRow.addView(metaPill("Sound \u00B7 ${SessionSound.label(act, sel.soundKey)}"))
                 pillsRow.visibility = View.VISIBLE
             } else {
-                heroCard.background = Ui.cardBg(act, Ui.SURFACE, 24, Ui.LINE_STRONG)
+                heroCard.background = Ui.cardBg(act, Ui.SURFACE, 16, Ui.LINE_STRONG)
                 heroCaps.text = if (flow) "FLOW \u00B7 FREE SESSION" else "SELECTED PRESET"
                 heroTv.text = if (flow) "\u221E" else "\u2014"
-                endsTv.text = if (list.isEmpty()) {
-                    "No presets yet \u2014 tap + New preset"
-                } else {
-                    "Tap a preset below to load it"
-                }
-                focusEndsRef = null
-                pillsRow.visibility = View.GONE
+                endsTv.text = if (list.isEmpty()) "No presets yet \u2014 tap + New preset" else "Tap a preset to load it"
+                focusEndsRef = null; pillsRow.visibility = View.GONE
             }
 
             presetsHolder.removeAllViews()
             if (list.isEmpty()) {
                 val emptyBg = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = Ui.dpf(act, 20f)
-                    setColor(Color.TRANSPARENT)
-                    setStroke(Ui.dp(act, 1).coerceAtLeast(1), Ui.LINE_STRONG, Ui.dpf(act, 5f), Ui.dpf(act, 4f))
+                    shape = GradientDrawable.RECTANGLE; cornerRadius = Ui.dpf(act, 16f); setColor(Color.TRANSPARENT)
+                    setStroke(Ui.hairlinePx(act), Ui.LINE_STRONG, Ui.dpf(act, 5f), Ui.dpf(act, 4f))
                 }
                 presetsHolder.addView(TextView(act).apply {
-                    text = if (flow) {
-                        "No flow presets saved yet.\nCreate one with your preferred background and sound."
-                    } else {
-                        "No countdown presets saved yet.\nCreate one with your preferred time, background, and sound."
-                    }
-                    typeface = Ui.SANS
-                    textSize = 12.5f
-                    setTextColor(Ui.MUTED)
-                    gravity = Gravity.CENTER
-                    setLineSpacing(Ui.dpf(act, 2f), 1.15f)
-                    background = emptyBg
+                    text = if (flow) "No flow presets saved yet.\nCreate one with your preferred scene and sound."
+                    else "No countdown presets saved yet.\nCreate one with your preferred time, scene, and sound."
+                    typeface = Ui.SANS; textSize = 12.5f; setTextColor(Ui.MUTED); gravity = Gravity.CENTER
+                    setLineSpacing(Ui.dpf(act, 2f), 1.15f); background = emptyBg
                     setPadding(Ui.dp(act, 16), Ui.dp(act, 18), Ui.dp(act, 16), Ui.dp(act, 18))
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            } else {
-                val row = LinearLayout(act).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                val hScroll = HorizontalScrollView(act).apply {
-                    isHorizontalScrollBarEnabled = false
-                    addView(row)
-                    setOnTouchListener { v, _ ->
-                        if (canScrollHorizontally(1) || canScrollHorizontally(-1)) {
-                            v.parent?.requestDisallowInterceptTouchEvent(true)
-                        }
-                        false
+            } else if (isLand) {
+                for (pair in list.chunked(2)) {
+                    val gridRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                    pair.forEachIndexed { cIdx, tpl ->
+                        gridRow.addView(buildPresetChip(tpl, sel != null && sel.id == tpl.id, flow, fillWidth = true),
+                            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (cIdx == 0 && pair.size > 1) marginEnd = Ui.dp(act, 8) })
                     }
+                    if (pair.size == 1) gridRow.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
+                    presetsHolder.addView(gridRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(act, 8) })
+                }
+            } else {
+                val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val hScroll = HorizontalScrollView(act).apply {
+                    isHorizontalScrollBarEnabled = false; addView(row)
+                    setOnTouchListener { v, _ -> if (canScrollHorizontally(1) || canScrollHorizontally(-1)) v.parent?.requestDisallowInterceptTouchEvent(true); false }
                 }
                 list.forEachIndexed { idx, tpl ->
-                    val isSel = sel != null && sel.id == tpl.id
-                    val chipText = if (flow) {
-                        "${tpl.name} \u00B7 ${sceneLabelFor(true, tpl.sceneStyle)}"
-                    } else {
-                        "${tpl.name} \u00B7 ${Ui.formatDuration(tpl.minutes)}"
-                    }
-                    val chipRow = LinearLayout(act).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = Ui.roundRect(
-                            if (isSel) Ui.CTA_BG else Ui.SURFACE,
-                            Ui.dpf(act, 99f),
-                            if (isSel) Ui.CTA_BG else Ui.LINE_STRONG,
-                            Ui.dp(act, 1).coerceAtLeast(1)
-                        )
-                        setPadding(Ui.dp(act, 14), Ui.dp(act, 8), Ui.dp(act, 8), Ui.dp(act, 8))
-                        isClickable = true
-                        isLongClickable = true
-                        setOnClickListener {
-                            IconAnim.tapBounce(this)
-                            if (flow) selectedFlowPresetId = tpl.id else selectedCountdownPresetId = tpl.id
-                            Prefs.setLastPresetId(act, flow, tpl.id)
-                            refreshFocusUi()
-                        }
-                        setOnLongClickListener {
-                            showPresetEditorDialog(tpl, isFlow = flow) { refreshFocusUi() }
-                            true
-                        }
-                        addView(Ui.noBreak(TextView(act).apply {
-                            text = chipText
-                            typeface = Ui.SANS_MEDIUM
-                            textSize = 12.5f
-                            setTextColor(if (isSel) Ui.CTA_FG else Ui.TEXT)
-                        }))
-                        addView(Ui.noBreak(TextView(act).apply {
-                            text = "Edit"
-                            typeface = Ui.SANS_MEDIUM
-                            textSize = 10.5f
-                            setTextColor(if (isSel) Ui.CTA_FG else Ui.MUTED)
-                            alpha = if (isSel) 0.72f else 0.9f
-                            background = Ui.roundRect(
-                                if (isSel) Color.argb(36, 128, 128, 128) else Ui.SURFACE_2,
-                                Ui.dpf(act, 99f)
-                            )
-                            setPadding(Ui.dp(act, 8), Ui.dp(act, 3), Ui.dp(act, 8), Ui.dp(act, 3))
-                            isClickable = true
-                            setOnClickListener {
-                                showPresetEditorDialog(tpl, isFlow = flow) { refreshFocusUi() }
-                            }
-                        }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                            marginStart = Ui.dp(act, 8)
-                        })
-                    }
-                    row.addView(chipRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        if (idx < list.lastIndex) marginEnd = Ui.dp(act, 8)
-                    })
+                    row.addView(buildPresetChip(tpl, sel != null && sel.id == tpl.id, flow, fillWidth = false),
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (idx < list.lastIndex) marginEnd = Ui.dp(act, 8) })
                 }
                 presetsHolder.addView(hScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
@@ -4187,25 +4017,57 @@ class MainActivity : Activity() {
 
         countSeg.setOnClickListener {
             if (!focusModeFlow) return@setOnClickListener
-            IconAnim.tapBounce(it)
-            focusModeFlow = false
-            heroCard.animate().alpha(0.35f).setDuration(80L).withEndAction {
-                refreshFocusUi()
-                heroCard.animate().alpha(1f).setDuration(170L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
-            }.start()
+            IconAnim.tapBounce(it); focusModeFlow = false
+            heroCard.animate().alpha(0.35f).setDuration(80L).withEndAction { refreshFocusUi(); heroCard.animate().alpha(1f).setDuration(170L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start() }.start()
         }
         flowSeg.setOnClickListener {
             if (focusModeFlow) return@setOnClickListener
-            IconAnim.tapBounce(it)
-            focusModeFlow = true
-            heroCard.animate().alpha(0.35f).setDuration(80L).withEndAction {
-                refreshFocusUi()
-                heroCard.animate().alpha(1f).setDuration(170L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
-            }.start()
+            IconAnim.tapBounce(it); focusModeFlow = true
+            heroCard.animate().alpha(0.35f).setDuration(80L).withEndAction { refreshFocusUi(); heroCard.animate().alpha(1f).setDuration(170L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start() }.start()
         }
         refreshFocusUi()
 
-        setPageView(FOCUS_TAB, scroll)
+        if (isLand) {
+            val root = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setPadding(padH, Ui.dp(act, 10), padH, 0) }
+            root.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, Ui.dp(act, 10))
+                addView(LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; addView(titleTv); addView(subtitleTv) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(modeRow)
+            })
+            val leftCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, Ui.dp(act, 96)) }
+            if (taskField != null) leftCol.addView(taskField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            if (cueLineTv != null) leftCol.addView(cueLineTv)
+            if (calHintTv != null) leftCol.addView(calHintTv)
+            if (taskField != null) leftCol.addView(recentScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(act, 6) })
+            leftCol.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(act, if (sessionLive) 0 else 10); bottomMargin = Ui.dp(act, 10) })
+            leftCol.addView(startBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 48)))
+            val leftScroll = ScrollView(act).apply { isVerticalScrollBarEnabled = false; addView(leftCol) }
+            if (sessionLive) {
+                root.addView(leftScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            } else {
+                val rightCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, Ui.dp(act, 96)); addView(presetsHeaderRow); addView(presetsHolder) }
+                val rightScroll = ScrollView(act).apply { isVerticalScrollBarEnabled = false; addView(rightCol) }
+                root.addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(leftScroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.48f).apply { marginEnd = Ui.dp(act, 14) })
+                    addView(rightScroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.52f))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+            Ui.applyImeBottomPadding(root) { imeVisible -> val vis = if (imeVisible) View.GONE else View.VISIBLE; tabBarWrapRef?.visibility = vis; tabBarScrimRef?.visibility = vis }
+            setPageView(FOCUS_TAB, root)
+        } else {
+            val (scroll, body) = newTabScroll()
+            body.addView(titleTv); body.addView(subtitleTv)
+            body.addView(modeRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(act, 16) })
+            if (taskField != null) body.addView(taskField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(act, 14) })
+            if (cueLineTv != null) body.addView(cueLineTv)
+            if (calHintTv != null) body.addView(calHintTv)
+            if (taskField != null) body.addView(recentScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(act, 9) })
+            body.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(act, 14); bottomMargin = Ui.dp(act, 12) })
+            if (!sessionLive) { body.addView(presetsHeaderRow); body.addView(presetsHolder) }
+            body.addView(startBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 54)).apply { topMargin = Ui.dp(act, 14) })
+            setPageView(FOCUS_TAB, scroll)
+        }
     }
 
     private fun accordionCard(
@@ -4352,6 +4214,14 @@ class MainActivity : Activity() {
         }
         val (permsReady, permsTotal) = permissionsProgress()
 
+        // The page is built into five groups so portrait can show them as five collapsible
+        // groups and landscape can show a rail plus a detail pane, with every card preserved.
+        val gAppearance = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        val gGatekeeper = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        val gProtection = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        val gSessions = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        val gSystem = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+
         body.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4472,7 +4342,7 @@ class MainActivity : Activity() {
                 }), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (idx == 0) marginEnd = Ui.dp(act, 5) })
             }
         })
-        body.addView(appearanceCard, cardLp(14))
+        gAppearance.addView(appearanceCard, cardLp(14))
 
         // Focus & Guard
         val guardCard = LinearLayout(act).apply {
@@ -4718,7 +4588,7 @@ class MainActivity : Activity() {
             })
         }
 
-        body.addView(guardCard, cardLp(14))
+        gProtection.addView(guardCard, cardLp(14))
 
         val advBadgeText = when {
             permsReady < permsTotal -> "Perms $permsReady/$permsTotal"
@@ -4730,16 +4600,6 @@ class MainActivity : Activity() {
         } else {
             neutralPillBadge(advBadgeText)
         }
-        val fullBody = body
-        val advCard = accordionCard(
-            title = "Advanced & System",
-            subtitle = "Notifications, audio, permissions, Gatekeeper, backup",
-            trailingBadge = advBadgeView,
-            initiallyOpen = accAdvancedOpen || accPermissionsOpen,
-            onToggle = { accAdvancedOpen = it }
-        ) { advBody ->
-            @Suppress("NAME_SHADOWING")
-            val body = advBody
             // Daily Receipt notification (compact row)
         val curHour = Prefs.receiptNotifHour(act)
         val curMin = Prefs.receiptNotifMinute(act)
@@ -4768,7 +4628,7 @@ class MainActivity : Activity() {
                 trackDialog(picker)
             }
         })
-        body.addView(LinearLayout(act).apply {
+        gSessions.addView(LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(act, Ui.SURFACE, 22)
             setPadding(Ui.dp(act, 16), Ui.dp(act, 15), Ui.dp(act, 16), Ui.dp(act, 15))
@@ -4843,7 +4703,7 @@ class MainActivity : Activity() {
         }
         val customName = Prefs.soundCustomName(act)
         val hasCustomAudio = Prefs.soundCustomUri(act).isNotBlank()
-        body.addView(LinearLayout(act).apply {
+        gSessions.addView(LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cardBg(act, Ui.SURFACE, 22)
             setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16))
@@ -5048,11 +4908,11 @@ class MainActivity : Activity() {
             ) { AppPermissions.openDndSettings(act) }
         }
         permissionsCardRef = permsCard
-        body.addView(permsCard, cardLp(14))
+        gSystem.addView(permsCard, cardLp(14))
 
         // Accordion 2: Season Note (مقفولة افتراضياً).
         val seasonBadge = neutralPillBadge(if (Prefs.seasonNote(act).isNotBlank()) "Set" else "Empty")
-        body.addView(
+        gGatekeeper.addView(
             accordionCard(
                 title = "Season Note",
                 subtitle = "Context Gemini weighs with verdicts",
@@ -5120,7 +4980,7 @@ class MainActivity : Activity() {
             )
             setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 10), Ui.dp(act, 4))
         })
-        body.addView(
+        gGatekeeper.addView(
             accordionCard(
                 title = "Gemini API",
                 subtitle = "Key & language preferences",
@@ -5301,7 +5161,7 @@ class MainActivity : Activity() {
                 else -> neutralPillBadge("${daysAgo}d ago")
             }
         }
-        body.addView(
+        gSystem.addView(
             accordionCard(
                 title = "Backup & Restore",
                 subtitle = "Local JSON export / import",
@@ -5381,7 +5241,7 @@ class MainActivity : Activity() {
         )
 
         val versionName = Ui.appVersionName(this)
-        body.addView(LinearLayout(act).apply {
+        gSystem.addView(LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.cardBg(act, Ui.SURFACE, 22)
@@ -5401,10 +5261,135 @@ class MainActivity : Activity() {
                 startActivity(Intent(act, OnboardingActivity::class.java))
             })
         }, cardLp(4))
-        }
-        fullBody.addView(advCard, cardLp(12))
 
-        setPageView(SETTINGS_TAB, scroll)
+        val groupTitles = listOf("Appearance", "Gatekeeper", "Protection", "Sessions", "System")
+        val groupSubs = listOf(
+            "Theme, icon, week & clock",
+            "API key, tone, language & season",
+            "Breathing, hold, curfew & pause nudge",
+            "Receipt & ambient audio",
+            "Permissions, backup & version"
+        )
+        val groupViews = listOf(gAppearance, gGatekeeper, gProtection, gSessions, gSystem)
+        val groupBadges = listOf<View>(
+            neutralPillBadge(Prefs.themeMode(act).replaceFirstChar { it.uppercase() }),
+            if (hasKey) Ui.statusBadge(act, "Ready", true) else Ui.statusBadge(act, "No key", false),
+            neutralPillBadge("${Prefs.baseHoldMinutes(act)}m"),
+            neutralPillBadge(formatTime12h(Prefs.receiptNotifHour(act), Prefs.receiptNotifMinute(act))),
+            advBadgeView
+        )
+        val isLandSettings = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (isLandSettings) {
+            val padH = Ui.dimenPx(act, R.dimen.screen_pad_h)
+            val root = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                setPadding(padH, Ui.dp(act, 10), padH, 0)
+            }
+            root.addView(Ui.singleLineEllipsize(TextView(act).apply {
+                text = "Settings"
+                typeface = Ui.SERIF
+                textSize = 24f
+                setTextColor(Ui.TEXT)
+                setPadding(0, 0, 0, Ui.dp(act, 10))
+            }))
+            val detailHost = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cardBg(act, Ui.SURFACE, 16)
+                setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 16))
+            }
+            val detailScroll = ScrollView(act).apply {
+                isVerticalScrollBarEnabled = false
+                addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 0, 0, Ui.dp(act, 100))
+                    addView(detailHost)
+                })
+            }
+            settingsScrollRef = detailScroll
+            val railItems = ArrayList<TextView>()
+            fun selectGroup(idx: Int, animate: Boolean) {
+                landSettingsGroup = idx.coerceIn(0, groupTitles.lastIndex)
+                railItems.forEachIndexed { rIdx, tv ->
+                    val on = rIdx == landSettingsGroup
+                    tv.background = Ui.roundRect(
+                        if (on) Ui.SAGE_SOFT else Ui.SURFACE,
+                        Ui.dpf(act, 12f),
+                        if (on) Ui.SAGE_BORDER else Ui.LINE,
+                        Ui.hairlinePx(act)
+                    )
+                    tv.setTextColor(if (on) Ui.SAGE else Ui.MUTED)
+                }
+                val mount = {
+                    detailHost.removeAllViews()
+                    detailHost.addView(Ui.capsLabel(act, groupTitles[landSettingsGroup], Ui.SAGE, 10f).apply {
+                        setPadding(0, 0, 0, Ui.dp(act, 8))
+                    })
+                    detailHost.addView(groupViews[landSettingsGroup])
+                    if (landSettingsGroup == 4) permissionsCardRef = detailHost
+                }
+                if (animate) {
+                    detailHost.animate().alpha(0.3f).setDuration(75L).withEndAction {
+                        mount()
+                        detailHost.animate().alpha(1f).setDuration(150L).setInterpolator(Ui.SMOOTH_INTERPOLATOR).start()
+                    }.start()
+                } else {
+                    mount()
+                }
+            }
+            val rail = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, Ui.dp(act, 100))
+            }
+            groupTitles.forEachIndexed { idx, title ->
+                val tv = Ui.noBreak(TextView(act).apply {
+                    text = title
+                    typeface = Ui.SANS_MEDIUM
+                    textSize = 13f
+                    setPadding(Ui.dp(act, 14), Ui.dp(act, 11), Ui.dp(act, 14), Ui.dp(act, 11))
+                    isClickable = true
+                    setOnClickListener {
+                        IconAnim.tapBounce(this)
+                        selectGroup(idx, animate = true)
+                    }
+                })
+                railItems.add(tv)
+                rail.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(act, 7) })
+            }
+            root.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(ScrollView(act).apply {
+                    isVerticalScrollBarEnabled = false
+                    addView(rail)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.30f).apply { marginEnd = Ui.dp(act, 12) })
+                addView(detailScroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.70f))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            selectGroup(landSettingsGroup, animate = false)
+            setPageView(SETTINGS_TAB, root)
+        } else {
+            val states = booleanArrayOf(grpAppearanceOpen, grpGatekeeperOpen, grpProtectionOpen, grpSessionsOpen, grpSystemOpen)
+            groupTitles.forEachIndexed { idx, title ->
+                val acc = accordionCard(
+                    title = title,
+                    subtitle = groupSubs[idx],
+                    trailingBadge = groupBadges[idx],
+                    initiallyOpen = states[idx],
+                    onToggle = { open ->
+                        when (idx) {
+                            0 -> grpAppearanceOpen = open
+                            1 -> grpGatekeeperOpen = open
+                            2 -> grpProtectionOpen = open
+                            3 -> grpSessionsOpen = open
+                            else -> grpSystemOpen = open
+                        }
+                    },
+                    buildBody = { host -> host.addView(groupViews[idx]) }
+                )
+                if (idx == 4) permissionsCardRef = acc
+                body.addView(acc, cardLp(10))
+            }
+            setPageView(SETTINGS_TAB, scroll)
+        }
     }
 
     companion object {
@@ -5457,6 +5442,12 @@ class MainActivity : Activity() {
         private const val STATE_ACC_SEASON = "main_acc_season"
         private const val STATE_ACC_GEMINI = "main_acc_gemini"
         private const val STATE_ACC_BACKUP = "main_acc_backup"
+        private const val STATE_GRP_APPEARANCE = "main_grp_appearance"
+        private const val STATE_GRP_GATEKEEPER = "main_grp_gatekeeper"
+        private const val STATE_GRP_PROTECTION = "main_grp_protection"
+        private const val STATE_GRP_SESSIONS = "main_grp_sessions"
+        private const val STATE_GRP_SYSTEM = "main_grp_system"
+        private const val STATE_LAND_SETTINGS_GRP = "main_land_settings_grp"
         private const val STATE_ACC_ADVANCED = "main_acc_advanced"
         private const val STATE_EDITING_API = "main_editing_api"
         private const val STATE_RELIEF_OFFSET = "main_relief_offset"

@@ -41,7 +41,7 @@ jobs:
           BADGING=$("$AAPT2" dump badging "$APK")
           echo "--- launcher entries"
           echo "$BADGING" | grep -E "launchable-activity|activity-alias" || true
-          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='91' versionName='7.6.28'" || { echo "FAIL: package/version mismatch"; exit 1; }
+          echo "$BADGING" | grep -q "package: name='com.alsayed.gatekeeper' versionCode='92' versionName='7.6.29'" || { echo "FAIL: package/version mismatch"; exit 1; }
           echo "$BADGING" | grep -q "application-label:'Awareness'" || { echo "FAIL: launcher label is not Awareness"; exit 1; }
           echo "ok: launcher label is Awareness"
           echo "$BADGING" | grep -q "uses-permission: name='android.permission.VIBRATE'" || { echo "FAIL: VIBRATE permission missing"; exit 1; }
@@ -159,16 +159,12 @@ jobs:
       - name: Attach APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v7.6.28
-          name: Awareness 7.6.28 Session
+          tag_name: v7.6.29
+          name: Awareness 7.6.29 Session
           body: |
-            نسخة 7.6.28: أربع ودجت جديدة، أيقونة بتتبع الليل والنهار، ومشهد Guilloché بدل Ripples.
-            - **الودجت:** بقى فيه Pulse 2×1، وRing 2×2، وWeek 4×2، وHadith 4×2، كلهم بيتغيّروا مع حجم الخلية وبيتبدّلوا مع وضع النظام الفاتح والغامق، جنب الودجت القديم.
-            - **الأيقونة:** بقت تتبع الوضع: Auto أو Dark أو Light من الإعدادات، والأيقونة العادية بتفضل موجودة لو حصل أي خطأ في التبديل.
-            - **مشهد Flow:** Still Ripples اتبدّل بـ Guilloché Rosette، والاختيار القديم بيتحوّل ليه تلقائيًا.
-            - **الضغط للإنهاء:** بقى 3 ثواني في الكاونت داون والـ Flow، بدل 5.
-            - **Today:** سطر الهدف اتشال من فوق التحية.
-            - **Apps:** شبكة عمودين في اللاندسكيب.
-            - **Stats:** في اللاندسكيب بقى Bento: المخطط والأطلس شمال، والأرشيف والريسيت والسجل والتطبيقات يمين.
-            - **الريسيت:** ديالوج بعمودين في اللاندسكيب.
+            نسخة 7.6.29: صفحة الإعدادات بقت خمس مجموعات، والفوك والأرشيف بقوا عمودين في اللاندسكيب.
+            - **الإعدادات:** بقت خمس مجموعات: Appearance و Gatekeeper و Protection و Sessions و System، كل واحدة بتفتح لوحدها وليها شارة صغيرة بتقول حالتها. كل إعداد كان موجود قبل كده لسه موجود، بس في المجموعة اللي تناسبه.
+            - **الإعدادات في اللاندسكيب:** قائمة بأسماء المجموعات الخمسة على الشمال، وكروت المجموعة اللي تختارها على اليمين.
+            - **الفوك في اللاندسكيب:** عمودين: التاسك والتلميح وآخر الاختيارات على الشمال، والبريست المختار وشبكة البريستات وزرار البدء على اليمين.
+            - **الأرشيف في اللاندسكيب:** دفتر بعمودين: المونيومنتس والماركات ورف المسودات على الشمال، ومفتاح الورق وسلّم الدرجات على اليمين.
           files: app/build/outputs/apk/debug/app-debug.apk

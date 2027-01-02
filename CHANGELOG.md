@@ -2,6 +2,11 @@
 
 Newest first. One section per release: version, date, codename for major (X.0) releases, then what changed for the user.
 
+## 7.6.29 - 2027-01-02
+- Settings is five groups instead of one long page: Appearance, Gatekeeper, Protection, Sessions, System. Each opens on its own, carries a one-word badge for its state, and every setting that was there before is still there, in the group it belongs to.
+- In landscape Settings is a rail of those five names with the chosen group's cards beside it, so nothing needs scrolling past.
+- Focus in landscape is two panes: the cue, the task field and the recent chips on the left, the chosen preset, the preset grid and Start on the right.
+- The Archive passport in landscape is a two-column ledger: monuments, marks and the drafts shelf on the left, the paper key and the grade ladder on the right.
 ## 7.6.27 - 2027-01-01
 - Real alpha edge fades on Today, Apps and the block screen: a DST_IN mask up to 21dp that grows with the scroll and costs nothing at rest, replacing the solid background rectangle that left a visible seam over the radial glow.
 - The tab bar scrim is a soft alpha fade instead of a solid band.

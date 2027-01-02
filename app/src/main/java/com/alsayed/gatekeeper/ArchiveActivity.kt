@@ -408,297 +408,160 @@ class ArchiveActivity : Activity() {
 
 
     private fun buildPassportTab(body: LinearLayout) {
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val leftCol = if (isLand) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else body
+        val rightCol = if (isLand) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else body
+
         val rank = ArchiveStore.trustRank(this)
         val (done, cutoff, drifted) = HistoryStore.followThrough30d(this)
-        body.addView(LinearLayout(this).apply {
+        leftCol.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 20)
+            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 16)
             setPadding(Ui.dp(this@ArchiveActivity, 16), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 16), Ui.dp(this@ArchiveActivity, 14))
             addView(Ui.capsLabel(this@ArchiveActivity, "Reliability Ledger", Ui.SAGE, 9.5f))
-            addView(TextView(this@ArchiveActivity).apply {
-                text = rank.label
-                typeface = Ui.SERIF
-                textSize = 24f
-                setTextColor(Ui.TEXT)
-                setPadding(0, Ui.dp(this@ArchiveActivity, 3), 0, 0)
-            })
-            addView(TextView(this@ArchiveActivity).apply {
-                text = "30d follow-through: $done Done \u00B7 $cutoff Cutoff \u00B7 $drifted Drifted"
-                typeface = Ui.SANS
-                textSize = 11.5f
-                setTextColor(Ui.MUTED)
-            })
-            addView(TextView(this@ArchiveActivity).apply {
-                text = rank.perk
-                typeface = Ui.SANS_MEDIUM
-                textSize = 11f
-                setTextColor(Ui.DIM)
-                setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0)
-            })
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-        })
+            addView(TextView(this@ArchiveActivity).apply { text = rank.label; typeface = Ui.SERIF; textSize = 24f; setTextColor(Ui.TEXT); setPadding(0, Ui.dp(this@ArchiveActivity, 3), 0, 0) })
+            addView(TextView(this@ArchiveActivity).apply { text = "30d follow-through: $done Done \u00B7 $cutoff Cutoff \u00B7 $drifted Drifted"; typeface = Ui.SANS; textSize = 11.5f; setTextColor(Ui.MUTED) })
+            addView(TextView(this@ArchiveActivity).apply { text = rank.perk; typeface = Ui.SANS_MEDIUM; textSize = 11f; setTextColor(Ui.DIM); setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this@ArchiveActivity, 12) })
 
-        // Lifetime 3D Monuments moved out of fixed chrome with shaded procedural vector previews.
         val monumentsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 18)
+            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 16)
             setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12))
             addView(LinearLayout(this@ArchiveActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 addView(Ui.capsLabel(this@ArchiveActivity, "Lifetime Monuments \u00B7 3D", Ui.MUTED, 9.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                    text = "TAP TO ORBIT"
-                    typeface = Ui.MONO
-                    textSize = 9.5f
-                    setTextColor(Ui.DIM)
-                }))
+                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply { text = "TAP TO ORBIT"; typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.DIM) }))
             })
-            val tRow = LinearLayout(this@ArchiveActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, Ui.dp(this@ArchiveActivity, 10), 0, 0)
-            }
+            val tRow = LinearLayout(this@ArchiveActivity).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, Ui.dp(this@ArchiveActivity, 10), 0, 0) }
             val trophies = ArchiveCatalog.loadTrophies(this@ArchiveActivity)
             trophies.forEachIndexed { idx, tr ->
                 val earned = ArchiveStore.isTrophyUnlocked(this@ArchiveActivity, tr.milestone)
-                val tCell = LinearLayout(this@ArchiveActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
+                tRow.addView(LinearLayout(this@ArchiveActivity).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                     background = Ui.roundRect(if (earned) Ui.GOLD_SOFT else Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 12f), if (earned) Ui.GOLD_BORDER else Ui.LINE, hairline())
                     setPadding(Ui.dp(this@ArchiveActivity, 6), Ui.dp(this@ArchiveActivity, 8), Ui.dp(this@ArchiveActivity, 6), Ui.dp(this@ArchiveActivity, 8))
                     isClickable = true
                     setOnClickListener {
-                        startActivity(Intent(this@ArchiveActivity, ArchiveInspectActivity::class.java).apply {
-                            putExtra(ArchiveInspectActivity.EXTRA_ITEM_ID, tr.id)
-                        })
+                        Ui.openSmooth(this@ArchiveActivity, Intent(this@ArchiveActivity, ArchiveInspectActivity::class.java).apply { putExtra(ArchiveInspectActivity.EXTRA_ITEM_ID, tr.id) })
                     }
                     addView(MonumentGlyphView(this@ArchiveActivity, tr.milestone, earned))
-                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                        text = tr.milestone
-                        typeface = Ui.MONO
-                        textSize = 10.5f
-                        setTextColor(if (earned) Ui.TEXT else Ui.DIM)
-                        setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, 0)
-                    }))
-                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                        text = if (earned) "EARNED" else "LOCKED"
-                        typeface = Ui.MONO
-                        textSize = 9.5f
-                        setTextColor(if (earned) Ui.GOLD else Ui.DIM)
-                    }))
-                }
-                tRow.addView(tCell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx < trophies.lastIndex) marginEnd = Ui.dp(this@ArchiveActivity, 8)
-                })
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply { text = tr.milestone; typeface = Ui.MONO; textSize = 10.5f; setTextColor(if (earned) Ui.TEXT else Ui.DIM); setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, 0) }))
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply { text = if (earned) "EARNED" else "LOCKED"; typeface = Ui.MONO; textSize = 9.5f; setTextColor(if (earned) Ui.GOLD else Ui.DIM) }))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < trophies.lastIndex) marginEnd = Ui.dp(this@ArchiveActivity, 8) })
             }
             addView(tRow)
         }
-        body.addView(monumentsCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-        })
+        leftCol.addView(monumentsCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this@ArchiveActivity, 12) })
 
-        // Archival Marks (hide unearned secret late-night seal so it never nudges sleep deprivation).
+        val drafts = ArchiveStore.recentDrafts(this, 6)
+        if (drafts.isNotEmpty()) {
+            leftCol.addView(Ui.capsLabel(this, "Unfinished Studies", Ui.MUTED, 9.5f).apply { setPadding(0, Ui.dp(this@ArchiveActivity, 2), 0, Ui.dp(this@ArchiveActivity, 6)) })
+            for (d in drafts) {
+                leftCol.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 12f), Ui.LINE, hairline())
+                    setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9))
+                    addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply { text = if (d.task.isNotBlank()) d.task else "Study session"; typeface = Ui.SANS_MEDIUM; textSize = 12f; setTextColor(Ui.TEXT) }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply { text = "${d.elapsedMinutes}m kept \u00B7 of ${d.plannedMinutes}m"; typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.MUTED) }))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this@ArchiveActivity, 6) })
+            }
+        }
+
         val visibleMarks = ArchiveStore.passportStamps(this).filter { !it.secret || it.unlockedAtMs > 0L }
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 6))
+        rightCol.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 6))
             addView(Ui.capsLabel(this@ArchiveActivity, "Archival Marks", Ui.MUTED, 9.5f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(TextView(this@ArchiveActivity).apply {
-                text = "${visibleMarks.count { it.unlockedAtMs > 0L }} / ${visibleMarks.size}"
-                typeface = Ui.MONO
-                textSize = 9.5f
-                setTextColor(Ui.SAGE)
-            })
+            addView(TextView(this@ArchiveActivity).apply { text = "${visibleMarks.count { it.unlockedAtMs > 0L }} / ${visibleMarks.size}"; typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.SAGE) })
         })
         for (pair in visibleMarks.chunked(2)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (i in 0 until 2) {
                 val st = pair.getOrNull(i)
                 val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i == 0) marginEnd = Ui.dp(this@ArchiveActivity, 6)
-                    bottomMargin = Ui.dp(this@ArchiveActivity, 8)
+                    if (i == 0) marginEnd = Ui.dp(this@ArchiveActivity, 6); bottomMargin = Ui.dp(this@ArchiveActivity, 8)
                 }
-                if (st == null) {
-                    row.addView(View(this), lp)
-                    continue
-                }
+                if (st == null) { row.addView(View(this), lp); continue }
                 val ok = st.unlockedAtMs > 0L
-                val cell = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
+                row.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                     background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 14f), if (ok) Ui.SAGE_BORDER else Ui.LINE, hairline())
                     setPadding(Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 10), Ui.dp(this@ArchiveActivity, 11))
                     isClickable = true
-                    setOnClickListener {
-                        Toast.makeText(this@ArchiveActivity, if (ok) "${st.title}: earned" else st.requirement, Toast.LENGTH_SHORT).show()
-                    }
-                    addView(TextView(this@ArchiveActivity).apply {
-                        text = st.symbol
-                        typeface = Ui.MONO
-                        textSize = 11f
-                        gravity = Gravity.CENTER
-                        setTextColor(if (ok) Ui.SAGE else Ui.DIM)
+                    setOnClickListener { Toast.makeText(this@ArchiveActivity, if (ok) "${st.title}: earned" else st.requirement, Toast.LENGTH_SHORT).show() }
+                    addView(TextView(this).apply {
+                        text = st.symbol; typeface = Ui.MONO; textSize = 11f; gravity = Gravity.CENTER; setTextColor(if (ok) Ui.SAGE else Ui.DIM)
                         background = Ui.roundRect(if (ok) Ui.SAGE_SOFT else Ui.SURFACE_2, Ui.dpf(this@ArchiveActivity, 20f), if (ok) Ui.SAGE_BORDER else Ui.LINE_STRONG, hairline())
                     }, LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 40), Ui.dp(this@ArchiveActivity, 40)))
-                    addView(TextView(this@ArchiveActivity).apply {
-                        text = st.title
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 11.5f
-                        setTextColor(if (ok) Ui.TEXT else Ui.DIM)
-                        setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0)
+                    addView(TextView(this).apply { text = st.title; typeface = Ui.SANS_MEDIUM; textSize = 11.5f; setTextColor(if (ok) Ui.TEXT else Ui.DIM); setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0) })
+                    addView(TextView(this).apply {
+                        text = if (ok) { val cal = Calendar.getInstance().apply { timeInMillis = st.unlockedAtMs }; "${cal.get(Calendar.DAY_OF_MONTH)} ${BookShelfStore.formatMonthName(cal.get(Calendar.MONTH) + 1)}" } else "locked"
+                        typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.MUTED)
                     })
-                    addView(TextView(this@ArchiveActivity).apply {
-                        text = if (ok) {
-                            val cal = Calendar.getInstance().apply { timeInMillis = st.unlockedAtMs }
-                            "${cal.get(Calendar.DAY_OF_MONTH)} ${BookShelfStore.formatMonthName(cal.get(Calendar.MONTH) + 1)}"
-                        } else "locked"
-                        typeface = Ui.MONO
-                        textSize = 9.5f
-                        setTextColor(Ui.MUTED)
-                    })
-                }
-                row.addView(cell, lp)
+                }, lp)
             }
-            body.addView(row)
+            rightCol.addView(row)
         }
 
-        // Read-only key matching Batch 6's automatic DailyReceipt paper tiers (replaces dead card-count unlocks).
         val paperKeyCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 18)
+            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 16)
             setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 10))
-            addView(Ui.capsLabel(this@ArchiveActivity, "Receipt Paper (Auto \u00B7 % of Goal)", Ui.MUTED, 9.5f).apply {
-                setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 6))
-            })
-            val autoTiers = listOf(
+            addView(Ui.capsLabel(this@ArchiveActivity, "Receipt Paper (Auto \u00B7 % of Goal)", Ui.MUTED, 9.5f).apply { setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 6)) })
+            listOf(
                 Triple("0%", "Ash Vellum", 0xFFE2E0D8.toInt()),
                 Triple("1\u201349%", "Ledger Cream", 0xFFF3EFE2.toInt()),
                 Triple("50\u201399%", "Aged Parchment", 0xFFEBDDC0.toInt()),
                 Triple("100\u2013149%", "Celestial Indigo", 0xFF101829.toInt()),
                 Triple("150%+", "Obsidian Gilt", 0xFF14120D.toInt())
-            )
-            for ((pctRange, name, swatchCol) in autoTiers) {
+            ).forEach { (pctRange, name, swatchCol) ->
                 addView(LinearLayout(this@ArchiveActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, Ui.dp(this@ArchiveActivity, 5), 0, Ui.dp(this@ArchiveActivity, 5))
-                    addView(View(this@ArchiveActivity).apply {
-                        background = Ui.roundRect(swatchCol, Ui.dpf(this@ArchiveActivity, 5f), Color.argb(64, 242, 240, 230), hairline())
-                    }, LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 20)).apply {
-                        marginEnd = Ui.dp(this@ArchiveActivity, 10)
-                    })
-                    addView(TextView(this@ArchiveActivity).apply {
-                        text = name
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 12f
-                        setTextColor(Ui.TEXT)
-                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                        text = pctRange
-                        typeface = Ui.MONO
-                        textSize = 9.5f
-                        setTextColor(Ui.MUTED)
-                    }))
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, Ui.dp(this@ArchiveActivity, 5), 0, Ui.dp(this@ArchiveActivity, 5))
+                    addView(View(this@ArchiveActivity).apply { background = Ui.roundRect(swatchCol, Ui.dpf(this@ArchiveActivity, 5f), Color.argb(64, 242, 240, 230), hairline()) }, LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 20), Ui.dp(this@ArchiveActivity, 20)).apply { marginEnd = Ui.dp(this@ArchiveActivity, 10) })
+                    addView(TextView(this@ArchiveActivity).apply { text = name; typeface = Ui.SANS_MEDIUM; textSize = 12f; setTextColor(Ui.TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply { text = pctRange; typeface = Ui.MONO; textSize = 9.5f; setTextColor(Ui.MUTED) }))
                 })
             }
         }
-        body.addView(paperKeyCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = Ui.dp(this@ArchiveActivity, 4)
-            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-        })
+        rightCol.addView(paperKeyCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@ArchiveActivity, 4); bottomMargin = Ui.dp(this@ArchiveActivity, 12) })
 
-        // Grade Ladder reference key directly in Ledger (no progress bar, no counts, no locks).
         val gradeKeyCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 18)
+            background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE, 16)
             setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 11))
-            addView(Ui.capsLabel(this@ArchiveActivity, "Grade Ladder \u00B7 Session Print Tiers", Ui.MUTED, 9.5f).apply {
-                setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 5))
-            })
+            addView(Ui.capsLabel(this@ArchiveActivity, "Grade Ladder \u00B7 Session Print Tiers", Ui.MUTED, 9.5f).apply { setPadding(0, 0, 0, Ui.dp(this@ArchiveActivity, 5)) })
             for (g in 1..5) {
-                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                    text = StampSpecs.gradeLabel(g)
-                    typeface = Ui.MONO
-                    textSize = 10.5f
-                    setTextColor(if (g == 5) Ui.GOLD else Ui.TEXT)
-                    setPadding(0, Ui.dp(this@ArchiveActivity, 3), 0, 0)
-                }))
+                addView(Ui.noBreak(TextView(this@ArchiveActivity).apply { text = StampSpecs.gradeLabel(g); typeface = Ui.MONO; textSize = 10.5f; setTextColor(if (g == 5) Ui.GOLD else Ui.TEXT); setPadding(0, Ui.dp(this@ArchiveActivity, 3), 0, 0) }))
             }
-            addView(TextView(this@ArchiveActivity).apply {
-                text = "Gold appears only at G5 and never shares a second ink. Grades freeze once earned."
-                typeface = Ui.SANS
-                textSize = 10.5f
-                setTextColor(Ui.MUTED)
-                setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0)
-            })
+            addView(TextView(this@ArchiveActivity).apply { text = "Gold appears only at G5 and never shares a second ink. Grades freeze once earned."; typeface = Ui.SANS; textSize = 10.5f; setTextColor(Ui.MUTED); setPadding(0, Ui.dp(this@ArchiveActivity, 6), 0, 0) })
         }
-        body.addView(gradeKeyCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-        })
+        rightCol.addView(gradeKeyCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this@ArchiveActivity, 12) })
 
         val mountedTotal = ArchiveStore.mountedCount(this)
         val lastBackupMs = Prefs.lastBackupAtMs(this)
         val backupDaysAgo = if (lastBackupMs > 0L) ((System.currentTimeMillis() - lastBackupMs) / 86_400_000L).toInt() else Int.MAX_VALUE
         if (mountedTotal >= 10 && backupDaysAgo >= 30) {
-            body.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            rightCol.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 background = Ui.cardBg(this@ArchiveActivity, Ui.SURFACE_2, 16, Ui.SAGE_BORDER)
                 setPadding(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 11), Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 11))
                 isClickable = true
-                setOnClickListener {
-                    Toast.makeText(this@ArchiveActivity, "Open Settings \u2192 Backup & Restore to export JSON.", Toast.LENGTH_SHORT).show()
-                }
+                setOnClickListener { Toast.makeText(this@ArchiveActivity, "Open Settings \u2192 System to export JSON backup.", Toast.LENGTH_SHORT).show() }
                 addView(LinearLayout(this@ArchiveActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                        text = if (lastBackupMs <= 0L) "No local backup saved yet" else "Last backup ${backupDaysAgo}d ago"
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 12f
-                        setTextColor(Ui.TEXT)
-                    }))
-                    addView(TextView(this@ArchiveActivity).apply {
-                        text = "$mountedTotal local stamps \u00B7 export JSON in Settings to protect history."
-                        typeface = Ui.SANS
-                        textSize = 11f
-                        setTextColor(Ui.MUTED)
-                    })
+                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply { text = if (lastBackupMs <= 0L) "No local backup saved yet" else "Last backup ${backupDaysAgo}d ago"; typeface = Ui.SANS_MEDIUM; textSize = 12f; setTextColor(Ui.TEXT) }))
+                    addView(TextView(this@ArchiveActivity).apply { text = "$mountedTotal local stamps \u00B7 export JSON in Settings."; typeface = Ui.SANS; textSize = 11f; setTextColor(Ui.MUTED) })
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(VectorIconView(this@ArchiveActivity, IconKind.CHEVRON_RIGHT, Ui.SAGE, strokeDp = 1.9f), LinearLayout.LayoutParams(Ui.dp(this@ArchiveActivity, 14), Ui.dp(this@ArchiveActivity, 14)))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = Ui.dp(this@ArchiveActivity, 12)
-            })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this@ArchiveActivity, 12) })
         }
 
-        // Kept neutrally per owner decision until finalized (no red, no Early Exits label).
-        val drafts = ArchiveStore.recentDrafts(this, 6)
-        if (drafts.isNotEmpty()) {
-            body.addView(Ui.capsLabel(this, "Unfinished Studies", Ui.MUTED, 9.5f).apply {
-                setPadding(0, Ui.dp(this@ArchiveActivity, 4), 0, Ui.dp(this@ArchiveActivity, 6))
+        if (isLand) {
+            body.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(leftCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@ArchiveActivity, 12) })
+                addView(rightCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.05f))
             })
-            for (d in drafts) {
-                body.addView(LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = Ui.roundRect(Ui.SURFACE, Ui.dpf(this@ArchiveActivity, 12f), Ui.LINE, hairline())
-                    setPadding(Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9), Ui.dp(this@ArchiveActivity, 12), Ui.dp(this@ArchiveActivity, 9))
-                    addView(Ui.singleLineEllipsize(TextView(this@ArchiveActivity).apply {
-                        text = if (d.task.isNotBlank()) d.task else "Study session"
-                        typeface = Ui.SANS_MEDIUM
-                        textSize = 12f
-                        setTextColor(Ui.TEXT)
-                    }), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(Ui.noBreak(TextView(this@ArchiveActivity).apply {
-                        text = "${d.elapsedMinutes}m kept \u00B7 of ${d.plannedMinutes}m"
-                        typeface = Ui.MONO
-                        textSize = 9.5f
-                        setTextColor(Ui.MUTED)
-                    }))
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = Ui.dp(this@ArchiveActivity, 6)
-                })
-            }
         }
     }
 
